@@ -35,7 +35,7 @@ describe('formatTerminalTitle — prefix', () => {
   })
 
   it('keeps the prefix first even when the title tries to reorder it', () => {
-    const result = formatTerminalTitle('‮evil‬')
+    const result = formatTerminalTitle('\u202eevil\u202c')
     assert.ok(result.startsWith(TERMINAL_TITLE_PREFIX))
     assert.equal(result, 'WebSSH2: evil')
   })
@@ -55,11 +55,11 @@ describe('sanitizeTerminalTitle — control and bidi characters', () => {
   })
 
   it('removes bidi embeddings and overrides U+202A–U+202E', () => {
-    assert.equal(sanitizeTerminalTitle('‪a‫b‬c‭d‮e'), 'abcde')
+    assert.equal(sanitizeTerminalTitle('\u202aa\u202bb\u202cc\u202dd\u202ee'), 'abcde')
   })
 
   it('removes bidi isolates U+2066–U+2069', () => {
-    assert.equal(sanitizeTerminalTitle('⁦a⁧b⁨c⁩d'), 'abcd')
+    assert.equal(sanitizeTerminalTitle('\u2066a\u2067b\u2068c\u2069d'), 'abcd')
   })
 
   it('keeps ordinary non-ASCII text, including astral characters', () => {
@@ -67,7 +67,7 @@ describe('sanitizeTerminalTitle — control and bidi characters', () => {
   })
 
   it('trims whitespace left after cleaning', () => {
-    assert.equal(sanitizeTerminalTitle('  \u0007 vim ‮  '), 'vim')
+    assert.equal(sanitizeTerminalTitle('  \u0007 vim \u202e  '), 'vim')
   })
 })
 
@@ -116,7 +116,7 @@ describe('formatTerminalTitle — empty titles', () => {
   })
 
   it('restores the default when only control and bidi characters remain', () => {
-    assert.equal(formatTerminalTitle('\u0007\u009b‮⁦ '), 'WebSSH2')
+    assert.equal(formatTerminalTitle('\u0007\u009b\u202e\u2066 '), 'WebSSH2')
   })
 })
 
