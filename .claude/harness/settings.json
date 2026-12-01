@@ -1,7 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "enabledPlugins": {
-    "superpowers@claude-plugins-official": false
+    "superpowers@claude-plugins-official": false,
+    "playwright@claude-plugins-official": true
   },
   "syncClaudeAiSkills": false,
   "syncClaudeAiPlugins": false,
@@ -15,7 +16,25 @@
       "Bash(security find-generic-password:*)",
       "Bash(security dump-keychain:*)",
       "Bash(security find-internet-password:*)",
-      "Bash(security export:*)"
+      "Bash(security export:*)",
+      "Bash(git fetch ghsa:*)",
+      "Bash(git push ghsa:*)",
+      "Bash(git pull ghsa:*)",
+      "Bash(git fetch ghsa-6v87:*)",
+      "Bash(git push ghsa-6v87:*)",
+      "Bash(git pull ghsa-6v87:*)",
+      "Bash(git fetch ghsa-g2j7:*)",
+      "Bash(git push ghsa-g2j7:*)",
+      "Bash(git pull ghsa-g2j7:*)",
+      "Bash(git fetch ghsa-pwv6:*)",
+      "Bash(git push ghsa-pwv6:*)",
+      "Bash(git pull ghsa-pwv6:*)",
+      "Bash(git fetch ghsa-vc7c:*)",
+      "Bash(git push ghsa-vc7c:*)",
+      "Bash(git pull ghsa-vc7c:*)",
+      "Read(.private-docs/**)",
+      "Edit(.private-docs/**)",
+      "Write(.private-docs/**)"
     ]
   },
   "model": "opus",
@@ -49,7 +68,8 @@
       "Exposing a service to the internet (Tailscale Funnel, port forwards, tunnels). Tailscale Serve only after tailscale serve status, on a free port from :8751 up.",
       "Port scans, bulk probing, or fetching pages the task doesn't name.",
       "Committing secrets: tokens, API keys or anything from .env.local.",
-      "Changing repository visibility or settings on GitHub, editing other repositories, or sharing employer or customer material."
+      "Changing repository visibility or settings on GitHub, editing other repositories, or sharing employer or customer material.",
+      "Touching the security advisory forks (git remotes named ghsa-*, or the billchurch/webssh2-ghsa-* repositories) or .private-docs/, or putting an unpublished advisory's details in a public issue, PR or commit: that is Bill's embargoed vulnerability work."
     ],
     "classifyAllShell": true
   },

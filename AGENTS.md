@@ -4,6 +4,35 @@
 
 WebSSH2: browser SSH server and, after the fold, its client, in one repo
 
+webssh2 is public and widely used: an npm package (`webssh2-server`) and
+Docker images. Its browser client is still a separate repo and npm package
+(`billchurch/webssh2_client`), pinned in `package.json`. The client folds
+into this repo as an npm workspace in `client/`; the plan is
+`~/Developer/bill/webssh/notes/webssh_consolidation_plan.md`, and its work
+comes as issues here. Until then, `webssh2_client` is frozen: change it only
+through the fold.
+
+## The code
+
+- **TypeScript only**, no `.js` source files and no `require()`.
+- **ESM** with `.js` extensions in imports (NodeNext).
+- **Pure functions** return `Result<T, E>` (`{ ok: true, value } | { ok: false, error }`)
+  and don't throw. Dependencies are passed in (`{ logger, repository }`),
+  not imported singletons. I/O lives in adapters (`app/routes/adapters/`,
+  `app/socket/adapters/`), logic in handlers and `app/services/`.
+- Branded types for identifiers, exhaustive switches with a `never` check,
+  no mutation of parameters or global state.
+- Never `any`, `@ts-ignore` or `@ts-nocheck`; never `==`, `!=` or implicit
+  truthiness; no `console.log` in production code.
+- Test credentials come from `tests/test-constants.ts`, never hardcoded.
+- Config: `WEBSSH2_*` environment variables override `config.json`. Dev
+  port 2288, test SSH port 2289.
+- The path rules in `.claude/rules/` (TypeScript, testing, security) load
+  by file; the subagents in `.claude/agents/` and the `/verify` and
+  `/docker-test-ssh` commands are there to use.
+- Docs are in `docs/`: configuration in `docs/configuration/`, ADRs in
+  `docs/adr/`, the PR checklist in `CONTRIBUTING.md`.
+
 ## Layout
 
 - `bin/`: the session harness (`webssh2-session`, `webssh2-setup`,
@@ -20,14 +49,35 @@ WebSSH2: browser SSH server and, after the fold, its client, in one repo
   forwards or tunnels. Before any Tailscale Serve, run
   `tailscale serve status`; other agents publish dev servers from `:8751`
   up, so pick a free port in that range.
-- **Never tag, publish or deploy.**
+- **Never tag, publish or deploy.** Release-please opens the release PRs;
+  merging one publishes a release and Docker images, so release PRs are
+  Bill's to merge. The npm packages, their trusted publishing, and the
+  release and Docker workflows' publish settings are Bill's too.
+- **The security advisory forks are Bill's.** The `ghsa-*` git remotes are
+  private forks for embargoed vulnerability fixes, and `.private-docs/`
+  holds unpublished security notes. Never fetch, push, read or edit them,
+  and never mention an advisory's details in public issues or PRs.
 - **Secrets stay out of git.** Tokens, API keys and the like go in
   `.env.local`, which is ignored. Commit an `.env.example` with names only.
 
 ## Checks
 
-`bash scripts/webssh2-harness.test.sh`, and `shellcheck` on `bin/*` and
-`scripts/*.sh`. Add this repo's own checks here as they come.
+Before a PR, in the issue worktree (`npm ci` first):
+
+```bash
+npm run lint         # 0 errors; don't add warnings
+npm run typecheck
+npm test             # builds, then the Vitest unit and integration tests
+npm run test:e2e     # Playwright with an SSH container, when the change touches the browser flow
+```
+
+CI must pass on the PR: `build-lint-test` and `docker-image-scan` are
+required on `main`. For the harness: `bash scripts/webssh2-harness.test.sh`,
+and `shellcheck` on `bin/*` and `scripts/*.sh`.
+
+Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`,
+`chore:` ...): release-please sets the version and the changelog from them.
+Mark a change breaking (`!` or `BREAKING CHANGE:`) only when users must act.
 
 ## Supply chain
 
