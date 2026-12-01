@@ -105,7 +105,7 @@ const clientSrc = path.join(root, 'client/src')
 
 /**
  * Runs the production Vite build in memory (`write: false`, so
- * client/public is untouched) and returns every module id that ends up
+ * dist/public is untouched) and returns every module id that ends up
  * in an emitted chunk. Minification renames and strips identifiers, so
  * the module graph, not a string search of the output, is the reliable
  * signal. `entry` replaces the app entry, for the positive control.

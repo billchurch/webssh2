@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 const publicDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../client/public'
+  '../../dist/public'
 )
 const hasBuild = fs.existsSync(path.join(publicDir, 'client.htm'))
 

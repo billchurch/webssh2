@@ -1,8 +1,8 @@
 // tests/integration/static-cache-headers.vitest.ts
 // Verifies Cache-Control policy on the express.static asset mounts
 //
-// Depends on node_modules/webssh2_client/client/public existing, which is
-// guaranteed by `npm install` (webssh2_client is a runtime dependency).
+// Depends on the client being built into dist/public, which `npm test` does
+// (`npm run build` builds the client and the server).
 
 import fs from 'node:fs'
 import { describe, it, expect, beforeAll } from 'vitest'
@@ -19,11 +19,10 @@ import {
 } from '../../app/utils/static-cache.js'
 import type { Config } from '../../app/types/config.js'
 
-// The bundled client may ship either content-hashed filenames (Vite's
-// `webssh2-<hash>.js`, current in 5.1.0+) or stable names (`webssh2.bundle.js`,
-// older builds). Discover the actual names at runtime so the test stays correct
-// regardless of which the installed client produces, and derive each name's
-// expected Cache-Control from the same policy the server applies.
+// The client ships content-hashed filenames (Vite's `webssh2-<hash>.js`).
+// Discover the actual names at runtime, since the hash changes with every
+// client change, and derive each name's expected Cache-Control from the same
+// policy the server applies.
 const JS_BUNDLE_PATTERN = /^webssh2-.*\.js$/
 const CSS_PATTERN = /^webssh2-.*\.css$/
 

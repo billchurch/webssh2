@@ -241,6 +241,18 @@ jobs:
           sed -i "s|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=${NEW_DIGEST}|" Dockerfile
           grep -E '^ARG BASE_IMAGE=' Dockerfile
 
+      # Client banner metadata for releases that build the client in the
+      # image (client/client/src/build-info.mjs); older releases ignore it.
+      - name: Resolve client build info
+        id: build_info
+        working-directory: release-src
+        run: |
+          set -euo pipefail
+          {
+            echo "git_sha=$(git rev-parse --short HEAD)"
+            echo "git_commit_date=$(git log -1 --format=%cI HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
       - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
@@ -260,6 +272,9 @@ jobs:
           load: true
           platforms: ${{ matrix.platform }}
           tags: local/webssh2-rebuild:scan
+          build-args: |
+            GIT_SHA=${{ steps.build_info.outputs.git_sha }}
+            GIT_COMMIT_DATE=${{ steps.build_info.outputs.git_commit_date }}
 
       - name: Trivy image scan (fail closed)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -284,6 +299,9 @@ jobs:
         with:
           context: release-src
           platforms: ${{ matrix.platform }}
+          build-args: |
+            GIT_SHA=${{ steps.build_info.outputs.git_sha }}
+            GIT_COMMIT_DATE=${{ steps.build_info.outputs.git_commit_date }}
           outputs: |
             type=image,"name=docker.io/billchurch/webssh2,ghcr.io/billchurch/webssh2",push-by-digest=true,name-canonical=true,push=true
 

@@ -8,7 +8,7 @@
     "node": ">= 22"
   },
   "scripts": {
-    "build": "cd client/src && vite build --mode production",
+    "build": "cd client/src && NODE_ENV=production vite build --mode production",
     "builddev": "cd client/src && vite build --mode development",
     "dev": "cd client/src && vite --mode development",
     "watch": "cd client/src && vite --mode development",

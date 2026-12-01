@@ -8,6 +8,10 @@ import { resolveBuildInfo, runGit } from './build-info.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+// The server serves the client from its own dist/public (app/client-path.ts),
+// so the client builds straight into the repository's dist/.
+const outDir = path.resolve(__dirname, '../../../dist/public')
+
 // Load the client's package.json (resolved from this file, not the cwd)
 const packageJson = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf-8')
@@ -50,15 +54,15 @@ function copyAssetsPlugin() {
     writeBundle() {
       // Copy favicon
       const faviconSource = path.resolve(__dirname, './favicon.ico')
-      const faviconDest = path.resolve(__dirname, '../public/favicon.ico')
+      const faviconDest = path.join(outDir, 'favicon.ico')
 
       if (fs.existsSync(faviconSource)) {
         fs.copyFileSync(faviconSource, faviconDest)
       }
 
       // Rename index.html to client.htm
-      const sourceHtml = path.resolve(__dirname, '../public/index.html')
-      const destHtml = path.resolve(__dirname, '../public/client.htm')
+      const sourceHtml = path.join(outDir, 'index.html')
+      const destHtml = path.join(outDir, 'client.htm')
 
       if (fs.existsSync(sourceHtml)) {
         fs.renameSync(sourceHtml, destHtml)
@@ -120,7 +124,7 @@ export default defineConfig(({ mode }) => {
     ],
 
     build: {
-      outDir: '../public',
+      outDir,
       emptyOutDir: true,
 
       // Vite 8: Rolldown replaces Rollup

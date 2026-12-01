@@ -55,3 +55,7 @@ release-artifacts
 .cache
 .temp
 tmp
+
+# Client workspace: build output and its own node_modules
+client/client/public
+client/node_modules

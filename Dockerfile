@@ -16,22 +16,28 @@ FROM ${BASE_IMAGE} AS deps
 WORKDIR /srv/webssh2
 
 # Install dependencies with cache mount for faster rebuilds
-# Cache mount persists npm cache between builds
+# Cache mount persists npm cache between builds. client/package.json is the
+# browser client's npm workspace: its build tooling is installed here for the
+# builder stage and never reaches the runtime image.
 COPY package.json package-lock.json ./
+COPY client/package.json ./client/
 COPY scripts ./scripts
 
 # Lifecycle scripts are skipped so a compromised dependency cannot execute
 # arbitrary code during the build. better-sqlite3 is the only runtime-critical
 # native module (host-key store), so its install script is re-run explicitly
 # via npm rebuild. The repo has no install-time lifecycle script of its own.
+# Optional dependencies stay in this stage: the client build (Vite/Rolldown,
+# Tailwind, Lightning CSS) loads its native binding from a per-platform
+# optional package. The runtime stage prunes them again.
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=optional --audit=false --fund=false --ignore-scripts \
+    npm ci --audit=false --fund=false --ignore-scripts \
   && npm rebuild better-sqlite3
 
 
 # =============================================================================
 # Stage 2: Builder
-# Purpose: Compile TypeScript to JavaScript
+# Purpose: Build the browser client and compile the server
 # Uses dependencies from deps stage to avoid reinstalling
 # =============================================================================
 FROM ${BASE_IMAGE} AS builder
@@ -39,16 +45,26 @@ WORKDIR /srv/webssh2
 
 ENV NODE_ENV=development
 
-# Copy node_modules from deps stage
+# The client banner carries the commit sha and date. The build context has no
+# .git, so CI passes them in (build args reach RUN as environment variables);
+# client/client/src/build-info.mjs validates both and falls back to fixed
+# defaults when they are empty.
+ARG GIT_SHA=""
+ARG GIT_COMMIT_DATE=""
+
+# Copy node_modules from deps stage (the client workspace keeps the packages
+# whose versions differ from the root's in its own node_modules)
 COPY --from=deps /srv/webssh2/node_modules ./node_modules
+COPY --from=deps /srv/webssh2/client/node_modules ./client/node_modules
 COPY package.json package-lock.json ./
 COPY scripts ./scripts
 
-# Copy source code and build
+# Copy source code and build: the client into dist/public, then the server
 COPY tsconfig.json tsconfig.build.json ./
 COPY types ./types
 COPY app ./app
 COPY index.ts ./
+COPY client ./client
 
 RUN npm run build
 
@@ -86,11 +102,14 @@ COPY scripts ./scripts
 
 # Install only production dependencies with cache mount
 # Using npm ci ensures we only get prod deps without the space overhead
-# of copying all deps then pruning
+# of copying all deps then pruning. The prune drops the client workspace's
+# build tooling (all devDependencies) but leaves its scope directories behind
+# empty, so those are removed too.
 RUN --mount=type=cache,target=/root/.npm \
     --mount=type=bind,from=deps,source=/srv/webssh2/node_modules,target=/tmp/node_modules \
     cp -R /tmp/node_modules . \
   && npm prune --omit=dev --omit=optional \
+  && find node_modules -mindepth 1 -maxdepth 1 -type d -name '@*' -empty -delete \
   && npm cache clean --force
 
 # Copy compiled application from builder
