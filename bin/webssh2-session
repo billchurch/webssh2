@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Focused Claude Code session for this repo: project + local settings only,
+# and a curated plugin/MCP set.
+# Extra arguments pass through to claude (e.g. -c, -p "...", --model).
+# --coordinator (first argument) starts the space's coordinator (the Rex
+# window Coordinator); see docs/agents/coordinator.md.
+set -euo pipefail
+
+# The merge policy is the coordinator's alone (shikiri decision 0008): issue
+# agents never get it, even from a shell that has it.
+unset AGENT_LOOP_MERGE_POLICY
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+harness="$root/.claude/harness"
+
+# --coordinator: the role comes from the repo, not memory. The first prompt points at the
+# playbook, so a fresh or cleared session takes the role over from there.
+if [[ "${1:-}" == --coordinator ]]; then
+  shift
+  export AGENT_LOOP_MERGE_POLICY=squash
+  set -- --name webssh2-coordinator "$@" \
+    "You're the webssh2 coordinator; read docs/agents/coordinator.md and follow it."
+fi
+
+# Other sessions address this one by name; keep a caller's -n/--name.
+name_args=(--name webssh2)
+for a in "$@"; do
+  [[ "$a" == -n || "$a" == --name || "$a" == --name=* ]] && name_args=()
+done
+
+# Remote Control (phone access) is on by default; WEBSSH2_REMOTE=0 opts out.
+if [[ "${WEBSSH2_REMOTE:-1}" != 0 ]]; then
+  set -- --remote-control webssh2 "$@"
+fi
+
+# Harness scripts are addressed through this.
+export WEBSSH2_ROOT="$root"
+
+cd "$root"
+# --mcp-config takes several values, so it must not be the last option before
+# "$@": a bare prompt there (as shikiri start passes) is read as a config path.
+if (( ${#name_args[@]} > 0 )); then
+  set -- "${name_args[@]}" "$@"
+fi
+exec claude \
+  --mcp-config "$harness/mcp.json" --strict-mcp-config \
+  --setting-sources project,local --no-chrome \
+  --settings "$harness/settings.json" \
+  "$@"
