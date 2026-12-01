@@ -1,5 +1,19 @@
 # Changelog
 
+## [6.1.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.0.1...webssh2-server-v6.1.0) (2026-12-01)
+
+
+### Features
+
+* **client:** import webssh2_client as the client/ npm workspace ([#620](https://github.com/billchurch/webssh2/issues/620)) ([bd66b07](https://github.com/billchurch/webssh2/commit/bd66b07e12a82fcdf7463d16c197238482dff77f))
+
+
+### Bug Fixes
+
+* **deps:** engine.io 6.6.12 and cross-spawn 7.1.0 for GHSA-v775-f652-7rv6 and GHSA-ghv9-86vm-4v8m ([#622](https://github.com/billchurch/webssh2/issues/622)) ([2f332f2](https://github.com/billchurch/webssh2/commit/2f332f2405463994c3abeba5fa74c6dc8c8fe9b9))
+* **docker:** bump bundled npm to 11.21.2 to clear HIGH undici CVEs ([#613](https://github.com/billchurch/webssh2/issues/613)) ([e642352](https://github.com/billchurch/webssh2/commit/e642352455f0f11531dc4030f6cd3bed472a6c77))
+* **security:** stop importing webssh2_client and verify its exact public tree ([#607](https://github.com/billchurch/webssh2/issues/607)) ([96f99d6](https://github.com/billchurch/webssh2/commit/96f99d6c0cd45a447f1bfaa7b57a14d94cbc6964))
+
 ## [6.0.1](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.0.0...webssh2-server-v6.0.1) (2026-10-26)
 
 
