@@ -42,13 +42,13 @@ Explore WebSSH2 capabilities:
 Technical API documentation:
 
 - **[Routes API](./api/ROUTES.md)** - HTTP endpoints and authentication
-- **[WebSocket API](./api/WEBSOCKET-API.md)** - Socket.IO events and protocol
+- **[WebSocket API](./api/WEBSOCKET-API.md)** - Socket.IO events, protocol and server-driven prompts
 
 ### 🏗️ Architecture
 
 Understanding WebSSH2 internals:
 
-- **[Client Architecture](./architecture/CLIENT.md)** - Browser-side architecture and components
+- **[Client Architecture](./architecture/CLIENT.md)** - The `client/` workspace: components, config injection, CSP and credential lifetime
 - **[Event Flow](./architecture/EVENT-FLOW.md)** - Request and event processing flow
 - **[System Flows](./architecture/FLOWS.md)** - Authentication and connection flows
 
@@ -59,6 +59,7 @@ For contributors and developers:
 - **[Contributing Guide](./development/CONTRIBUTING.md)** - How to contribute to WebSSH2
 - **[Development Setup](./development/SETUP.md)** - Setting up development environment
 - **[Testing Guide](./development/TESTING.md)** - Running and writing tests
+- **[Accessibility](./development/ACCESSIBILITY.md)** - WCAG 2.2 AA guide and checklist for the client UI
 - **[Build Process](./development/BUILD.md)** - Building and packaging
 - **[Build & Packaging Guide](./BUILD.md)** - Reproducible release artifact workflow
 - **[PR Checklist](./development/LOCAL-PR-CHECKLIST.md)** - Before submitting pull requests
