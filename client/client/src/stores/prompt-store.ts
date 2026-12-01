@@ -115,17 +115,21 @@ function createPromptStoreInternal() {
       return false
     }
 
-    // Clean old timestamps
-    const recentPrompts = rateLimitState.recentPrompts.filter(
-      (t) => now - t < PROMPT_RATE_LIMIT_CLEANUP_WINDOW_MS
-    )
+    // Record every received prompt, accepted or dropped, so a flood the
+    // normal limit drops still counts toward the circuit breaker
+    const recentPrompts = [
+      ...rateLimitState.recentPrompts.filter(
+        (t) => now - t < PROMPT_RATE_LIMIT_CLEANUP_WINDOW_MS
+      ),
+      now
+    ]
 
-    // Count very recent prompts (within 1 second)
+    // Count very recent prompts (within 1 second), this one included
     const veryRecentCount = recentPrompts.filter(
       (t) => now - t < PROMPT_RATE_LIMIT_CHECK_WINDOW_MS
     ).length
 
-    // Circuit breaker: if >10 prompts in 1 second, trip it
+    // Circuit breaker: the 10th prompt within 1 second trips it
     if (veryRecentCount >= PROMPT_CIRCUIT_BREAKER_THRESHOLD) {
       debug('SECURITY: Circuit breaker tripped - too many prompts')
       setRateLimitState({ circuitBreakerTripped: true, recentPrompts: [] })
@@ -145,14 +149,14 @@ function createPromptStoreInternal() {
       return false
     }
 
-    // Normal rate limit: max 5 prompts per second
-    if (veryRecentCount >= PROMPT_RATE_LIMIT_MAX_PER_SECOND) {
+    setRateLimitState({ recentPrompts })
+
+    // Normal rate limit: accept at most 5 prompts per second
+    if (veryRecentCount > PROMPT_RATE_LIMIT_MAX_PER_SECOND) {
       debug('Prompt rate limit: dropping prompt')
       return false
     }
 
-    // Accept prompt and record timestamp
-    setRateLimitState({ recentPrompts: [...recentPrompts, now] })
     return true
   }
 
