@@ -4,7 +4,9 @@
 
 The WebSSH2 server provides a WebSocket interface for establishing SSH connections. This API documentation outlines the events and data structures used for communication between the client and the server.
 
-Currently this implementation requires Socket.IO v2.2.0 due to this instance targeting node 6.9.1 for a legacy project. Future releases will not have this limitation.
+The server uses Socket.IO 4 (`socket.io` 4.8) on Node.js 22 or later, and the bundled client (`client/`) uses `socket.io-client` 4.8. Any Socket.IO 4 client can connect.
+
+The event names and payload types are defined in `app/types/contracts/v1/socket.ts`.
 
 ## Connection
 
@@ -46,7 +48,7 @@ The server uses Socket.IO for real-time communication. Connect to the WebSocket 
    - Payload: `string | Buffer`
      - **Shell data** is emitted as a raw `Buffer`. Socket.IO 4.x automatically sends Buffers as WebSocket binary frames, avoiding the overhead of UTF-8 string conversion and JSON serialization. The client receives this as an `ArrayBuffer`.
      - **Exec data** (from the `exec` channel) is emitted as a `string` (UTF-8 encoded), since exec output is already a string from SSH2 and is not a high-throughput path.
-   - Client handling: Convert `ArrayBuffer` to `Uint8Array` and pass directly to `xterm.js` `Terminal.write()`, which natively accepts `Uint8Array`. Only decode to string when text is needed (e.g., session logging).
+   - Client handling: Convert `ArrayBuffer` to `Uint8Array` and pass directly to `xterm.js` `Terminal.write()`, which natively accepts `Uint8Array`. Only decode to string (with `TextDecoder`) when text is needed, such as for session logging.
 
 5. `ssherror`
    - Emitted when an SSH-related error occurs.
@@ -161,6 +163,160 @@ This behavior can be overridden:
 ## UI Updates
 
 - The client should listen for `updateUI` events and update the corresponding UI elements.
+
+## Prompts
+
+The server can ask the client for input, a confirmation or an
+acknowledgement, or show a non-blocking toast, with the `prompt` event. The
+client answers dialogs with `prompt-response`. The server uses this for
+keyboard-interactive rounds and other server-driven dialogs; the client
+renders them in `client/client/src/components/prompts/`.
+
+### Events
+
+- **Server → client `prompt`**: a `PromptPayload` (below). The server's
+  contract allows an acknowledgement callback (`{ received: true }`); the
+  bundled client does not call it.
+- **Client → server `prompt-response`**: a `PromptResponsePayload`. The
+  server validates it like any other event (see
+  [Error Handling](#error-handling)).
+
+```javascript
+// Server
+socket.emit('prompt', {
+  id: 'example-1',
+  type: 'confirm',
+  title: 'Confirm Action',
+  message: 'Are you sure you want to proceed?',
+  buttons: [
+    { action: 'cancel', label: 'Cancel', variant: 'secondary' },
+    { action: 'confirm', label: 'Confirm', variant: 'primary', default: true }
+  ]
+})
+
+socket.on('prompt-response', (response) => {
+  // { id: 'example-1', action: 'confirm' } or { ..., action: 'cancel' }
+})
+```
+
+### Prompt types
+
+| Type | Behaviour |
+| --- | --- |
+| `input` | Modal with text or password fields; the response carries `inputs` keyed by input `id` |
+| `confirm` | Modal with a choice of buttons |
+| `notice` | Informational modal; an `OK` button is added when no buttons are given |
+| `toast` | Non-blocking notification in the bottom-right corner; closes on its button, by swipe on touch devices, or after `timeout` |
+
+An `input` prompt and its response:
+
+```javascript
+socket.emit('prompt', {
+  id: 'passphrase-1',
+  type: 'input',
+  title: 'SSH Key Passphrase',
+  message: 'Enter passphrase for key: ~/.ssh/id_rsa',
+  icon: 'Key',
+  severity: 'warning',
+  inputs: [
+    { id: 'passphrase', label: 'Passphrase', type: 'password', required: true }
+  ],
+  buttons: [
+    { action: 'cancel', label: 'Cancel', variant: 'secondary' },
+    { action: 'unlock', label: 'Unlock', variant: 'primary', default: true }
+  ],
+  closeOnBackdrop: false
+})
+
+// Response: { id: 'passphrase-1', action: 'unlock', inputs: { passphrase: '...' } }
+```
+
+A toast:
+
+```javascript
+socket.emit('prompt', {
+  id: 'upload-1',
+  type: 'toast',
+  title: 'Upload complete: document.pdf',
+  severity: 'success',
+  timeout: 3000
+})
+```
+
+### `PromptPayload`
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Yes | Unique identifier, echoed in the response |
+| `type` | `'input' \| 'confirm' \| 'notice' \| 'toast'` | Yes | Prompt type |
+| `title` | `string` | Yes | Title text |
+| `message` | `string` | No | Body text |
+| `buttons` | `PromptButton[]` | No | Action buttons |
+| `inputs` | `PromptInput[]` | No | Input fields (`type: 'input'` only) |
+| `severity` | `'info' \| 'warning' \| 'error' \| 'success'` | No | Styling (default `'info'`) |
+| `icon` | `string` | No | Icon name from the client's registry |
+| `autoFocus` | `boolean` | No | Focus the first input (default `true`) |
+| `timeout` | `number` | No | Toast auto-dismiss in ms (default 5000); every toast is dismissed after its timeout |
+| `closeOnBackdrop` | `boolean` | No | Allow a backdrop click to close (default `true`) |
+| `sound` | `boolean` | No | Play a sound (client-side; not in the server's contract type) |
+
+`PromptButton`:
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `action` | `string` | Yes | Action identifier, returned in the response |
+| `label` | `string` | Yes | Button text |
+| `variant` | `'primary' \| 'secondary' \| 'danger'` | No | Button style |
+| `default` | `boolean` | No | Activated by Enter (client-side only) |
+
+`PromptInput`:
+
+| Property | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Yes | Input identifier, the key in the response's `inputs` |
+| `label` | `string` | Yes | Input label |
+| `type` | `'text' \| 'password'` | Yes | Input type |
+| `placeholder` | `string` | No | Placeholder text |
+| `required` | `boolean` | No | Must be filled in |
+| `value` | `string` | No | Initial value |
+
+`PromptResponsePayload`:
+
+| Property | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The prompt's `id` |
+| `action` | `string` | The button's `action`, or `'dismissed'` or `'timeout'` |
+| `inputs` | `Record<string, string>` | Input values (`type: 'input'` only) |
+
+### Icons and severity
+
+Icons come from a static registry of [Lucide icons](https://lucide.dev/icons/),
+so a name can't load an external resource. Common names: `Info`,
+`TriangleAlert`, `CircleAlert`, `CircleCheckBig`, `Lock`, `Key`, `Trash2`,
+`Download`, `Upload`, `WifiOff`, `Shield`, `Terminal`. An unknown name falls
+back to the severity's icon: `info` → `Info`, `warning` → `TriangleAlert`,
+`error` → `CircleAlert`, `success` → `CircleCheckBig`. The severity also sets
+the icon and border colour (blue, yellow, red, green).
+
+### Client behaviour
+
+- **Rate limits:** the client drops prompts beyond 5 per second. At 10 per
+  second it shows an error, disconnects the socket and clears all pending
+  prompts.
+- **Queues:** up to 3 modals wait behind the open one; a modal that arrives
+  when the queue is full is dropped. Up to 5 toasts show at once; a new toast
+  replaces the oldest.
+- **Rendering:** all prompt text is rendered as text through SolidJS, never
+  as HTML.
+- **Keyboard:** `Tab` / `Shift+Tab` move between inputs and buttons; `Enter`
+  activates the default button; `Escape` closes the prompt when
+  `closeOnBackdrop` is true. `Ctrl+Shift+Escape` always closes every prompt.
+- **Focus trap safety:** modals trap focus. If a modal can't otherwise be
+  closed (`closeOnBackdrop: false`), backdrop click and `Escape` are enabled
+  after 5 seconds, with a hint saying so.
+- **Sound:** prompts with `sound: true` play a synthesized tone when the
+  user has prompt sounds turned on. The preference is part of the terminal
+  settings (`promptSounds` in `webssh2.settings.global`).
 
 ## Best Practices
 
