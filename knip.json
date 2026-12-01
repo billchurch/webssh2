@@ -48,6 +48,34 @@
           "!tests/**/*.vitest.{ts,js}"
         ]
       }
+    },
+    "client": {
+      "entry": [
+        "client/src/index.tsx",
+        "scripts/*.mjs"
+      ],
+      "project": [
+        "client/src/**/*.{ts,tsx,js,mjs}",
+        "scripts/**/*.mjs"
+      ],
+      "ignore": [
+        "client/public/**",
+        "client/.tsbuild/**",
+        "**/*.d.ts"
+      ],
+      "ignoreDependencies": ["@tailwindcss/forms"],
+      "vite": {
+        "config": ["client/src/vite.config.js"]
+      },
+      "eslint": {
+        "config": ["eslint.config.mjs"]
+      },
+      "typescript": {
+        "config": ["tsconfig.json", "client/tsconfig.json"]
+      },
+      "node": {
+        "entry": ["tests/**/*.test.js"]
+      }
     }
   },
   "rules": {

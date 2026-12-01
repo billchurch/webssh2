@@ -9,8 +9,10 @@ import { resolveBuildInfo, runGit } from './build-info.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-// Load package.json
-const packageJson = JSON.parse(fs.readFileSync('../../package.json', 'utf-8'))
+// Load the client's package.json (resolved from this file, not the cwd)
+const packageJson = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf-8')
+)
 
 // Commit sha and date: GIT_SHA / GIT_COMMIT_DATE from the environment, else
 // git, else fixed defaults (the Docker build has no .git). Commit date, not
