@@ -36,8 +36,7 @@
       "Bash(git push ghsa-vc7c:*)",
       "Bash(git pull ghsa-vc7c:*)",
       "Read(.private-docs/**)",
-      "Edit(.private-docs/**)",
-      "Write(.private-docs/**)"
+      "Edit(.private-docs/**)"
     ]
   },
   "model": "opus",
