@@ -1,8 +1,7 @@
 import { defineConfig } from 'vite'
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
-import { copyFileSync } from 'fs'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import { resolveBuildInfo, runGit } from './build-info.mjs'
@@ -54,7 +53,7 @@ function copyAssetsPlugin() {
       const faviconDest = path.resolve(__dirname, '../public/favicon.ico')
 
       if (fs.existsSync(faviconSource)) {
-        copyFileSync(faviconSource, faviconDest)
+        fs.copyFileSync(faviconSource, faviconDest)
       }
 
       // Rename index.html to client.htm
