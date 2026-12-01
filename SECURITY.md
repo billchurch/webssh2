@@ -843,6 +843,11 @@ and `undici`, so moving past the quarantine would not have cleared anything.
 release vendors brace-expansion >= 5.0.11 and undici >= 6.28.1, then remove
 the three `.trivyignore` entries.
 
+**Resolved 2026-11-30:** the npm pin moved to 11.21.2, which vendors
+brace-expansion 5.0.12 and undici 6.29.1. The CVE-2026-102276,
+CVE-2026-102278 and CVE-2026-19534 entries were removed from `.trivyignore`.
+See "Bundled-npm undici findings in the runtime image (2026-11-30)".
+
 ---
 
 ## Node.js 22.23.4 runtime and CA bundle update (2026-10-26)
@@ -915,6 +920,49 @@ runtime image never compiles addons, and the application never loads code from
 
 **Re-evaluate on each npm release:** bump the Dockerfile npm pin once a
 release vendors `undici` >= 6.29.1, then remove the `.trivyignore` entry.
+
+**Resolved 2026-11-30:** the npm pin moved to 11.21.2, which vendors
+`undici` 6.29.1. The CVE-2026-109869 entry was removed from `.trivyignore`.
+
+---
+
+## Bundled-npm undici findings in the runtime image (2026-11-30)
+
+On 2026-11-30 the `docker-image-scan` job on the 6.0.2 release PR
+([#608](https://github.com/billchurch/webssh2/pull/608)) reported two
+HIGH findings in `undici` 6.28.0, vendored inside the global `npm@11.20.0`
+that the Dockerfile runtime stage installs.
+
+| CVE | Package | Fixed in | Resolution |
+| --- | --- | --- | --- |
+| CVE-2026-109383 (certificate validation bypass) | `undici` 6.28.0 (bundled npm) | 6.29.1, 7.30.1, 8.12.2 | **Fixed** — npm pin 11.20.0 → 11.21.2 (vendors undici 6.29.1) |
+| CVE-2026-87018 (DoS via TLS renegotiation) | `undici` 6.28.0 (bundled npm) | 6.29.1, 7.30.1, 8.12.2 | **Fixed** — same npm pin bump |
+
+**npm pin:** 11.21.2 was published 2026-11-04 (26 days, quarantine
+satisfied) by `martinrrm`, a listed maintainer of the `npm` package, with no
+install lifecycle scripts (only `prepack`, which does not run on install). The
+published tarball vendors `undici` 6.29.1, `brace-expansion` 5.0.12,
+`tar` 7.5.22, `sigstore` 4.1.1 and `ip-address` 10.7.5. Its `engines.node` is
+`^20.17.0 || >=22.9.0`, which the Node 22.23.4 base image satisfies.
+11.21.3 (2026-11-18) vendors the same `undici` and `brace-expansion`; it
+differs only in patch bumps of `@npmcli/arborist`, `@npmcli/config` and some
+`libnpm*` packages, so the older, longer-quarantined release was chosen.
+
+The same bump also fixes every earlier bundled-npm suppression
+(CVE-2026-102276, CVE-2026-102278, CVE-2026-19534, CVE-2026-109869), so
+`.trivyignore` now has no active entries.
+
+**Application dependencies:** `package-lock.json` has no `undici` package,
+only `undici-types` (TypeScript type definitions with no runtime code), so
+the application's own tree is not affected.
+
+**Older release images:** the 6.0.1 and earlier Docker images still carry
+npm 11.20.0 and its `undici` 6.28.0. That copy is only loaded by npm itself:
+the application never imports from `/usr/local/lib/node_modules/npm`, and the
+only in-container npm use, `npm run hostkeys:prod`, runs
+`node dist/scripts/host-key-seed.js` without npm making any network request,
+so neither the TLS certificate check nor TLS renegotiation is reached. The
+fixed images ship with the next release.
 
 ---
 

@@ -72,7 +72,7 @@ WORKDIR /srv/webssh2
 # latest CA bundle between base-image digest bumps.
 RUN apk add --no-cache tini \
   && apk upgrade --no-cache ca-certificates-bundle \
-  && npm install -g --ignore-scripts npm@11.20.0 \
+  && npm install -g --ignore-scripts npm@11.21.2 \
   && npm cache clean --force
 
 ENV NODE_ENV=production \
