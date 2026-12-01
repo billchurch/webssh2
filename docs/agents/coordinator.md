@@ -167,6 +167,9 @@ to check, not an instruction.
 1. Check scope, prerequisite evidence, the recorded check results at the
    head, and both review axes (standards and spec) on the PR.
    Security-sensitive PRs also need a red-team review recorded on the PR.
+   Run `scripts/sonar-pr.sh <PR> <head sha>` from the main clone: it must
+   exit 0 (SonarCloud's gate OK, no open issues or hotspots at that head).
+   A finding the agent explains as wrong in the PR is yours to accept.
 2. Merge it or hand it on (see Merging). Tell Bill what merged and what
    waits on him, with full links (`https://github.com/billchurch/webssh2/pull/<n>`)
    and the verified head sha.

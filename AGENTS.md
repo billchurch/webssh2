@@ -66,13 +66,26 @@ Before a PR, in the issue worktree (`npm ci` first):
 
 ```bash
 npm run lint         # 0 errors; don't add warnings
+npm run lint:sonar   # SonarCloud's SonarJS rules, locally: no new findings in the files you changed
 npm run typecheck
 npm test             # builds, then the Vitest unit and integration tests
 npm run test:e2e     # Playwright with an SSH container, when the change touches the browser flow
 ```
 
+**SonarCloud before review.** SonarCloud analyses only a pushed PR, and it
+finds what `lint:sonar` can't: security hotspots, duplication, coverage on
+new code and its quality gate. So open the PR as a **draft**
+(`gh pr create --draft`), wait for the SonarCloud check, then run
+`scripts/sonar-pr.sh <PR>` in the worktree. It reads SonarCloud's public API
+(no token) and prints the gate, each open issue and each hotspot with its
+file, line and rule. Exit 0 is clean; 1 is findings, so fix them, push and
+run it again; 2 is no analysis of your head commit yet, so wait for the check.
+Mark the PR ready (`gh pr ready`) only when it exits 0. If a finding is
+wrong, say why in the PR instead of hiding it.
+
 CI must pass on the PR: `build-lint-test` and `docker-image-scan` are
-required on `main`. For the harness: `bash scripts/webssh2-harness.test.sh`,
+required on `main`, and the Coordinator merges only with
+`scripts/sonar-pr.sh` clean at the PR's head. For the harness: `bash scripts/webssh2-harness.test.sh`,
 and `shellcheck` on `bin/*` and `scripts/*.sh`.
 
 Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`,

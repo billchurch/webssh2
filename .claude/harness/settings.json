@@ -9,7 +9,10 @@
   "permissions": {
     "allow": [
       "Bash(bash scripts/webssh2-harness.test.sh)",
-      "Bash(webssh2-worktree-done:*)"
+      "Bash(webssh2-worktree-done:*)",
+      "Bash(scripts/sonar-pr.sh:*)",
+      "Bash(bash scripts/sonar-pr.sh:*)",
+      "Bash(npm run lint:sonar)"
     ],
     "defaultMode": "auto",
     "deny": [
