@@ -1,53 +1,27 @@
 {
-  "name": "webssh2_client",
+  "name": "@webssh2/client",
   "version": "6.0.0",
-  "ignore": [
-    ".gitignore"
-  ],
-  "description": "A client for the webssh2 gateway",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/billchurch/webssh2_client.git"
-  },
-  "main": "index.js",
+  "private": true,
+  "description": "Browser client for WebSSH2 (npm workspace; not published)",
   "type": "module",
-  "types": "index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./index.d.ts",
-      "default": "./index.js"
-    }
-  },
-  "files": [
-    "index.js",
-    "index.d.ts",
-    "client/index.js",
-    "client/public/**/*"
-  ],
   "engines": {
     "node": ">= 22"
   },
   "scripts": {
     "build": "cd client/src && vite build --mode production",
     "builddev": "cd client/src && vite build --mode development",
-    "build:link": "npm run build && npm link",
-    "check-version": "grep -o 'Version.*alpha.*[0-9]' client/public/webssh2-*.js || echo 'Version not found in bundle'",
     "dev": "cd client/src && vite --mode development",
     "watch": "cd client/src && vite --mode development",
     "analyze": "cd client/src && vite build --mode production && vite-bundle-visualizer",
-    "typecheck": "tsc -b --pretty --noEmit",
-    "typecheck:client": "tsc -p client --noEmit",
-    "build:server": "tsc -p tsconfig.json",
+    "typecheck": "tsc -b --pretty --noEmit && tsc -p client --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:html": "html-validate \"client/src/**/*.html\"",
     "format": "prettier --check \"**/*.{js,ts,tsx,json,md}\"",
     "format:write": "prettier --write \"**/*.{js,ts,tsx,json,md}\"",
-    "publish:dry-run": "npm publish --dry-run",
-    "publish:npm": "npm publish",
     "test": "node --test",
-    "check:all": "npm run lint:fix && npm run format:write && npm run lint:html && npm run typecheck && npm run typecheck:client && node --test",
-    "security:audit": "node scripts/audit-gate.mjs && trivy fs --scanners vuln ."
+    "check:all": "npm run lint:fix && npm run format:write && npm run lint:html && npm run typecheck && node --test",
+    "security:audit": "node scripts/audit-gate.mjs"
   },
   "author": "Bill Church",
   "license": "MIT",
@@ -83,20 +57,5 @@
     "vite": "^8.1.6",
     "vite-bundle-visualizer": "^1.2.1",
     "vite-plugin-solid": "^2.11.12"
-  },
-  "config": {
-    "commitizen": {
-      "path": "./node_modules/cz-conventional-changelog"
-    }
-  },
-  "standard": {
-    "ignore": [
-      "client/public/**/*"
-    ]
-  },
-  "overrides": {
-    "tmp": ">=0.2.6",
-    "axios": "1.20.0",
-    "ip-address": "10.7.2"
   }
 }

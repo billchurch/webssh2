@@ -37,6 +37,9 @@
     "README.md",
     "ChangeLog.md"
   ],
+  "workspaces": [
+    "client"
+  ],
   "dependencies": {
     "basic-auth": "^2.0.1",
     "better-sqlite3": "12.9.0",
@@ -128,6 +131,7 @@
     "picomatch": "4.0.4",
     "path-to-regexp": "8.4.0",
     "qs": "6.16.0",
-    "engine.io": "6.6.10"
+    "engine.io": "6.6.10",
+    "tmp": ">=0.2.6"
   }
 }
