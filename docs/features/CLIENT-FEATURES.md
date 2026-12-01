@@ -262,7 +262,7 @@ See [URL Parameters Documentation](../configuration/URL-PARAMETERS.md) for detai
 
 ### LocalStorage Settings
 
-Settings are persisted in browser localStorage under `webssh2.settings.global`:
+Settings are persisted in browser localStorage under `webssh2.settings.global`; the chosen theme is kept separately under `webssh2.theming`:
 
 ```javascript
 {
@@ -280,10 +280,7 @@ Settings are persisted in browser localStorage under `webssh2.settings.global`:
   clipboardEnableKeyboardShortcuts: true,
   
   // Keyboard
-  shiftEnterNewline: false,
-
-  // Color scheme (when theming is enabled)
-  themeName: 'Default'
+  shiftEnterNewline: false
 }
 ```
 
