@@ -41,6 +41,7 @@ import {
   sanitizeClientAuthPayloadForLogging
 } from '../stores/config.js'
 import { createDebouncedResizeEmitter } from '../utils/terminalResize.js'
+import { mergeAuthPayload } from '../utils/auth-payload.js'
 import { readInjectedConfig } from '../utils/injected-config.js'
 import { resolveTransports } from '../utils/transports.js'
 import {
@@ -430,13 +431,11 @@ export class SocketService {
 
     // Start with reactive credentials as base
     const baseCredentials = credentials()
-    const mergedCredentials = {
-      ...baseCredentials,
-      ...(dims.cols && { cols: dims.cols }),
-      ...(dims.rows && { rows: dims.rows }),
-      // Merge all form data if available
-      ...(effectiveFormData && effectiveFormData)
-    }
+    const mergedCredentials = mergeAuthPayload(
+      baseCredentials,
+      dims,
+      effectiveFormData
+    )
 
     const authCredentials = sanitizeClientAuthPayload(mergedCredentials)
 
