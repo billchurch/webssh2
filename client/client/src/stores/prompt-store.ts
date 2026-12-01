@@ -55,6 +55,39 @@ let disconnectCallback: (() => void) | null = null
 let showErrorCallback: ((message: string) => void) | null = null
 
 /**
+ * Submit a response to the server
+ */
+function submitResponse(response: PromptResponsePayload): void {
+  debug('Submitting prompt response', response.id, response.action)
+  if (responseCallback !== null) {
+    responseCallback(response)
+  }
+}
+
+/**
+ * Set the response callback (called by socket service)
+ */
+function setResponseCallback(
+  callback: (response: PromptResponsePayload) => void
+): void {
+  responseCallback = callback
+}
+
+/**
+ * Set the disconnect callback (called by socket service)
+ */
+function setDisconnectCallback(callback: () => void): void {
+  disconnectCallback = callback
+}
+
+/**
+ * Set the error modal callback (called by app)
+ */
+function setShowErrorCallback(callback: (message: string) => void): void {
+  showErrorCallback = callback
+}
+
+/**
  * Create the prompt store
  */
 function createPromptStoreInternal() {
@@ -121,16 +154,6 @@ function createPromptStoreInternal() {
     // Accept prompt and record timestamp
     setRateLimitState({ recentPrompts: [...recentPrompts, now] })
     return true
-  }
-
-  /**
-   * Submit a response to the server
-   */
-  function submitResponse(response: PromptResponsePayload): void {
-    debug('Submitting prompt response', response.id, response.action)
-    if (responseCallback !== null) {
-      responseCallback(response)
-    }
   }
 
   /**
@@ -296,29 +319,6 @@ function createPromptStoreInternal() {
       recentPrompts: [],
       circuitBreakerTripped: false
     })
-  }
-
-  /**
-   * Set the response callback (called by socket service)
-   */
-  function setResponseCallback(
-    callback: (response: PromptResponsePayload) => void
-  ): void {
-    responseCallback = callback
-  }
-
-  /**
-   * Set the disconnect callback (called by socket service)
-   */
-  function setDisconnectCallback(callback: () => void): void {
-    disconnectCallback = callback
-  }
-
-  /**
-   * Set the error modal callback (called by app)
-   */
-  function setShowErrorCallback(callback: (message: string) => void): void {
-    showErrorCallback = callback
   }
 
   /**
