@@ -11,7 +11,7 @@
 - [ ] `npm run typecheck` (if configured) passes
 - [ ] `npm test`/`vitest` passes
 - [ ] `npm run check:all` passes (lint, typecheck, unit, integration and E2E tests)
-- [ ] Updated docs (TS-MIGRATTE.md or relevant DOCS/* if needed)
+- [ ] Updated docs (TS-MIGRATTE.md or relevant docs/* if needed)
 
 ## Checkpoint (optional)
 

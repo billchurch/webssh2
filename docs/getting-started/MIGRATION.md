@@ -249,7 +249,7 @@ If you need to rollback to v0.2.x:
 
 - **Issues:** Report problems at https://github.com/billchurch/webssh2/issues
 - **Discussions:** Use GitHub Discussions for questions
-- **Documentation:** See DOCS/ directory for detailed guides
+- **Documentation:** See docs/ directory for detailed guides
 
 ## Next Steps
 

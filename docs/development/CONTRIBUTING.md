@@ -32,7 +32,7 @@ Welcome! This guide explains how to set up a dev environment, coding standards, 
   - `ENV_LIMITS` for env var caps
   - `HTTP` for codes and common tokens
   - `HEADERS` for canonical header names
-  See `DOCS/CONSTANTS.md`.
+  See `docs/CONSTANTS.md`.
 - Env forwarding to SSH:
   - URL param `env=FOO:bar,BAR:baz`
   - Server filtering + caps, optional allowlist via `ssh.envAllowlist` or `WEBSSH2_SSH_ENV_ALLOWLIST`
@@ -65,9 +65,9 @@ Welcome! This guide explains how to set up a dev environment, coding standards, 
 ## Docs to Review When Changing Behavior
 
 - `README.md` – usage, env via URL, troubleshooting
-- `DOCS/CONFIG.md` – config schema and examples
-- `DOCS/ENV_VARIABLES.md` – env var mapping
-- `DOCS/CONSTANTS.md` – centralized constants
+- `docs/CONFIG.md` – config schema and examples
+- `docs/ENV_VARIABLES.md` – env var mapping
+- `docs/CONSTANTS.md` – centralized constants
 
 ## Opening a PR
 

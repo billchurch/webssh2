@@ -5,7 +5,7 @@
 // into the gateway, so their requests are cross-site by design and cannot
 // carry a per-session token. Protection comes from checking the browser's
 // Origin / Sec-Fetch-Site headers against an operator allowlist instead.
-// See DOCS/adr/0001-origin-allowlist-for-credential-posts.md.
+// See docs/adr/0001-origin-allowlist-for-credential-posts.md.
 
 import type { Result } from '../types/result.js'
 import { ok, err } from '../utils/result.js'

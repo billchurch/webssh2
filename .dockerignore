@@ -17,7 +17,7 @@ playwright-report
 .playwright
 
 # Documentation
-DOCS
+docs
 examples
 *.md
 !README.md

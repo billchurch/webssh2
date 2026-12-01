@@ -45,7 +45,7 @@ When deploying WebSSH2:
 - Follow the principle of least privilege for SSH access
 - Keep Node.js and all dependencies up to date
 - Review and follow security guidance in our [documentation](README.md)
-- Use environment variables for sensitive configuration (see [ENV_VARIABLES.md](DOCS/ENV_VARIABLES.md))
+- Use environment variables for sensitive configuration (see [ENV_VARIABLES.md](docs/ENV_VARIABLES.md))
 
 ## Default security posture
 
@@ -90,7 +90,7 @@ Additional notes:
   non-socket connection paths skip the verifier even when it is enabled,
   so do not treat it as covering every code path
 - Full option reference:
-  [Host Key Verification](DOCS/configuration/CONFIG-JSON.md#host-key-verification)
+  [Host Key Verification](docs/configuration/CONFIG-JSON.md#host-key-verification)
 
 ### Content-Security-Policy is report-only by default
 
@@ -98,7 +98,7 @@ Additional notes:
 | --- | --- | --- |
 | `csp.mode` | `report-only` | The CSP header is sent as `Content-Security-Policy-Report-Only` — browsers report violations but do **not** enforce the policy. A `security_posture` warning is logged at startup when mode is not `enforce` |
 
-The CSP is configured through the `csp` block in `config.json` (or the `WEBSSH2_CSP_*` environment variables). Full reference: [CONFIG-JSON.md](DOCS/configuration/CONFIG-JSON.md#content-security-policy-csp) and [ENVIRONMENT-VARIABLES.md](DOCS/configuration/ENVIRONMENT-VARIABLES.md#content-security-policy).
+The CSP is configured through the `csp` block in `config.json` (or the `WEBSSH2_CSP_*` environment variables). Full reference: [CONFIG-JSON.md](docs/configuration/CONFIG-JSON.md#content-security-policy-csp) and [ENVIRONMENT-VARIABLES.md](docs/configuration/ENVIRONMENT-VARIABLES.md#content-security-policy).
 
 **The three modes:**
 
@@ -336,7 +336,7 @@ These requests are cross-site by design, so they cannot carry a CSRF
 token. Instead, WebSSH2 checks the `Origin` and `Sec-Fetch-Site` headers
 that the browser sets, against an allowlist that you configure. The
 reasons for this design are in
-[ADR 0001](DOCS/adr/0001-origin-allowlist-for-credential-posts.md).
+[ADR 0001](docs/adr/0001-origin-allowlist-for-credential-posts.md).
 
 ### Default risk
 

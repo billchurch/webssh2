@@ -150,7 +150,7 @@ describe('enhanceErrorMessage', () => {
     expect(result).toContain('DNS resolution failed for \'myhost\'')
     expect(result).toContain('If running in Docker, ensure DNS is configured')
     expect(result).toContain('--dns 8.8.8.8')
-    expect(result).toContain('https://github.com/billchurch/webssh2/blob/main/DOCS/getting-started/DOCKER.md#dns-resolution-for-ssh-hostnames')
+    expect(result).toContain('https://github.com/billchurch/webssh2/blob/main/docs/getting-started/DOCKER.md#dns-resolution-for-ssh-hostnames')
   })
 
   it('enhances DNS errors without ENOTFOUND in message', () => {

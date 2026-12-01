@@ -96,7 +96,7 @@ export function enhanceErrorMessage(error: {
 
     return `DNS resolution failed for '${hostname}'. ` +
            'If running in Docker, ensure DNS is configured (e.g., --dns 8.8.8.8). ' +
-           'See: https://github.com/billchurch/webssh2/blob/main/DOCS/getting-started/DOCKER.md#dns-resolution-for-ssh-hostnames'
+           'See: https://github.com/billchurch/webssh2/blob/main/docs/getting-started/DOCKER.md#dns-resolution-for-ssh-hostnames'
   }
 
   // Return original message for other error types

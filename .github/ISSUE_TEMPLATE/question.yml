@@ -18,7 +18,7 @@ body:
       options:
         - label: I have searched existing issues and discussions
           required: true
-        - label: I have reviewed the documentation (README, DOCS/, configuration files)
+        - label: I have reviewed the documentation (README, docs/, configuration files)
           required: true
         - label: This is not a bug report or feature request (use the appropriate template for those)
           required: true
