@@ -1,16 +1,12 @@
-import webssh2Client from 'webssh2_client'
-import { DEFAULTS } from './constants/index.js'
-import { createNamespacedDebug } from './logger.js'
-
-const debug = createNamespacedDebug('client-path')
+import { findPackageJSON } from 'node:module'
+import { dirname, join } from 'node:path'
 
 export function getClientPublicPath(): string {
-  try {
-    // Explicitly type the module to help TypeScript
-    const client = webssh2Client as { getPublicPath: () => string }
-    return client.getPublicPath()
-  } catch (err) {
-    debug('Falling back to DEFAULTS.WEBSSH2_CLIENT_PATH:', (err as { message?: string }).message)
-    return DEFAULTS.WEBSSH2_CLIENT_PATH
+  // Locate the dependency as data without importing or evaluating its package
+  // entrypoint. This works for local, global, and hoisted installations.
+  const packageJsonPath = findPackageJSON('webssh2_client', import.meta.url)
+  if (packageJsonPath === undefined) {
+    throw new Error('webssh2_client package not found')
   }
+  return join(dirname(packageJsonPath), 'client', 'public')
 }
