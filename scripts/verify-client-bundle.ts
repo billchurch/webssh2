@@ -5,7 +5,7 @@
 // ./lib/client-bundle-integrity.ts — this file is the I/O adapter.
 
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,10 +14,12 @@ import {
   buildAttestationVerifyArgs,
   buildChecksumsUrl,
   classifyFailure,
-  extractPublicChecksumLines,
+  parsePublicChecksumManifest,
   resolveClientVersionFromLockfile,
+  validatePublicBundleEntries,
   validateClientVersion,
   withRetry,
+  type PublicBundleEntry,
   type FailureReason
 } from './lib/client-bundle-integrity.js'
 
@@ -135,14 +137,55 @@ async function verifyAttestation(checksumsPath: string): Promise<void> {
   }
 }
 
-async function verifyChecksums(checksumsText: string, clientDir: string): Promise<void> {
-  const lines = extractPublicChecksumLines(checksumsText)
-  if (lines.length === 0) {
-    throw new VerifyError('checksums.txt listed no public/ bundle files', 'asset-missing')
+async function collectPublicBundleEntries(clientDir: string): Promise<PublicBundleEntry[]> {
+  const publicDir = join(clientDir, 'public')
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- clientDir is the configured package client directory
+  const publicStats = await lstat(publicDir)
+  if (!publicStats.isDirectory() || publicStats.isSymbolicLink()) {
+    throw new VerifyError('client/public is not a regular directory', 'checksum-mismatch')
   }
+
+  const entries: PublicBundleEntry[] = []
+  const walk = async (directory: string, relativeDirectory: string): Promise<void> => {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- directory remains beneath the fixed public root
+    const names = (await readdir(directory)).sort()
+    for (const name of names) {
+      const absolutePath = join(directory, name)
+      const relativePath = `${relativeDirectory}/${name}`
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- absolutePath is an enumerated child beneath the public root
+      const stats = await lstat(absolutePath)
+      const type: PublicBundleEntry['type'] = stats.isSymbolicLink()
+        ? 'symlink'
+        : stats.isDirectory()
+          ? 'directory'
+          : stats.isFile()
+            ? 'file'
+            : 'other'
+      entries.push({ path: relativePath, type })
+      if (type === 'directory') {
+        await walk(absolutePath, relativePath)
+      }
+    }
+  }
+
+  await walk(publicDir, 'public')
+  return entries
+}
+
+async function verifyChecksums(checksumsText: string, clientDir: string): Promise<void> {
+  const manifest = parsePublicChecksumManifest(checksumsText)
+  if (isErr(manifest)) {
+    throw new VerifyError(manifest.error, 'asset-missing')
+  }
+  const installedEntries = await collectPublicBundleEntries(clientDir)
+  const exactFileSet = validatePublicBundleEntries(manifest.value, installedEntries)
+  if (isErr(exactFileSet)) {
+    throw new VerifyError(exactFileSet.error, 'checksum-mismatch')
+  }
+
   const result = await run('sha256sum', ['-c', '-'], {
     cwd: clientDir,
-    stdin: `${lines.join('\n')}\n`
+    stdin: `${manifest.value.map((entry) => entry.line).join('\n')}\n`
   })
   if (result.code !== 0) {
     throw new VerifyError(

@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express'
 import { promises as fs } from 'node:fs'
+import { join } from 'node:path'
 import { createNamespacedDebug } from './logger.js'
 import { HTTP, MESSAGES, DEFAULTS, TELNET_DEFAULTS } from './constants/index.js'
 import {
@@ -11,6 +12,7 @@ import { getCachedThemingJson } from './services/theming/index.js'
 import type { AuthSession } from './auth/auth-utils.js'
 import type { Config, ThemingConfig } from './types/config.js'
 import { getConfig } from './config.js'
+import { getClientPublicPath } from './client-path.js'
 
 const debug = createNamespacedDebug('connectionHandler')
 
@@ -214,38 +216,11 @@ async function readClientTemplate(): Promise<string> {
     return cachedClientTemplate
   }
 
-  for (const reader of CLIENT_TEMPLATE_READERS) {
-    try {
-      const template = await reader()
-      cachedClientTemplate = template
-      return template
-    } catch (error) {
-      debug(
-        'Client template candidate failed: %s',
-        (error as { message?: string }).message ?? 'unknown error',
-      )
-    }
-  }
-
-  throw new Error('Client template not found in expected locations')
+  const clientTemplatePath = join(getClientPublicPath(), DEFAULTS.CLIENT_FILE)
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- path is beneath the resolved client package public directory
+  cachedClientTemplate = await fs.readFile(clientTemplatePath, 'utf8')
+  return cachedClientTemplate
 }
-
-type TemplateReader = () => Promise<string>
-
-const readFromProjectRoot: TemplateReader = () =>
-  fs.readFile('node_modules/webssh2_client/client/public/client.htm', 'utf8')
-
-const readFromParentRoot: TemplateReader = () =>
-  fs.readFile('../node_modules/webssh2_client/client/public/client.htm', 'utf8')
-
-const readFromGrandParentRoot: TemplateReader = () =>
-  fs.readFile('../../node_modules/webssh2_client/client/public/client.htm', 'utf8')
-
-const CLIENT_TEMPLATE_READERS: readonly TemplateReader[] = [
-  readFromProjectRoot,
-  readFromParentRoot,
-  readFromGrandParentRoot,
-]
 
 interface ConnectionOptions {
   host?: string

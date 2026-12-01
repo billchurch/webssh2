@@ -1,12 +1,7 @@
 // server
 // app/constants/core.ts
 
-import { fileURLToPath } from 'node:url'
-import * as path from 'node:path'
 import type { AuthMethodToken } from '../types/branded.js'
-
-const FILENAME = fileURLToPath(import.meta.url)
-const DIRNAME = path.dirname(FILENAME)
 
 export const MESSAGES = {
   INVALID_CREDENTIALS: 'Invalid credentials format',
@@ -29,14 +24,6 @@ export const DEFAULTS = {
   IO_PING_TIMEOUT_MS: 60_000,
   IO_PING_INTERVAL_MS: 25_000,
   IO_PATH: '/ssh/socket.io',
-  WEBSSH2_CLIENT_PATH: path.resolve(
-    DIRNAME,
-    '..',
-    'node_modules',
-    'webssh2_client',
-    'client',
-    'public'
-  ),
   CLIENT_FILE: 'client.htm',
   MAX_AUTH_ATTEMPTS: 2,
   SSH_READY_TIMEOUT_MS: 20_000,

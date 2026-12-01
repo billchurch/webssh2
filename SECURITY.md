@@ -283,10 +283,17 @@ The verification (`npm run security:verify-bundle`, implemented in
    was produced by the expected workflow — a bare `--repo` check would pass for
    any attestation from the repository, including one minted by a malicious
    workflow.
-4. Verifies the installed `public/` files against the attested checksums with
-   `sha256sum -c`.
+4. Parses the attested `public/` records as a strict manifest, rejects unsafe or
+   duplicate paths, and requires the installed static tree to contain exactly
+   those regular files. Extra files, missing files, symlinks, and special files
+   fail closed before every listed file is verified with `sha256sum -c`.
 5. Runs `npm audit signatures` for registry-side signature verification across
    the dependency tree (fails on invalid signatures, not on absent provenance).
+
+The server locates the dependency with Node's package metadata resolver and
+never imports the `webssh2_client` entrypoint. Both the static mounts and the
+dynamic `client.htm` response read from that same data-only `public` directory,
+so unverified package-root JavaScript is not evaluated by the gateway process.
 
 ### Where it runs
 
