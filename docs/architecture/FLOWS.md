@@ -1,5 +1,7 @@
 # Application Flow
 
+## Production Flow
+
 ```mermaid
 sequenceDiagram
     participant Client
@@ -39,4 +41,36 @@ sequenceDiagram
     SSHService->>SocketIO: Shell created
     SocketIO->>Client: Ready for input/output
     Note over Client,SSHServer: Bidirectional data flow established
+```
+The page is served with `script-src 'self'`: the client has no inline
+scripts, and terminal output is rendered as text by xterm.js, never as HTML.
+After authentication the client can also send the `control` events `reauth`
+and `replayCredentials` (see the [WebSocket API](../api/WEBSOCKET-API.md)).
+
+## Development Flow
+
+In development the client is served by the Vite dev server on port 3000,
+which proxies `/ssh/socket.io` (WebSocket included) to the server on port
+2222. The Socket.IO events are the same as above. See
+[Development Setup](../development/SETUP.md).
+
+```mermaid
+sequenceDiagram
+    participant Browser as Browser (:3000)
+    participant Vite as Vite dev server (:3000)
+    participant Server as WebSSH2 server (:2222)
+    participant SSH as SSH server
+
+    Browser->>Vite: GET client files (HMR enabled)
+    Vite-->>Browser: Serve dev assets
+    Browser->>Vite: Socket.IO (path: /ssh/socket.io)
+    Vite->>Server: Proxy the WebSocket to http://localhost:2222
+    Server-->>Browser: Emit "authentication" (request_auth)
+    Browser->>Server: Emit "authenticate"
+    Server->>SSH: Establish SSH connection
+    SSH-->>Server: Connection established
+    Server-->>Browser: Emit "authentication" (success), "getTerminal"
+    Browser->>Server: Emit "terminal" (dimensions)
+    Server->>SSH: Create shell session
+    Note over Browser,SSH: Bidirectional data flow established
 ```
