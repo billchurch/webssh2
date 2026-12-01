@@ -439,7 +439,7 @@ Common defaults live in `app/constants.ts`:
 
 You can choose whether credential replay sends a carriage return (CR) or carriage return + line feed (CRLF).
 
-- `options.replayCRLF` (boolean, default `false`): When `true`, the server will send CRLF when replaying credentials (useful for some sudo/tty configurations). When `false` (default), it sends CR only.
+- `options.replayCRLF` (boolean, default `false`): When `true`, the server will send CRLF when replaying credentials (useful for some sudo/tty configurations). When `false` (default), it sends LF (`\n`) only.
 
 This option can also be controlled via the environment variable `WEBSSH2_OPTIONS_REPLAY_CRLF`.
 
