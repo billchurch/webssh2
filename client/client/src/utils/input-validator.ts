@@ -58,7 +58,8 @@ export function validateHost(host: unknown): string | null {
 
 /** Validates a port number */
 export function validatePort(port: unknown): number | null {
-  const portNum = typeof port === 'number' ? port : parseInt(String(port), 10)
+  const portNum =
+    typeof port === 'number' ? port : Number.parseInt(String(port), 10)
   if (Number.isNaN(portNum) || portNum < 1 || portNum > 65535) {
     debug('Invalid port:', port)
     return null

@@ -210,7 +210,7 @@ export class TerminalClipboardIntegration {
   }
 
   private setupKeyboardShortcuts(): void {
-    const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0
+    const isMac = navigator.platform.toUpperCase().includes('MAC')
 
     this.keyDownHandler = (e: KeyboardEvent) => {
       const isModified = isMac ? e.metaKey : e.ctrlKey

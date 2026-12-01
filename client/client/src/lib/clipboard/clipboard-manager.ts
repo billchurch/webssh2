@@ -133,10 +133,10 @@ export class ClipboardManager {
     try {
       textarea.select()
       const success = document.execCommand('copy')
-      document.body.removeChild(textarea)
+      textarea.remove()
       return success
     } catch {
-      document.body.removeChild(textarea)
+      textarea.remove()
       return false
     }
   }

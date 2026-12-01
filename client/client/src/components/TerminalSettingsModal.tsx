@@ -1262,7 +1262,7 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                         a.download = 'webssh2-hostkeys.json'
                         document.body.appendChild(a)
                         a.click()
-                        document.body.removeChild(a)
+                        a.remove()
                         URL.revokeObjectURL(url)
                       }}
                     >

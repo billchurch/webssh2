@@ -36,9 +36,9 @@ function srgbToLinear(c: number): number {
 
 function relativeLuminance(hex: string): number {
   const expanded = expand3Hex(hex)
-  const r = parseInt(expanded.slice(1, 3), 16)
-  const g = parseInt(expanded.slice(3, 5), 16)
-  const b = parseInt(expanded.slice(5, 7), 16)
+  const r = Number.parseInt(expanded.slice(1, 3), 16)
+  const g = Number.parseInt(expanded.slice(3, 5), 16)
+  const b = Number.parseInt(expanded.slice(5, 7), 16)
   return (
     LUM_R * srgbToLinear(r) + LUM_G * srgbToLinear(g) + LUM_B * srgbToLinear(b)
   )

@@ -660,9 +660,9 @@ export function applyImport(
  * @returns "SHA256:<base64 digest>"
  */
 export async function computeFingerprint(base64Key: string): Promise<string> {
-  const bytes = Uint8Array.from(atob(base64Key), (c) => c.charCodeAt(0))
+  const bytes = Uint8Array.from(atob(base64Key), (c) => c.codePointAt(0) ?? 0)
   const hashBuffer = await crypto.subtle.digest('SHA-256', bytes)
-  const hashBase64 = btoa(String.fromCharCode(...new Uint8Array(hashBuffer)))
+  const hashBase64 = btoa(String.fromCodePoint(...new Uint8Array(hashBuffer)))
   return `SHA256:${hashBase64}`
 }
 

@@ -200,7 +200,7 @@ export function validatePrivateKeyDeep(
     if (typeof atob === 'function') {
       const bin = atob(b64)
       bytes = new Uint8Array(bin.length)
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.codePointAt(i) ?? 0
     } else if (
       typeof globalThis !== 'undefined' &&
       (globalThis as Record<string, unknown>)['Buffer'] != null

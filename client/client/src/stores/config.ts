@@ -221,7 +221,8 @@ export const configWithUrlOverrides = () => {
   const passphrase = params.get('passphrase')
   const sshterm = params.get('sshterm')
 
-  const parsedPort = port != null && port !== '' ? parseInt(port, 10) : NaN
+  const parsedPort =
+    port != null && port !== '' ? Number.parseInt(port, 10) : Number.NaN
   const sanitizedPort = Number.isNaN(parsedPort) ? 22 : parsedPort
 
   const passwordTrimmed = typeof password === 'string' ? password.trim() : ''
@@ -397,7 +398,7 @@ export const credentials = createRoot(() =>
     let port =
       typeof portValue === 'number'
         ? portValue
-        : parseInt(String(portValue), 10)
+        : Number.parseInt(String(portValue), 10)
     if (Number.isNaN(port) || port < 1 || port > 65535) {
       debug(`Invalid port value: ${portValue}, defaulting to 22`)
       port = 22
