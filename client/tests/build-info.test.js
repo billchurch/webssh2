@@ -14,6 +14,7 @@ import path from 'node:path'
 import {
   DEFAULT_COMMIT_DATE,
   DEFAULT_COMMIT_HASH,
+  findGit,
   resolveBuildInfo,
   runGit
 } from '../client/src/build-info.mjs'
@@ -102,5 +103,33 @@ describe('runGit', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'build-info-'))
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
     assert.strictEqual(runGit(['rev-parse', '--short', 'HEAD'], dir), '')
+  })
+
+  it('returns an empty string when there is no git', () => {
+    assert.strictEqual(runGit(['--version'], os.tmpdir(), null), '')
+  })
+})
+
+describe('findGit', () => {
+  it('returns the first executable git in the given directories', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'find-git-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const empty = path.join(root, 'empty')
+    const notExec = path.join(root, 'not-exec')
+    const good = path.join(root, 'good')
+    for (const dir of [empty, notExec, good]) fs.mkdirSync(dir)
+    fs.writeFileSync(path.join(notExec, 'git'), '', { mode: 0o644 })
+    fs.writeFileSync(path.join(good, 'git'), '', { mode: 0o755 })
+    assert.strictEqual(findGit([empty, notExec, good]), path.join(good, 'git'))
+  })
+
+  it('returns null when no directory has git', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'find-git-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    assert.strictEqual(findGit([root]), null)
+  })
+
+  it('never looks in PATH', () => {
+    assert.strictEqual(findGit([]), null)
   })
 })
