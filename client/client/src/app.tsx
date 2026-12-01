@@ -128,6 +128,30 @@ import './app.css'
 
 const debug = createDebug('webssh2-client:app')
 
+// Initialize connection mode from config
+function applyConnectionMode(cfg: WebSSH2Config): void {
+  if (cfg.connectionMode !== undefined) {
+    setConnectionMode(cfg.connectionMode)
+  }
+  if (cfg.lockedHost !== undefined) {
+    setLockedHost(cfg.lockedHost)
+  }
+  if (cfg.lockedPort !== undefined) {
+    setLockedPort(cfg.lockedPort)
+  }
+  if (cfg.protocol !== undefined) {
+    setProtocol(cfg.protocol)
+  }
+}
+
+// "ssh://host:port" (or telnet://) for the footer, or null without a host
+function sessionFooterFor(cfg: WebSSH2Config): string | null {
+  const footerProtocol = cfg.protocol === 'telnet' ? 'telnet' : 'ssh'
+  return cfg.ssh.host != null && cfg.ssh.host !== ''
+    ? `${footerProtocol}://${cfg.ssh.host}:${cfg.ssh.port}`
+    : null
+}
+
 const App: Component = () => {
   const [config, setConfig] = createSignal<WebSSH2Config>()
   const [_isTerminalVisible, setIsTerminalVisible] = createSignal(false)
@@ -188,39 +212,21 @@ const App: Component = () => {
       // Handle cleanup on component unmount
       onCleanup(() => cleanupUrlListener())
 
+      // Note: Basic auth cookie handling may need to be integrated with reactive config
       const basicAuthCookie = getBasicAuthCookie()
-      if (basicAuthCookie != null && basicAuthCookie !== '') {
-        // Note: Basic auth cookie handling may need to be integrated with reactive config
-        setState('isBasicAuthCookiePresent', true)
-      } else {
-        setState('isBasicAuthCookiePresent', false)
-      }
+      setState(
+        'isBasicAuthCookiePresent',
+        basicAuthCookie != null && basicAuthCookie !== ''
+      )
 
       // Use reactive config with URL overrides
       const initialConfig = configWithUrlOverrides()
       setConfig(initialConfig)
 
-      // Initialize connection mode from config
-      if (initialConfig.connectionMode !== undefined) {
-        setConnectionMode(initialConfig.connectionMode)
-      }
-      if (initialConfig.lockedHost !== undefined) {
-        setLockedHost(initialConfig.lockedHost)
-      }
-      if (initialConfig.lockedPort !== undefined) {
-        setLockedPort(initialConfig.lockedPort)
-      }
-      if (initialConfig.protocol !== undefined) {
-        setProtocol(initialConfig.protocol)
-      }
+      applyConnectionMode(initialConfig)
 
       // Set session footer
-      const footerProtocol =
-        initialConfig.protocol === 'telnet' ? 'telnet' : 'ssh'
-      const footer =
-        initialConfig.ssh.host != null && initialConfig.ssh.host !== ''
-          ? `${footerProtocol}://${initialConfig.ssh.host}:${initialConfig.ssh.port}`
-          : null
+      const footer = sessionFooterFor(initialConfig)
       setSessionFooter(footer)
       setGlobalSessionFooter(footer)
 
