@@ -15,7 +15,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
@@ -23,12 +23,34 @@ const BLOCKING = new Set(['high', 'critical'])
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const allowlistPath = path.join(root, '.audit-allowlist.json')
 
+/**
+ * npm's CLI script, found next to the running node (a node install ships npm
+ * in ../lib/node_modules/npm, or node_modules/npm on Windows). Run with
+ * process.execPath, so neither node nor npm is looked up through PATH.
+ */
+function npmCli() {
+  const bin = path.dirname(process.execPath)
+  const candidates = [
+    path.join(bin, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+    path.join(bin, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  ]
+  const found = candidates.find((candidate) => existsSync(candidate))
+  if (found === undefined) {
+    throw new Error(`npm-cli.js not found next to ${process.execPath}`)
+  }
+  return found
+}
+
 function runAudit(extraArgs) {
-  const result = spawnSync('npm', ['audit', '--json', ...extraArgs], {
-    cwd: root,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024
-  })
+  const result = spawnSync(
+    process.execPath,
+    [npmCli(), 'audit', '--json', ...extraArgs],
+    {
+      cwd: root,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024
+    }
+  )
   if (result.stdout === null || result.stdout === '') {
     throw new Error(`npm audit produced no output: ${result.stderr ?? ''}`)
   }
