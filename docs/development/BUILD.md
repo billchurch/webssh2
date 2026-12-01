@@ -1,39 +1,50 @@
+# Build Process
 
-## Issues with building
-Working with node 6.9.1 has uncovered some challenges from time to time. Some of these are related to node 6.9.1 and others may not be, however these are some of the issues and fixes I've come across:
+`npm run build` builds the browser client and then the server:
 
-### npm ERR! Error: EPERM: operation not permitted, utime
-This error with `npm` is related to be related to file permission issues, specifically the `EPERM` (Error: Operation not permitted) error. This is typically caused by the `npm` process trying to modify or access files in a way that the user running the process doesn't have permission to do.
+```bash
+npm run build          # both, client first
+npm run build:client   # client only (Vite), into dist/public
+npm run build:server   # server only (tsc), into dist/
+```
 
-Here are some steps you can try to resolve this issue:
+The release artifact workflow is in the
+[Build & Packaging Guide](../BUILD.md).
 
-1. **Ensure Correct File Permissions**:
-   - Check the ownership and permissions of the directory `/workspaces/webssh2/node_modules/.staging/esquery-7b94f06a/dist` and its parent directories.
-   - You can try running:
-     ```bash
-     sudo chown -R $(whoami) /workspaces/webssh2/node_modules
-     ```
-   - Alternatively, ensure that the `vscode` user has the necessary permissions to access and modify these files.
+## Client artifacts
 
-2. **Run npm install as the correct user**:
-   - Make sure you're not accidentally running `npm` as a root or another user within the Docker container. If you're running it as the `vscode` user, ensure that the `vscode` user has the appropriate permissions in the `/workspaces/webssh2` directory.
+The client build (`client/client/src/vite.config.js`) writes to
+`dist/public`, which is the only directory the server serves:
 
-3. **Clear npm cache**:
-   - Sometimes this error can be caused by a corrupt npm cache. You can try clearing the cache:
-     ```bash
-     npm cache clean --force
-     ```
-   - After clearing the cache, try running `npm install` again.
+- `client.htm`: the page, built from `client/client/src/index.html`, with
+  the empty `<script type="application/json" id="webssh2-config">` block the
+  server fills at request time
+- `webssh2-<hash>.js` and `webssh2-<hash>.css`: the application bundle and
+  styles, plus any other hashed chunks and assets
+- `favicon.ico`, under a fixed name
 
-4. **Check for Staging Issues**:
-   - The error is occurring in a `.staging` directory, which is used by `npm` during the installation process. If the `.staging` directory is corrupted or incomplete, it can cause issues. You can remove the `node_modules` directory and try reinstalling:
-     ```bash
-     rm -rf node_modules
-     npm install
-     ```
+Every JS and CSS file starts with a banner:
+`Version <client version> - <commit date> - <commit sha>`. The build takes
+the sha and date from `GIT_SHA` and `GIT_COMMIT_DATE` in the environment,
+then from `git`, and falls back to fixed values, so it builds without `.git`
+(for example in the Docker build). It uses the commit date, not the build
+time, so rebuilding the same commit with the same lockfile gives the same
+output.
 
-5. **Try Running as Root (Not Recommended for Production)**:
-   - As a last resort, you can try running `npm install` as root within the container. However, this is not recommended due to potential security risks:
-     ```bash
-     sudo npm install
-     ```
+`npm run build:client` builds for production (minified, no source maps).
+For an unminified development build with inline source maps, run
+`npm run builddev --workspace client`; to inspect the bundle, run
+`npm run analyze --workspace client`.
+
+## Troubleshooting
+
+### `npm ERR! Error: EPERM: operation not permitted`
+
+This is a file permission problem: npm is trying to change files the current
+user doesn't own, often in a dev container or after an install as root.
+
+1. Make sure you own the working tree, for example
+   `sudo chown -R "$(whoami)" node_modules`.
+2. Run npm as the same user every time, not sometimes as root.
+3. Clear the npm cache with `npm cache clean --force`.
+4. Remove `node_modules` and reinstall with `npm ci`.

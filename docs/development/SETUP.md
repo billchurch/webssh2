@@ -1,144 +1,134 @@
 # WebSSH2 Development Guide
 
-This guide explains how to set up and run the WebSSH2 client and server components for development.
+This guide explains how to run the WebSSH2 server and its browser client for
+development. Both live in this repository: the server at the root and the
+client in the `client/` npm workspace (see
+[Client Architecture](../architecture/CLIENT.md)).
 
 ## Prerequisites
 
-- Node.js 22 LTS (Jod)
+- Node.js 22 LTS (Jod) or later
 - npm
 - Git
 - Two terminal windows/sessions
 
 ## Project Setup
 
-1. Create a development directory and clone both repositories:
+Clone the repository and install both packages. `npm ci` at the root installs
+the server and the `client/` workspace from the one lockfile:
 
 ```bash
-mkdir webssh2-dev
-cd webssh2-dev
-
-# Clone the client repository
-git clone https://github.com/billchurch/webssh2_client.git
-
-# Clone the server repository
-git clone https://github.com/billchurch/webssh2.git webssh2_server
-```
-
-2. Install dependencies for both projects:
-
-```bash
-# Install client dependencies
-cd webssh2_client
-npm install
-
-# Install server dependencies
-cd ../webssh2_server
-npm install
+git clone https://github.com/billchurch/webssh2.git
+cd webssh2
+npm ci
 ```
 
 ## Development Workflow
 
-### Starting the Server Component
+### Starting the Server
 
-1. In your first terminal window, navigate to the server directory:
-
-```bash
-cd webssh2_server
-```
-
-2. Start the server in development mode:
+In your first terminal:
 
 ```bash
 npm run dev
 ```
 
-This will:
-- Start the WebSSH2 server on port `2222`
-- Enable automatic reloading when server files change
-- Allow CORS for the development client
+This runs `index.ts` with `tsx watch` and `DEBUG=webssh2:*`:
 
-### Starting the Client Component
+- The server listens on port `2222`
+- It restarts when server files change
 
-1. In your second terminal window, navigate to the client directory:
+### Starting the Client
 
-```bash
-cd webssh2_client
-```
-
-2. Start the client in development mode:
+In your second terminal:
 
 ```bash
-npm run dev
+npm run dev --workspace client
 ```
 
-This will:
-- Start a development server on port `3000`
-- Run `NODE_ENV=development npm-run-all --parallel start watch:build`
-- Watch for file changes and rebuild automatically
-- Inject development configuration into the client HTML
+This starts the Vite dev server on port `3000` with hot module replacement:
 
-The development configuration is automatically injected through webpack.common.js when `NODE_ENV=development`:
+- It proxies `/ssh/socket.io` (WebSocket included) to `http://localhost:2222`
+  (`server.proxy` in `client/client/src/vite.config.js`)
+- It fills the page's JSON config block with a development config, so the
+  CSP-compatible config path is exercised:
 
-```javascript
-webssh2Config: {
-  socket: { 
-    url: 'http://localhost:2222', 
-    path: '/ssh/socket.io' 
-  },
-  ssh: { 
-    port: 22 
-  }
+```json
+{
+  "socket": { "url": "http://localhost:2222", "path": "/ssh/socket.io" },
+  "ssh": { "port": 22 }
 }
 ```
 
+The client honours an injected `socket.url` only when its host matches the
+page's host, so on `localhost:3000` it uses the same-origin socket and the
+Vite proxy carries it to the server.
+
 ### Accessing the Development Environment
 
-1. Open your web browser and navigate to:
-```text
-http://localhost:3000
-```
-
-2. The client will automatically connect to the development server at `localhost:2222`
+Open `http://localhost:3000` in your browser. To test against the built
+client served by the server itself instead, run `npm run build` and open
+`http://localhost:2222/ssh`.
 
 ## Development Architecture
 
 ```mermaid
 sequenceDiagram
     participant Browser as Browser<br/>(localhost:3000)
-    participant Client as WebSSH2 Client<br/>(Port 3000)
+    participant Vite as Vite dev server<br/>(Port 3000)
     participant Server as WebSSH2 Server<br/>(Port 2222)
     participant SSH as SSH Server<br/>(Port 22)
 
     Note over Browser,SSH: Development Data Flow
-    
-    Browser->>+Client: HTTP Request
-    Client->>-Browser: Serve Client Files
-    
-    Browser->>+Client: WebSocket Connection
-    Client->>+Server: Socket.IO Connection
+
+    Browser->>+Vite: HTTP Request
+    Vite->>-Browser: Serve Client Files (HMR)
+
+    Browser->>+Vite: WebSocket Connection
+    Vite->>+Server: Proxy /ssh/socket.io
     Server->>+SSH: SSH Connection
-    
+
     Note over Browser,SSH: Bidirectional Communication
-    
+
     SSH-->>-Server: SSH Data
-    Server-->>-Client: Socket.IO Events
-    Client-->>-Browser: WebSocket Events
+    Server-->>-Vite: Socket.IO Events
+    Vite-->>-Browser: WebSocket Events
 ```
 
-## File Watching and Auto-Reload
+The full event sequence is in [System Flows](../architecture/FLOWS.md).
 
-Both client and server components support file watching and automatic reloading:
+## Checks
 
-- Client changes will trigger webpack to rebuild
-- Server changes will trigger nodemon to restart
+Run these from the repository root before a pull request. Each root script
+covers both the server and the client:
+
+```bash
+npm run lint        # ESLint for the server, ESLint and html-validate for the client
+npm run typecheck   # server and client
+npm test            # build, Vitest, then the client's node --test suites
+npm run test:e2e    # Playwright with an SSH container, for browser-flow changes
+```
+
+The client-only scripts are `npm run lint:client`, `npm run typecheck:client`,
+`npm run test:client` and `npm run build:client`. The client's dependency
+audit gate is `node client/scripts/audit-gate.mjs`.
+
+The client's ESLint config bans unsanitized DOM sinks (`innerHTML` and
+friends) and string-based timers. For UI changes, also run the manual
+[accessibility checklist](./ACCESSIBILITY.md#manual-checklist).
 
 ## Important Notes
 
-1. The server and client components must use Socket.IO v2.2.0 for compatibility
-2. Client development server (3000) and WebSSH2 server (2222) must run simultaneously
-3. CORS is automatically handled in development mode
-4. The development configuration is only injected in development mode
-5. Session data uses the in-process `createEphemeralSessionStore`, which intentionally keeps sessions ephemeral—this aligns with SSH lifecycle expectations, but replace it with a durable store if you ever need persistence across restarts
+1. The client dev server (3000) and the WebSSH2 server (2222) must run at the
+   same time.
+2. Both use Socket.IO 4 (`socket.io` in the server, `socket.io-client` in the
+   client), installed from the same lockfile.
+3. The page has no inline scripts; CSP stays strict for scripts and allows
+   inline styles for xterm.js.
+4. Session data uses the in-process `createEphemeralSessionStore`, which
+   intentionally keeps sessions ephemeral. This matches SSH lifecycle
+   expectations, but replace it with a durable store if you ever need
+   persistence across restarts.
 
 ### Session storage behaviour
 
@@ -148,19 +138,19 @@ The server wraps `express-session` with `createEphemeralSessionStore`, which mir
 
 If you encounter issues:
 
-1. Ensure both servers are running (`npm run dev` in both directories)
-2. Check the browser console for client-side errors
+1. Ensure both dev servers are running (`npm run dev` and
+   `npm run dev --workspace client`)
+2. Check the browser console for client-side errors; turn on client debug
+   logging with `localStorage.setItem('debug', 'webssh2-client:*')`
 3. Check terminal output for server-side errors
 4. Verify the ports (3000 and 2222) are available
-5. Clear browser cache if changes aren't reflecting
+5. Clear the browser cache if changes aren't showing
 
-## Building for Production (client)
-
-When ready to build for production:
+## Building for Production
 
 ```bash
-cd webssh2_client
 npm run build
 ```
 
-This will create production-ready files in the `client/public` directory without the development configuration injection.
+This builds the client into `dist/public` and then compiles the server into
+`dist/`. See [Build Process](./BUILD.md) for the client artifacts.
