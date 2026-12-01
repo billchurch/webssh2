@@ -35,6 +35,7 @@ const modal = () => ({ id: `m${++seq}`, type: 'notice', title: 'Notice' })
 describe('prompt rate limit and circuit breaker', () => {
   let disconnects
   let errors
+  let sock
 
   beforeEach(() => {
     mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000_000 })
@@ -52,6 +53,8 @@ describe('prompt rate limit and circuit breaker', () => {
   })
 
   afterEach(() => {
+    sock?.disconnect()
+    sock = undefined
     mock.timers.reset()
   })
 
@@ -132,8 +135,21 @@ describe('prompt rate limit and circuit breaker', () => {
     const service = new SocketService()
     sendToasts(10)
     assert.equal(promptStore.isCircuitBreakerTripped(), true)
-    const sock = service.initializeSocketConnection()
+    sock = service.initializeSocketConnection()
     assert.equal(promptStore.isCircuitBreakerTripped(), false)
-    sock.disconnect()
+  })
+
+  it('keeps accepting 5 a second under a steady 8 a second', () => {
+    // 8/s never trips the breaker (fewer than 10 in any second), and
+    // dropped prompts don't count against the 5/s acceptance limit
+    let accepted = 0
+    for (let i = 0; i < 32; i++) {
+      const t = toast()
+      promptStore.addToast(t)
+      if (promptStore.toasts.some((x) => x.id === t.id)) accepted++
+      mock.timers.tick(125)
+    }
+    assert.equal(promptStore.isCircuitBreakerTripped(), false)
+    assert.ok(accepted >= 18, `accepted ${accepted} of 32 over 4 seconds`)
   })
 })
