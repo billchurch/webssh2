@@ -201,129 +201,165 @@ export function initializeUrlParams() {
   return () => window.removeEventListener('popstate', handleUrlChange)
 }
 
-// Computed config with URL parameter overrides
-export const configWithUrlOverrides = () => {
-  const baseConfig = config()
-  const params = urlParams()
+const isNonEmpty = (value: string | null | undefined): value is string =>
+  value != null && value !== ''
 
-  const urlOverrides: Partial<WebSSH2Config> = {}
-  const allowedForOverrides = coerceAuthMethods(baseConfig.allowedAuthMethods)
-  const passwordAllowed = allowedForOverrides.includes('password')
-  const publicKeyAllowed = allowedForOverrides.includes('publickey')
+// The SSH and credential parameters a URL can carry
+interface UrlSshParams {
+  host: string | null
+  port: string | null
+  username: string | null
+  password: string | null
+  privateKey: string | null
+  passphrase: string | null
+  sshterm: string | null
+  passwordTrimmed: string
+  privateKeyTrimmed: string
+}
 
-  // SSH parameters from URL
-  const host = params.get('host')
-  const port = params.get('port')
-  const username = params.get('username')
+const readUrlSshParams = (params: URLSearchParams): UrlSshParams => {
   const password = params.get('password')
   const privateKey = params.get('privateKey')
-  const passphrase = params.get('passphrase')
-  const sshterm = params.get('sshterm')
+  return {
+    host: params.get('host'),
+    port: params.get('port'),
+    username: params.get('username'),
+    password,
+    privateKey,
+    passphrase: params.get('passphrase'),
+    sshterm: params.get('sshterm'),
+    passwordTrimmed: typeof password === 'string' ? password.trim() : '',
+    privateKeyTrimmed: typeof privateKey === 'string' ? privateKey.trim() : ''
+  }
+}
 
-  const parsedPort =
-    port != null && port !== '' ? Number.parseInt(port, 10) : Number.NaN
-  const sanitizedPort = Number.isNaN(parsedPort) ? 22 : parsedPort
+interface AllowedMethods {
+  password: boolean
+  publicKey: boolean
+}
 
-  const passwordTrimmed = typeof password === 'string' ? password.trim() : ''
-  const privateKeyTrimmed =
-    typeof privateKey === 'string' ? privateKey.trim() : ''
+const hasSshOverride = (url: UrlSshParams, allowed: AllowedMethods): boolean =>
+  isNonEmpty(url.host) ||
+  isNonEmpty(url.port) ||
+  isNonEmpty(url.username) ||
+  (allowed.password && url.passwordTrimmed !== '') ||
+  (allowed.publicKey && url.privateKeyTrimmed !== '') ||
+  (allowed.publicKey && isNonEmpty(url.passphrase)) ||
+  isNonEmpty(url.sshterm)
 
-  if (
-    (host != null && host !== '') ||
-    (port != null && port !== '') ||
-    (username != null && username !== '') ||
-    (passwordAllowed && passwordTrimmed !== '') ||
-    (publicKeyAllowed && privateKeyTrimmed !== '') ||
-    (publicKeyAllowed && passphrase != null && passphrase !== '') ||
-    (sshterm != null && sshterm !== '')
-  ) {
-    const sshOverrides: WebSSH2Config['ssh'] = {
-      host: host != null && host !== '' ? host : null,
-      port: sanitizedPort,
-      username: username != null && username !== '' ? username : null,
-      password: passwordAllowed && passwordTrimmed ? passwordTrimmed : null,
-      sshterm: sshterm != null && sshterm !== '' ? sshterm : 'xterm-color'
-    }
-
-    if (!passwordAllowed && passwordTrimmed) {
-      debug('Ignoring password from URL: method disabled by server policy')
-    }
-
-    if (publicKeyAllowed && privateKeyTrimmed) {
-      sshOverrides.privateKey = privateKeyTrimmed
-      if (passphrase != null && passphrase !== '') {
-        sshOverrides.passphrase = passphrase
-      }
-    } else if (privateKeyTrimmed) {
-      debug('Ignoring private key from URL: method disabled by server policy')
-    }
-
-    urlOverrides.ssh = sshOverrides
+// The ssh section a URL overrides; credentials only for allowed methods
+const buildSshOverrides = (
+  url: UrlSshParams,
+  allowed: AllowedMethods
+): WebSSH2Config['ssh'] => {
+  const parsedPort = isNonEmpty(url.port)
+    ? Number.parseInt(url.port, 10)
+    : Number.NaN
+  const sshOverrides: WebSSH2Config['ssh'] = {
+    host: isNonEmpty(url.host) ? url.host : null,
+    port: Number.isNaN(parsedPort) ? 22 : parsedPort,
+    username: isNonEmpty(url.username) ? url.username : null,
+    password:
+      allowed.password && url.passwordTrimmed !== ''
+        ? url.passwordTrimmed
+        : null,
+    sshterm: isNonEmpty(url.sshterm) ? url.sshterm : 'xterm-color'
   }
 
-  const hasAllowedPassword = passwordAllowed && passwordTrimmed.length > 0
-  const hasAllowedPrivateKey = publicKeyAllowed && privateKeyTrimmed.length > 0
+  if (!allowed.password && url.passwordTrimmed !== '') {
+    debug('Ignoring password from URL: method disabled by server policy')
+  }
 
-  if (
-    host != null &&
-    host !== '' &&
-    (hasAllowedPassword || hasAllowedPrivateKey)
-  ) {
-    urlOverrides.autoConnect = true
+  if (allowed.publicKey && url.privateKeyTrimmed !== '') {
+    sshOverrides.privateKey = url.privateKeyTrimmed
+    if (isNonEmpty(url.passphrase)) {
+      sshOverrides.passphrase = url.passphrase
+    }
+  } else if (url.privateKeyTrimmed !== '') {
+    debug('Ignoring private key from URL: method disabled by server policy')
+  }
+
+  return sshOverrides
+}
+
+// Auto-connect needs a host and a credential for an allowed method
+const urlEnablesAutoConnect = (
+  url: UrlSshParams,
+  allowed: AllowedMethods
+): boolean => {
+  if (!isNonEmpty(url.host)) {
+    return false
+  }
+  const hasAllowedPassword = allowed.password && url.passwordTrimmed !== ''
+  const hasAllowedPrivateKey = allowed.publicKey && url.privateKeyTrimmed !== ''
+  if (hasAllowedPassword || hasAllowedPrivateKey) {
     debug('Auto-connect enabled: host and allowed credentials provided via URL')
-  } else if (
-    host != null &&
-    host !== '' &&
-    (password == null || password === '') &&
-    (privateKey == null || privateKey === '')
-  ) {
+    return true
+  }
+  const passwordProvided = isNonEmpty(url.password)
+  const privateKeyProvided = isNonEmpty(url.privateKey)
+  if (passwordProvided || privateKeyProvided) {
+    debug(
+      'Auto-connect disabled: credentials provided but blocked by server policy',
+      { passwordProvided, privateKeyProvided }
+    )
+  } else {
     debug(
       'Auto-connect disabled: host provided but missing credentials (password or privateKey)'
     )
-  } else if (
-    host != null &&
-    host !== '' &&
-    ((password != null && password !== '') ||
-      (privateKey != null && privateKey !== ''))
-  ) {
-    debug(
-      'Auto-connect disabled: credentials provided but blocked by server policy',
-      {
-        passwordProvided: password != null && password !== '',
-        privateKeyProvided: privateKey != null && privateKey !== ''
-      }
-    )
+  }
+  return false
+}
+
+// The non-empty connection fields of a merged ssh config, as an auth payload
+const authPayloadFromSsh = (
+  ssh: WebSSH2Config['ssh']
+): Partial<ClientAuthenticatePayload> => {
+  const payload: Partial<ClientAuthenticatePayload> = {}
+  if (isNonEmpty(ssh.host)) {
+    payload.host = ssh.host
+  }
+  if (typeof ssh.port === 'number') {
+    payload.port = ssh.port
+  }
+  if (isNonEmpty(ssh.username)) {
+    payload.username = ssh.username
+  }
+  if (isNonEmpty(ssh.password)) {
+    payload.password = ssh.password
+  }
+  if (isNonEmpty(ssh.privateKey)) {
+    payload.privateKey = ssh.privateKey
+  }
+  if (isNonEmpty(ssh.passphrase)) {
+    payload.passphrase = ssh.passphrase
+  }
+  return payload
+}
+
+// Computed config with URL parameter overrides
+export const configWithUrlOverrides = () => {
+  const baseConfig = config()
+  const url = readUrlSshParams(urlParams())
+
+  const allowedForOverrides = coerceAuthMethods(baseConfig.allowedAuthMethods)
+  const allowed: AllowedMethods = {
+    password: allowedForOverrides.includes('password'),
+    publicKey: allowedForOverrides.includes('publickey')
+  }
+
+  const urlOverrides: Partial<WebSSH2Config> = {}
+  if (hasSshOverride(url, allowed)) {
+    urlOverrides.ssh = buildSshOverrides(url, allowed)
+  }
+  if (urlEnablesAutoConnect(url, allowed)) {
+    urlOverrides.autoConnect = true
   }
 
   const mergedConfig = mergeDeep(baseConfig, urlOverrides) as WebSSH2Config
-  const baseAuthPayload: Partial<ClientAuthenticatePayload> = {}
-
-  if (mergedConfig.ssh.host != null && mergedConfig.ssh.host !== '') {
-    baseAuthPayload.host = mergedConfig.ssh.host
-  }
-  if (typeof mergedConfig.ssh.port === 'number') {
-    baseAuthPayload.port = mergedConfig.ssh.port
-  }
-  if (mergedConfig.ssh.username != null && mergedConfig.ssh.username !== '') {
-    baseAuthPayload.username = mergedConfig.ssh.username
-  }
-  if (mergedConfig.ssh.password != null && mergedConfig.ssh.password !== '') {
-    baseAuthPayload.password = mergedConfig.ssh.password
-  }
-  if (
-    mergedConfig.ssh.privateKey != null &&
-    mergedConfig.ssh.privateKey !== ''
-  ) {
-    baseAuthPayload.privateKey = mergedConfig.ssh.privateKey
-  }
-  if (
-    mergedConfig.ssh.passphrase != null &&
-    mergedConfig.ssh.passphrase !== ''
-  ) {
-    baseAuthPayload.passphrase = mergedConfig.ssh.passphrase
-  }
-
-  const sanitizedMergedAuth = sanitizeClientAuthPayload(baseAuthPayload)
+  const sanitizedMergedAuth = sanitizeClientAuthPayload(
+    authPayloadFromSsh(mergedConfig.ssh)
+  )
 
   mergedConfig.ssh = {
     ...mergedConfig.ssh,
@@ -334,10 +370,8 @@ export const configWithUrlOverrides = () => {
 
   if (
     urlOverrides.autoConnect === true &&
-    (sanitizedMergedAuth.password == null ||
-      sanitizedMergedAuth.password === '') &&
-    (sanitizedMergedAuth.privateKey == null ||
-      sanitizedMergedAuth.privateKey === '')
+    !isNonEmpty(sanitizedMergedAuth.password) &&
+    !isNonEmpty(sanitizedMergedAuth.privateKey)
   ) {
     debug(
       'Auto-connect disabled: sanitized credentials removed disallowed values'
