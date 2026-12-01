@@ -487,7 +487,7 @@ When WebSocket is blocked by a proxy or load balancer, polling-first ensures a w
 
 #### Client Requirement
 
-This option requires **webssh2_client ≥ 5.3.0**. The setting is delivered to the client via the JSON config block (`<script type="application/json" id="webssh2-config">`) as `socket.transports`. Earlier client versions ignore this setting.
+The bundled client supports this option. The setting is delivered to the client via the JSON config block (`<script type="application/json" id="webssh2-config">`) as `socket.transports`. A custom client built from the former `webssh2_client` package needs 5.3.0 or newer; earlier versions ignore this setting.
 
 #### Environment Variables
 

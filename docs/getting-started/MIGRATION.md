@@ -44,7 +44,7 @@ nvm use 22
 
 **Required Action:** Update your `config.json` file structure
 
-The configuration format has changed significantly. See [CONFIG.md](./CONFIG.md) for detailed breaking changes.
+The configuration format has changed significantly. See [CONFIG.md](../configuration/CONFIG-JSON.md) for detailed breaking changes.
 
 **Key Changes:**
 - `socketio` section removed → replaced by internal configuration
@@ -107,14 +107,12 @@ npm install
 
 ### 5. Client Module Changes
 
-**Required Action:** Update to webssh2_client v2.0+
+**Required Action:** None for the bundled client.
 
-The client is now distributed as a separate npm package. Installation automatically handles this, but if you have custom modifications:
-
-```bash
-# Client is automatically installed as dependency
-# For development, see DEVELOPMENT.md
-```
+At v2.0 the client moved into a separate npm package, `webssh2_client`. Since
+6.x it is built from the `client/` workspace in this repository instead, and
+`npm run build` builds it with the server. If you have custom client
+modifications, see [Development Setup](../development/SETUP.md).
 
 ### 6. Testing Your Migration
 
@@ -214,10 +212,10 @@ For docker-compose users, the image will automatically use Node.js 22 when you p
 **Solution:** Ensure you're using Node.js 22 and have run `npm install`
 
 ### Issue: Configuration not loading
-**Solution:** Check your `config.json` against the new structure in [CONFIG.md](./CONFIG.md)
+**Solution:** Check your `config.json` against the new structure in [CONFIG.md](../configuration/CONFIG-JSON.md)
 
 ### Issue: Client assets not loading
-**Solution:** Ensure `webssh2_client` dependency is properly installed
+**Solution:** Run `npm run build`, which builds the client into `dist/public`
 
 ### Issue: WebSocket connection fails
 **Solution:** Verify your `http.origins` configuration matches your client URLs

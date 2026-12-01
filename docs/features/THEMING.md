@@ -73,8 +73,8 @@ Each built-in is reviewed for WCAG AA contrast (≥ 4.5:1 between the
 default foreground and background). Solarized Light is intentionally
 omitted because it fails this check (4.13:1).
 
-License attribution for the built-ins lives in `THEMES-NOTICES.md` in
-the client repository (`webssh2_client`).
+License attribution for the built-ins lives in
+[`client/THEMES-NOTICES.md`](../../client/THEMES-NOTICES.md).
 
 ### Header Background Coupling
 
@@ -267,7 +267,7 @@ client accepts.
   `additionalThemesCount` — never the underlying color JSON or theme
   names.
 - **License attribution.** Built-in MIT-licensed sources are recorded
-  in `THEMES-NOTICES.md` in the client repository.
+  in [`client/THEMES-NOTICES.md`](../../client/THEMES-NOTICES.md).
 
 ## Failure-mode Logging
 
@@ -343,5 +343,5 @@ verify how many entries actually loaded after validation.
   `options.theming` schema with examples.
 - [`ENVIRONMENT-VARIABLES.md`](../configuration/ENVIRONMENT-VARIABLES.md) —
   the six `WEBSSH2_THEMING_*` environment variables.
-- `THEMES-NOTICES.md` (in the `webssh2_client` repository) — license
+- [`client/THEMES-NOTICES.md`](../../client/THEMES-NOTICES.md) — license
   attribution for the built-in themes.

@@ -114,10 +114,10 @@ The keyboard capture system operates at the event handler level:
 
 ### Code Location
 
-Implementation files in `webssh2_client`:
+Implementation files, in `client/client/src/`:
 
 ```text
-client/src/
+client/client/src/
 ├── types/config.d.ts                          # KeyboardCaptureSettings interface
 ├── utils/keyboard-capture.ts                  # Core capture logic
 ├── utils/index.ts                             # Default settings
@@ -404,8 +404,8 @@ Main function that determines if a key should be captured by the terminal.
 
 ## Related Documentation
 
-- [WebSSH2 Client Features](../webssh2_client/DOCS/FEATURES.md)
-- [Terminal Settings](../webssh2_client/DOCS/FEATURES.md#terminal-configuration)
+- [WebSSH2 Client Features](../features/CLIENT-FEATURES.md)
+- [Terminal Settings](../features/CLIENT-FEATURES.md#terminal-settings)
 - [GitHub Issue #455](https://github.com/billchurch/webssh2/issues/455) - Original feature request
 
 ## Version History
