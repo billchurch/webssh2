@@ -1,0 +1,4 @@
+# Build output (the Vite bundle and tsc -b artefacts)
+client/public/
+client/.tsbuild/
+*.tsbuildinfo

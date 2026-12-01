@@ -1,23 +1,23 @@
 import { defineConfig } from 'vite'
-import { execSync } from 'child_process'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { copyFileSync } from 'fs'
 import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
+import { resolveBuildInfo, runGit } from './build-info.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // Load package.json
 const packageJson = JSON.parse(fs.readFileSync('../../package.json', 'utf-8'))
 
-// Get git commit hash
-const commitHash = execSync('git rev-parse --short HEAD').toString().trim()
-
-// Commit date, not build time: keeps the build reproducible so the
-// published bundle can be byte-compared against a rebuild of the tag.
-const commitDate = execSync('git log -1 --format=%cI').toString().trim()
+// Commit sha and date: GIT_SHA / GIT_COMMIT_DATE from the environment, else
+// git, else fixed defaults (the Docker build has no .git). Commit date, not
+// build time, keeps the build reproducible. See build-info.mjs.
+const { commitHash, commitDate } = resolveBuildInfo({
+  git: (args) => runGit(args, __dirname)
+})
 
 // Generate banner string
 const bannerString = `Version ${packageJson.version} - ${commitDate} - ${commitHash}`
