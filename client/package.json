@@ -1,0 +1,102 @@
+{
+  "name": "webssh2_client",
+  "version": "6.0.0",
+  "ignore": [
+    ".gitignore"
+  ],
+  "description": "A client for the webssh2 gateway",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/billchurch/webssh2_client.git"
+  },
+  "main": "index.js",
+  "type": "module",
+  "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "client/index.js",
+    "client/public/**/*"
+  ],
+  "engines": {
+    "node": ">= 22"
+  },
+  "scripts": {
+    "build": "cd client/src && vite build --mode production",
+    "builddev": "cd client/src && vite build --mode development",
+    "build:link": "npm run build && npm link",
+    "check-version": "grep -o 'Version.*alpha.*[0-9]' client/public/webssh2-*.js || echo 'Version not found in bundle'",
+    "dev": "cd client/src && vite --mode development",
+    "watch": "cd client/src && vite --mode development",
+    "analyze": "cd client/src && vite build --mode production && vite-bundle-visualizer",
+    "typecheck": "tsc -b --pretty --noEmit",
+    "typecheck:client": "tsc -p client --noEmit",
+    "build:server": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "lint:html": "html-validate \"client/src/**/*.html\"",
+    "format": "prettier --check \"**/*.{js,ts,tsx,json,md}\"",
+    "format:write": "prettier --write \"**/*.{js,ts,tsx,json,md}\"",
+    "publish:dry-run": "npm publish --dry-run",
+    "publish:npm": "npm publish",
+    "test": "node --test",
+    "check:all": "npm run lint:fix && npm run format:write && npm run lint:html && npm run typecheck && npm run typecheck:client && node --test",
+    "security:audit": "node scripts/audit-gate.mjs && trivy fs --scanners vuln ."
+  },
+  "author": "Bill Church",
+  "license": "MIT",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@tailwindcss/forms": "^0.5.11",
+    "@tailwindcss/vite": "4.3.3",
+    "@types/node": "^24.12.4",
+    "@typescript-eslint/eslint-plugin": "8.64.0",
+    "@typescript-eslint/parser": "8.64.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
+    "@xterm/xterm": "^6.0.0",
+    "debug": "^4.4.3",
+    "eslint": "10.7.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-n": "^18.2.2",
+    "eslint-plugin-no-unsanitized": "^4.1.5",
+    "eslint-plugin-prettier": "^5.5.6",
+    "eslint-plugin-tailwindcss": "4.4.0",
+    "globals": "^17.7.0",
+    "html-validate": "^10.17.0",
+    "jest-axe": "^10.0.0",
+    "jsdom": "^28.1.0",
+    "jsmasker": "^2.0.0",
+    "lucide-solid": "^0.563.0",
+    "prettier": "3.8.3",
+    "prettier-plugin-tailwindcss": "^0.7.4",
+    "socket.io-client": "^4.8.3",
+    "solid-js": "^1.9.16",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.6",
+    "vite-bundle-visualizer": "^1.2.1",
+    "vite-plugin-solid": "^2.11.12"
+  },
+  "config": {
+    "commitizen": {
+      "path": "./node_modules/cz-conventional-changelog"
+    }
+  },
+  "standard": {
+    "ignore": [
+      "client/public/**/*"
+    ]
+  },
+  "overrides": {
+    "tmp": ">=0.2.6",
+    "axios": "1.20.0",
+    "ip-address": "10.7.2"
+  }
+}
