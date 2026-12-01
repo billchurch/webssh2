@@ -53,20 +53,25 @@ export const Modal: Component<ModalProps> = (props) => {
     })
   })
 
-  // Escape closes the modal. showModal() keeps focus inside the dialog, so
-  // its keydown events reach this handler on the dialog element.
+  // Escape is the browser's close request for a modal dialog: it fires
+  // `cancel` whatever has focus inside the page. When the terminal captures
+  // Escape, the keydown is cancelled, so no close request follows.
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && props.isOpen) {
-      // Check if Escape should be captured by the terminal
-      const storedSettings = getStoredSettings() as Partial<TerminalSettings>
-      const keyboardCaptureSettings =
-        storedSettings.keyboardCapture || defaultSettings.keyboardCapture
+    if (e.key !== 'Escape') {
+      return
+    }
+    const storedSettings = getStoredSettings() as Partial<TerminalSettings>
+    const keyboardCaptureSettings =
+      storedSettings.keyboardCapture || defaultSettings.keyboardCapture
+    if (shouldCaptureKey(e, keyboardCaptureSettings)) {
+      e.preventDefault()
+    }
+  }
 
-      if (shouldCaptureKey(e, keyboardCaptureSettings)) {
-        // Escape should be captured by terminal, don't close modal
-        return
-      }
-
+  // Close through props, never natively, so the dialog and isOpen agree.
+  const handleCancel = (e: Event) => {
+    e.preventDefault()
+    if (props.isOpen) {
       props.onClose()
     }
   }
@@ -98,6 +103,7 @@ export const Modal: Component<ModalProps> = (props) => {
           class={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 ${props.class ?? ''}`}
           onClick={handleDialogClick}
           onKeyDown={handleKeyDown}
+          onCancel={handleCancel}
           aria-modal="true"
         >
           <div role="document">

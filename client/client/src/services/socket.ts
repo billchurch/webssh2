@@ -583,7 +583,7 @@ export class SocketService {
           sftpStore.setStatus(status)
         })
         .catch((error: unknown) => {
-          debug('Failed to load the SFTP store for sftp-status:', error)
+          console.error('Failed to load the SFTP store for sftp-status:', error)
         })
     })
 

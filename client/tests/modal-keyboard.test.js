@@ -1,7 +1,10 @@
 /**
- * Modal.tsx: the dialog that closes on a backdrop click also closes on
- * Escape from its own keydown handler (SonarCloud S1082), and clicks inside
- * the content never close it.
+ * Modal.tsx: the dialog that handles backdrop clicks has its own keyboard
+ * handler (SonarCloud S1082). Escape closes it through the dialog's `cancel`
+ * event, which the browser fires whatever has focus, and always via
+ * props.onClose so the dialog and isOpen agree. When the terminal captures
+ * Escape, the keydown is cancelled, so no close request follows. Clicks
+ * inside the content never close it.
  *
  * Source-level checks, like the other component tests here: the test
  * runner does not compile Solid JSX.
@@ -20,14 +23,24 @@ const source = await readFile(
 const dialogTag = /<dialog\b[^>]*>/.exec(source)?.[0] ?? ''
 
 describe('Modal keyboard and click handling', () => {
-  it('handles keydown on the dialog that handles clicks', () => {
+  it('handles keydown and cancel on the dialog that handles clicks', () => {
     assert.match(dialogTag, /onClick=\{handleDialogClick\}/)
     assert.match(dialogTag, /onKeyDown=\{handleKeyDown\}/)
+    assert.match(dialogTag, /onCancel=\{handleCancel\}/)
   })
 
-  it('closes on Escape unless the terminal captures it', () => {
-    assert.match(source, /e\.key === 'Escape' && props\.isOpen/)
-    assert.match(source, /shouldCaptureKey\(e, keyboardCaptureSettings\)/)
+  it('closes on a close request through props, never natively', () => {
+    assert.match(
+      source,
+      /const handleCancel = \(e: Event\) => \{\s*e\.preventDefault\(\)\s*if \(props\.isOpen\) \{\s*props\.onClose\(\)/
+    )
+  })
+
+  it('cancels the Escape keydown when the terminal captures it', () => {
+    assert.match(
+      source,
+      /if \(shouldCaptureKey\(e, keyboardCaptureSettings\)\) \{\s*e\.preventDefault\(\)/
+    )
   })
 
   it('no longer listens for keydown on the whole document', () => {

@@ -160,7 +160,7 @@ export class TerminalClipboardIntegration {
     this.mouseUpHandler = () => {
       setTimeout(() => {
         copyNewSelection().catch((err: unknown) => {
-          debug('Auto-copy error:', err)
+          console.error('Auto-copy to clipboard failed:', err)
         })
       }, 10)
     }
@@ -200,7 +200,7 @@ export class TerminalClipboardIntegration {
         e.preventDefault()
         debug('Middle-click paste triggered')
         pasteFromClipboard().catch((err: unknown) => {
-          debug('Middle-click paste error:', err)
+          console.error('Middle-click paste failed:', err)
         })
       }
     }
@@ -219,12 +219,12 @@ export class TerminalClipboardIntegration {
         if (e.key === 'C' || e.key === 'c') {
           e.preventDefault()
           this.handleCopy().catch((err: unknown) => {
-            debug('Keyboard copy error:', err)
+            console.error('Keyboard copy failed:', err)
           })
         } else if (e.key === 'V' || e.key === 'v') {
           e.preventDefault()
           this.handlePaste().catch((err: unknown) => {
-            debug('Keyboard paste error:', err)
+            console.error('Keyboard paste failed:', err)
           })
         }
       }
