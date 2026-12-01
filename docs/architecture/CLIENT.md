@@ -13,8 +13,8 @@ Socket.IO for the connection to the server.
 server; the server serves that directory and nothing else. The client and
 server are built, reviewed and released from the same commit.
 
-> **History:** until 6.x the client was a separate repository and npm
-> package, `billchurch/webssh2_client`. It was imported as a snapshot of
+> **History:** releases up to 6.1.0 shipped the client from a separate
+> repository and npm package, `billchurch/webssh2_client`. It was imported as a snapshot of
 > [webssh2_client@f17d468](https://github.com/billchurch/webssh2_client/commit/f17d4686e417068ca22df091675c138b8241dc22)
 > ([#620](https://github.com/billchurch/webssh2/pull/620)), and the server
 > has served the in-repo build since
@@ -191,7 +191,10 @@ work under it. The policy, its modes and its configuration are in
 - **Styles:** `style-src` allows inline styles, because xterm.js sets inline
   style attributes. No untrusted CSS is injected; header colours are
   validated.
-- **connect-src:** limited to the gateway's origin and its Socket.IO path.
+- **connect-src:** the server builds it from `'self'`, the CORS
+  `http.origins` and any `csp.connectSrc` entries. For production, keep that
+  list to the gateway's own origin. The policy is report-only by default
+  until you enforce it.
 - **DOM:** UI text uses `textContent`; terminal output renders through
   `xterm.write()` as text, never HTML. No link-provider or clipboard xterm
   addons are enabled. ESLint's `no-unsanitized` plugin and custom bans block

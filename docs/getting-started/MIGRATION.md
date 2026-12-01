@@ -109,8 +109,8 @@ npm install
 
 **Required Action:** None for the bundled client.
 
-At v2.0 the client moved into a separate npm package, `webssh2_client`. Since
-6.x it is built from the `client/` workspace in this repository instead, and
+At v2.0 the client moved into a separate npm package, `webssh2_client`. After
+6.1.0 ([#624](https://github.com/billchurch/webssh2/pull/624)) it is built from the `client/` workspace in this repository instead, and
 `npm run build` builds it with the server. If you have custom client
 modifications, see [Development Setup](../development/SETUP.md).
 

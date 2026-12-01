@@ -16,7 +16,7 @@ From the repo root (`npm ci` installs both packages):
 npm run lint:client       # ESLint and html-validate
 npm run typecheck:client
 npm run test:client       # node --test
-npm run build:client      # Vite bundle in client/client/public
+npm run build:client      # Vite bundle in dist/public
 node client/scripts/audit-gate.mjs
 ```
 
