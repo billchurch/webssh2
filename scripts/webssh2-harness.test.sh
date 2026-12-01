@@ -12,12 +12,13 @@ cp "$root/.claude/harness/"* "$scratch/webssh2/.claude/harness/"
 cat > "$scratch/tools/claude" <<'MOCK'
 #!/usr/bin/env bash
 printf 'policy=%s\n' "${AGENT_LOOP_MERGE_POLICY-unset}"
+printf 'altscreen=%s\n' "${CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN-unset}"
 printf '%s\n' "$@"
 MOCK
 chmod +x "$scratch/tools/claude"
 launcher="$scratch/webssh2/bin/webssh2-session"
 # A session's own WEBSSH2_REMOTE or merge policy must not leak into these runs.
-run() { env -u WEBSSH2_REMOTE -u AGENT_LOOP_MERGE_POLICY PATH="$scratch/tools:$PATH" "$@"; }
+run() { env -u WEBSSH2_REMOTE -u AGENT_LOOP_MERGE_POLICY -u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN PATH="$scratch/tools:$PATH" "$@"; }
 # The coordinator alone gets the merge policy (shikiri decision 0008); an issue agent never
 # does, even from a shell that has it.
 run "$launcher" --coordinator > "$scratch/args"
@@ -37,6 +38,10 @@ grep -qx "You're the webssh2 coordinator; read docs/agents/coordinator.md and fo
 grep -qx 'project,local' "$scratch/args"
 grep -qx -- '--strict-mcp-config' "$scratch/args"
 grep -qx -- '--settings' "$scratch/args"
+# The classic renderer, so Rex's right-click menu works on the pane; Bill's output style.
+grep -qx 'altscreen=1' "$scratch/args" || fail 'the launcher allows the fullscreen renderer'
+grep -q '"tui": "default"' "$root/.claude/harness/settings.json" || fail 'the harness does not set the classic renderer'
+grep -q '"outputStyle": "Proactive"' "$root/.claude/harness/settings.json" || fail 'the harness does not set the Proactive output style'
 grep -qx -- '--remote-control' "$scratch/args" || fail 'remote control is not on by default'
 [[ "$(grep -A1 -x -- --remote-control "$scratch/args" | tail -1)" == webssh2 ]] || fail 'remote control is not named after the repo'
 run env WEBSSH2_REMOTE=0 "$launcher" --coordinator > "$scratch/args"
