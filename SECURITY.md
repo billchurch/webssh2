@@ -287,13 +287,23 @@ What covers the client now:
   over the whole lockfile, and `npm audit signatures` verifies registry
   signatures across the dependency tree in `build-lint-test`.
 - **Built inside the image.** The Docker builder stage builds the client from
-  the checked-out source with lifecycle scripts disabled. Its build tooling
-  (all of the workspace's `devDependencies`) is pruned and never reaches the
-  runtime image, which carries only the built `dist/public`.
-- **Reproducible banner.** The bundle banner carries the commit sha and
-  commit date (`GIT_SHA` / `GIT_COMMIT_DATE` in the image build, else git,
-  else fixed defaults), never the build time, so the same commit builds the
-  same bundle.
+  the checked-out source. Lifecycle scripts are disabled for the install, but
+  the build tooling itself (Vite, Rolldown, Tailwind and their plugins) runs
+  during the build, as it did in the client repository's CI before the fold.
+  The controls on that code are the lockfile, the seven-day quarantine, the
+  audit gates and registry signatures. The tooling (all of the workspace's
+  `devDependencies`) is pruned and never reaches the runtime image, which
+  carries only the built `dist/public`; the image build fails if the main
+  client build packages survive the prune.
+- **No write token during the release build.** `release-please.yml` builds
+  and packages the release tarball in a job with a read-only token and no
+  stored credentials, and a separate job uploads it to the release.
+- **Banner from the commit, not the clock.** The bundle banner carries the
+  commit sha and commit date (`GIT_SHA` / `GIT_COMMIT_DATE` in the image
+  build, else git, else fixed defaults), never the build time, so builds of
+  one commit with the same sha string give the same bundle. The short sha's
+  length can differ between clones, so builds from different checkouts can
+  differ in the banner.
 
 ## Credential POST CSRF protection
 

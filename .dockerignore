@@ -56,6 +56,9 @@ release-artifacts
 .temp
 tmp
 
-# Client workspace: build output and its own node_modules
+# Client workspace: stale build output, nested node_modules and local env
+# files (Vite would inline VITE_* values from a .env into the bundle)
 client/client/public
-client/node_modules
+**/node_modules
+**/.env*
+**/*.local

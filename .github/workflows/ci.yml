@@ -55,7 +55,7 @@ jobs:
       - name: Security audit
         run: npm audit --audit-level=high
 
-      - name: Verify registry signatures + provenance attestations
+      - name: Verify registry signatures (and provenance where published)
         run: npm audit signatures
 
       - name: Client audit gate
@@ -111,7 +111,8 @@ jobs:
               - 'Dockerfile'
               - 'package-lock.json'
               - 'package.json'
-              - 'client/package.json'
+              - 'client/**'
+              - '.dockerignore'
               - '.github/workflows/docker-publish.yml'
 
       - name: Note when nothing image-relevant changed

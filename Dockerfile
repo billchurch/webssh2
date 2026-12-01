@@ -104,12 +104,18 @@ COPY scripts ./scripts
 # Using npm ci ensures we only get prod deps without the space overhead
 # of copying all deps then pruning. The prune drops the client workspace's
 # build tooling (all devDependencies) but leaves its scope directories behind
-# empty, so those are removed too.
+# empty, so those are removed too. The loop fails the build if any of the
+# client's main build packages survives the prune.
 RUN --mount=type=cache,target=/root/.npm \
     --mount=type=bind,from=deps,source=/srv/webssh2/node_modules,target=/tmp/node_modules \
     cp -R /tmp/node_modules . \
   && npm prune --omit=dev --omit=optional \
   && find node_modules -mindepth 1 -maxdepth 1 -type d -name '@*' -empty -delete \
+  && for p in @webssh2/client vite rolldown solid-js @xterm/xterm tailwindcss; do \
+       if [ -e "node_modules/$p" ]; then \
+         echo "client build tooling reached the runtime image: $p" >&2; exit 1; \
+       fi; \
+     done \
   && npm cache clean --force
 
 # Copy compiled application from builder
