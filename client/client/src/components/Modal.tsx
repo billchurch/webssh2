@@ -1,12 +1,5 @@
 import type { Component, JSX } from 'solid-js'
-import {
-  Show,
-  For,
-  createSignal,
-  createEffect,
-  onMount,
-  onCleanup
-} from 'solid-js'
+import { Show, For, createSignal, createEffect } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import createDebug from 'debug'
 import { shouldCaptureKey } from '../utils/keyboard-capture'
@@ -60,7 +53,8 @@ export const Modal: Component<ModalProps> = (props) => {
     })
   })
 
-  // Handle keyboard events
+  // Escape closes the modal. showModal() keeps focus inside the dialog, so
+  // its keydown events reach this handler on the dialog element.
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && props.isOpen) {
       // Check if Escape should be captured by the terminal
@@ -77,8 +71,12 @@ export const Modal: Component<ModalProps> = (props) => {
     }
   }
 
-  // Handle backdrop clicks
+  // Backdrop clicks close the modal. A click inside the content has a
+  // descendant as its target and never closes it.
   const handleDialogClick = (e: MouseEvent) => {
+    if (e.target !== e.currentTarget) {
+      return
+    }
     const rect = dialogRef?.getBoundingClientRect()
     if (
       rect &&
@@ -92,14 +90,6 @@ export const Modal: Component<ModalProps> = (props) => {
     }
   }
 
-  onMount(() => {
-    document.addEventListener('keydown', handleKeyDown)
-  })
-
-  onCleanup(() => {
-    document.removeEventListener('keydown', handleKeyDown)
-  })
-
   return (
     <Portal>
       <Show when={props.isOpen}>
@@ -107,9 +97,10 @@ export const Modal: Component<ModalProps> = (props) => {
           ref={dialogRef}
           class={`fixed inset-0 z-50 flex items-center justify-center bg-black/50 ${props.class ?? ''}`}
           onClick={handleDialogClick}
+          onKeyDown={handleKeyDown}
           aria-modal="true"
         >
-          <div onClick={(e) => e.stopPropagation()} role="document">
+          <div role="document">
             <Show when={props.showCloseButton !== false}>
               <button
                 type="button"
