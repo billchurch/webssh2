@@ -2,13 +2,13 @@
 
 ![GitHub package.json version](https://img.shields.io/github/package-json/v/billchurch/webssh2)
  ![Docker Pulls](https://img.shields.io/docker/pulls/billchurch/webssh2)
- [![Contributors Guide](https://img.shields.io/badge/Contributors-Guide-blue?logo=github)](./DOCS/development/CONTRIBUTING.md)
+ [![Contributors Guide](https://img.shields.io/badge/Contributors-Guide-blue?logo=github)](./docs/development/CONTRIBUTING.md)
 
-![Orthrus Mascot](DOCS/images/orthrus2.png)
+![Orthrus Mascot](docs/images/orthrus2.png)
 
 WebSSH2 is an HTML5 web-based terminal emulator and SSH client with optional telnet support. It uses SSH2 as a client on a host to proxy a Websocket / Socket.io connection to an SSH2 server.
 
-![WebSSH2 Screenshot](DOCS/images/Screenshot_sm.png)
+![WebSSH2 Screenshot](docs/images/Screenshot_sm.png)
 
 ## Sponsors
 
@@ -93,7 +93,7 @@ export WEBSSH2_AUTH_ALLOWED=password,keyboard-interactive
 npm start
 ```
 
-For detailed configuration options, see [Configuration Documentation](./DOCS/configuration/).
+For detailed configuration options, see [Configuration Documentation](./docs/configuration/).
 
 ## Common Examples
 
@@ -126,41 +126,41 @@ Need the Docker Hub mirror instead? Use `docker.io/billchurch/webssh2:latest`.
 
 ### Getting Started
 
-- [**Quick Start Guide**](./DOCS/getting-started/QUICK-START.md) - Get up and running in 5 minutes
-- [Installation Guide](./DOCS/getting-started/INSTALLATION.md) - Detailed installation instructions
-- [Docker Setup](./DOCS/getting-started/DOCKER.md) - Docker and Kubernetes deployment
-- [Migration Guide](./DOCS/getting-started/MIGRATION.md) - Upgrading from older versions
+- [**Quick Start Guide**](./docs/getting-started/QUICK-START.md) - Get up and running in 5 minutes
+- [Installation Guide](./docs/getting-started/INSTALLATION.md) - Detailed installation instructions
+- [Docker Setup](./docs/getting-started/DOCKER.md) - Docker and Kubernetes deployment
+- [Migration Guide](./docs/getting-started/MIGRATION.md) - Upgrading from older versions
 
 ### Configuration Documentation
 
-- [Configuration Overview](./DOCS/configuration/OVERVIEW.md) - Configuration methods and priority
-- [Environment Variables](./DOCS/configuration/ENVIRONMENT-VARIABLES.md) - Complete environment variable reference
-- [URL Parameters](./DOCS/configuration/URL-PARAMETERS.md) - Query string parameters
+- [Configuration Overview](./docs/configuration/OVERVIEW.md) - Configuration methods and priority
+- [Environment Variables](./docs/configuration/ENVIRONMENT-VARIABLES.md) - Complete environment variable reference
+- [URL Parameters](./docs/configuration/URL-PARAMETERS.md) - Query string parameters
 
 ### Feature Documentation
 
-- [Authentication Methods](./DOCS/features/AUTHENTICATION.md) - Password, key-based, and SSO
-- [Private Key Authentication](./DOCS/features/PRIVATE-KEYS.md) - SSH key setup and usage
-- [Exec Channel](./DOCS/features/EXEC-CHANNEL.md) - Non-interactive command execution
-- [Environment Forwarding](./DOCS/features/ENVIRONMENT-FORWARDING.md) - Pass environment variables
+- [Authentication Methods](./docs/features/AUTHENTICATION.md) - Password, key-based, and SSO
+- [Private Key Authentication](./docs/features/PRIVATE-KEYS.md) - SSH key setup and usage
+- [Exec Channel](./docs/features/EXEC-CHANNEL.md) - Non-interactive command execution
+- [Environment Forwarding](./docs/features/ENVIRONMENT-FORWARDING.md) - Pass environment variables
 - [Host Key Verification](#host-key-verification) - MITM protection and key management
 - [Telnet Support](#telnet-support) - Optional telnet for legacy devices
 
 ### Development
 
-- [Contributing Guide](./DOCS/development/CONTRIBUTING.md) - How to contribute
-- [Development Setup](./DOCS/development/SETUP.md) - Setting up development environment
-- [API Documentation](./DOCS/api/) - WebSocket and REST APIs
+- [Contributing Guide](./docs/development/CONTRIBUTING.md) - How to contribute
+- [Development Setup](./docs/development/SETUP.md) - Setting up development environment
+- [API Documentation](./docs/api/) - WebSocket and REST APIs
 
 ### Release Artifacts
 
-- [Build & Packaging Guide](./DOCS/BUILD.md) - Reproducible release flow and manifest format
-- [Container Integration](./DOCS/CONTAINER.md) - Using the packaged bundle in images and CI
+- [Build & Packaging Guide](./docs/BUILD.md) - Reproducible release flow and manifest format
+- [Container Integration](./docs/CONTAINER.md) - Using the packaged bundle in images and CI
 
 ### Reference
 
-- [Troubleshooting](./DOCS/reference/TROUBLESHOOTING.md) - Common issues and solutions
-- [Breaking Changes](./DOCS/reference/BREAKING-CHANGES.md) - Version migration notes
+- [Troubleshooting](./docs/reference/TROUBLESHOOTING.md) - Common issues and solutions
+- [Breaking Changes](./docs/reference/BREAKING-CHANGES.md) - Version migration notes
 
 ## Features
 
@@ -481,7 +481,7 @@ Once enabled, access telnet at `http://localhost:2222/telnet` or connect to a sp
 - **Subnet restrictions** - Limit which hosts can be reached via telnet
 - **Security warnings** - Visual banner in the client UI reminding users of telnet's insecurity
 
-For full configuration options, see [Environment Variables](./DOCS/configuration/ENVIRONMENT-VARIABLES.md) and [Config JSON](./DOCS/configuration/CONFIG-JSON.md).
+For full configuration options, see [Environment Variables](./docs/configuration/ENVIRONMENT-VARIABLES.md) and [Config JSON](./docs/configuration/CONFIG-JSON.md).
 
 ## Release Workflow Overview
 

@@ -90,4 +90,4 @@ See [host-key-protocol.md](../host-key-protocol.md) for full payload schemas and
 ## Changing Defaults
 
 - Update values in `app/constants.ts`
-- If behavior is user-configurable, add or reference the corresponding config or environment variable in `DOCS/CONFIG.md` and `DOCS/ENV_VARIABLES.md`
+- If behavior is user-configurable, add or reference the corresponding config or environment variable in `docs/CONFIG.md` and `docs/ENV_VARIABLES.md`

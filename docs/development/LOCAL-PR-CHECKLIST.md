@@ -19,7 +19,7 @@ This doc tracks the local work for the environment allowlist feature, safer env 
 - [x] Lint passes locally (app + tests): `npm run lint`
 - [x] Tests pass locally: `npm run test`
 - [x] Build succeeds: `npm run build`
-- [x] Docs updated (README, DOCS/CONFIG.md, DOCS/ENV_VARIABLES.md)
+- [x] Docs updated (README, docs/CONFIG.md, docs/ENV_VARIABLES.md)
 - [x] `/ssh` route parses `&env=` into session
 - [x] Allowlist works via config and env var
 - [x] Exec env validator uses safe transforms
@@ -32,11 +32,11 @@ This doc tracks the local work for the environment allowlist feature, safer env 
 - [x] Add caps to `parseEnvVars` (key ≤ 32, value ≤ 512) and document
 - [x] Centralize constants (DEFAULTS, ENV_LIMITS, HEADERS, SSO headers, cookie name)
 - [x] Update Docker docs to prefer environment variables
-- [x] Add CONTRIBUTORS.md and DOCS/CONSTANTS.md
+- [x] Add CONTRIBUTORS.md and docs/CONSTANTS.md
 
 ### To Do (Next)
 
-- [ ] Optional e2e: containerized sshd to assert AcceptEnv path (see `DOCS/E2E-SSH.md`)
+- [ ] Optional e2e: containerized sshd to assert AcceptEnv path (see `docs/E2E-SSH.md`)
 - [ ] Release notes entry for next pre-release
 - [ ] CI: ensure workflows run `npm run lint` and `npm run test` (replace any references to removed scripts)
 - [x] Promote `@typescript-eslint/prefer-nullish-coalescing` to error (after reviewing intentional `||` sites)
