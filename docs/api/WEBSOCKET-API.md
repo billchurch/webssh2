@@ -303,8 +303,12 @@ the icon and border colour (blue, yellow, red, green).
 
 ### Client behaviour
 
-- **Rate limit:** the client accepts at most 5 prompts per second and drops
-  the rest.
+- **Rate limit:** the client accepts at most 5 prompts (modals and toasts
+  together) per second and drops the rest.
+- **Circuit breaker:** every prompt the client receives counts, accepted or
+  dropped. The 10th within one second trips the breaker: the client shows
+  "Too many prompts received. Possible attack detected. Please reconnect.",
+  disconnects, and rejects every later prompt until it reconnects.
 - **Queues:** up to 3 modals wait behind the open one; a modal that arrives
   when the queue is full is dropped. Up to 5 toasts show at once; a new toast
   replaces the oldest.

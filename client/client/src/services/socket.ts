@@ -274,6 +274,9 @@ export class SocketService {
     this.teardownSocket()
     this.authSucceeded = false
     this.reconnectPermissionReceived = false
+    // A new connection starts with the prompt circuit breaker closed, so
+    // prompts work again after the user reconnects from a tripped breaker
+    promptStore.resetCircuitBreaker()
 
     const socketUrl = this.getWebSocketUrl()
     const socketPath = this.getSocketIOPath()

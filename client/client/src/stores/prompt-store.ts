@@ -32,7 +32,10 @@ interface PromptState {
  * Rate limiting state interface
  */
 interface RateLimitState {
-  recentPrompts: number[]
+  // Every prompt received, accepted or dropped (counts toward the breaker)
+  receivedPrompts: number[]
+  // Prompts accepted (counts toward the normal rate limit)
+  acceptedPrompts: number[]
   circuitBreakerTripped: boolean
 }
 
@@ -98,9 +101,33 @@ function createPromptStoreInternal() {
   })
 
   const [rateLimitState, setRateLimitState] = createStore<RateLimitState>({
-    recentPrompts: [],
+    receivedPrompts: [],
+    acceptedPrompts: [],
     circuitBreakerTripped: false
   })
+
+  /**
+   * Trip the circuit breaker: reject every later prompt, tell the user and
+   * disconnect
+   */
+  function tripCircuitBreaker(): void {
+    debug('SECURITY: Circuit breaker tripped - too many prompts')
+    setRateLimitState({
+      circuitBreakerTripped: true,
+      receivedPrompts: [],
+      acceptedPrompts: []
+    })
+
+    if (showErrorCallback !== null) {
+      showErrorCallback(
+        'Too many prompts received. Possible attack detected. Please reconnect.'
+      )
+    }
+
+    if (disconnectCallback !== null) {
+      disconnectCallback()
+    }
+  }
 
   /**
    * Check if we should accept a new prompt (DoS prevention)
@@ -115,44 +142,44 @@ function createPromptStoreInternal() {
       return false
     }
 
-    // Clean old timestamps
-    const recentPrompts = rateLimitState.recentPrompts.filter(
-      (t) => now - t < PROMPT_RATE_LIMIT_CLEANUP_WINDOW_MS
-    )
+    const withinCleanup = (t: number) =>
+      now - t < PROMPT_RATE_LIMIT_CLEANUP_WINDOW_MS
+    const withinCheck = (t: number) =>
+      now - t < PROMPT_RATE_LIMIT_CHECK_WINDOW_MS
 
-    // Count very recent prompts (within 1 second)
-    const veryRecentCount = recentPrompts.filter(
-      (t) => now - t < PROMPT_RATE_LIMIT_CHECK_WINDOW_MS
-    ).length
+    // Record every received prompt, accepted or dropped, so a flood the
+    // normal limit drops still counts toward the circuit breaker
+    const receivedPrompts = [
+      ...rateLimitState.receivedPrompts.filter(withinCleanup),
+      now
+    ]
+    const acceptedPrompts = rateLimitState.acceptedPrompts.filter(withinCleanup)
 
-    // Circuit breaker: if >10 prompts in 1 second, trip it
-    if (veryRecentCount >= PROMPT_CIRCUIT_BREAKER_THRESHOLD) {
-      debug('SECURITY: Circuit breaker tripped - too many prompts')
-      setRateLimitState({ circuitBreakerTripped: true, recentPrompts: [] })
-
-      // Show error to user
-      if (showErrorCallback !== null) {
-        showErrorCallback(
-          'Too many prompts received. Possible attack detected. Please reconnect.'
-        )
-      }
-
-      // Disconnect socket
-      if (disconnectCallback !== null) {
-        disconnectCallback()
-      }
-
+    // Circuit breaker: the PROMPT_CIRCUIT_BREAKER_THRESHOLD-th prompt
+    // received within the check window (this one included) trips it
+    if (
+      receivedPrompts.filter(withinCheck).length >=
+      PROMPT_CIRCUIT_BREAKER_THRESHOLD
+    ) {
+      tripCircuitBreaker()
       return false
     }
 
-    // Normal rate limit: max 5 prompts per second
-    if (veryRecentCount >= PROMPT_RATE_LIMIT_MAX_PER_SECOND) {
+    // Normal rate limit: accept at most PROMPT_RATE_LIMIT_MAX_PER_SECOND
+    // prompts within the check window. Dropped prompts don't count here.
+    if (
+      acceptedPrompts.filter(withinCheck).length >=
+      PROMPT_RATE_LIMIT_MAX_PER_SECOND
+    ) {
       debug('Prompt rate limit: dropping prompt')
+      setRateLimitState({ receivedPrompts, acceptedPrompts })
       return false
     }
 
-    // Accept prompt and record timestamp
-    setRateLimitState({ recentPrompts: [...recentPrompts, now] })
+    setRateLimitState({
+      receivedPrompts,
+      acceptedPrompts: [...acceptedPrompts, now]
+    })
     return true
   }
 
@@ -316,7 +343,8 @@ function createPromptStoreInternal() {
   function resetCircuitBreaker(): void {
     debug('resetCircuitBreaker')
     setRateLimitState({
-      recentPrompts: [],
+      receivedPrompts: [],
+      acceptedPrompts: [],
       circuitBreakerTripped: false
     })
   }
