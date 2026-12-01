@@ -23,7 +23,7 @@ function expand3Hex(hex: string): string {
   if (hex.length !== SHORT_HEX_LENGTH) {
     return hex
   }
-  return `#${[...hex.slice(1)].map((c) => c + c).join('')}`
+  return `#${Array.from(hex.slice(1), (c) => c + c).join('')}`
 }
 
 function srgbToLinear(c: number): number {
