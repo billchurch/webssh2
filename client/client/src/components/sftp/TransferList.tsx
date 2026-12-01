@@ -27,9 +27,8 @@ export const TransferList: Component<TransferListProps> = (props) => {
     )
 
   return (
-    <div
+    <section
       class="shrink-0 border-t border-neutral-700 bg-neutral-900"
-      role="region"
       aria-label="File transfers"
     >
       {/* Header */}
@@ -50,24 +49,16 @@ export const TransferList: Component<TransferListProps> = (props) => {
       </div>
 
       {/* Transfer list - limit height to show max 3 transfers */}
-      <div
-        class="max-h-32 overflow-y-auto p-2"
-        role="list"
-        aria-labelledby="transfers-label"
-        aria-live="polite"
-      >
+      <div class="max-h-32 overflow-y-auto p-2" aria-live="polite">
         <Show
           when={props.transfers.length > 0}
           fallback={
-            <div
-              class="py-4 text-center text-sm text-neutral-500"
-              role="status"
-            >
+            <output class="block py-4 text-center text-sm text-neutral-500">
               No active transfers
-            </div>
+            </output>
           }
         >
-          <div class="flex flex-col gap-2">
+          <ul class="flex flex-col gap-2" aria-labelledby="transfers-label">
             <For each={props.transfers}>
               {(transfer) => (
                 <TransferProgress
@@ -76,10 +67,10 @@ export const TransferList: Component<TransferListProps> = (props) => {
                 />
               )}
             </For>
-          </div>
+          </ul>
         </Show>
       </div>
-    </div>
+    </section>
   )
 }
 

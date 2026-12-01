@@ -16,6 +16,12 @@ interface ModalProps {
   class?: string
   showCloseButton?: boolean
   closeOnBackdropClick?: boolean
+  /** Announce as an alert dialog (an error or notice the user must act on) */
+  alert?: boolean
+  /** Id of the element that names the dialog */
+  labelledBy?: string
+  /** Id of the element that describes the dialog */
+  describedBy?: string
 }
 
 export const Modal: Component<ModalProps> = (props) => {
@@ -104,9 +110,12 @@ export const Modal: Component<ModalProps> = (props) => {
           onClick={handleDialogClick}
           onKeyDown={handleKeyDown}
           onCancel={handleCancel}
+          role={props.alert === true ? 'alertdialog' : undefined}
           aria-modal="true"
+          aria-labelledby={props.labelledBy}
+          aria-describedby={props.describedBy}
         >
-          <div role="document">
+          <div>
             <Show when={props.showCloseButton !== false}>
               <button
                 type="button"
@@ -134,13 +143,14 @@ interface ErrorModalProps {
 
 export const ErrorModal: Component<ErrorModalProps> = (props) => {
   return (
-    <Modal isOpen={props.isOpen} onClose={props.onClose}>
-      <div
-        class="relative w-80 rounded-md border border-red-400 bg-red-50 p-5 shadow-md sm:w-96"
-        role="alertdialog"
-        aria-labelledby="error-modal-title"
-        aria-describedby="error-modal-message"
-      >
+    <Modal
+      isOpen={props.isOpen}
+      onClose={props.onClose}
+      alert
+      labelledBy="error-modal-title"
+      describedBy="error-modal-message"
+    >
+      <div class="relative w-80 rounded-md border border-red-400 bg-red-50 p-5 shadow-md sm:w-96">
         <h2
           id="error-modal-title"
           class="mb-3 text-lg font-semibold text-red-700"
@@ -195,12 +205,12 @@ export const PromptModal: Component<PromptModalProps> = (props) => {
   }
 
   return (
-    <Modal isOpen={props.isOpen} onClose={props.onClose}>
-      <div
-        class="relative w-80 rounded-md border border-neutral-300 bg-white p-5 text-slate-800 shadow-md sm:w-96"
-        role="dialog"
-        aria-labelledby="prompt-modal-title"
-      >
+    <Modal
+      isOpen={props.isOpen}
+      onClose={props.onClose}
+      labelledBy="prompt-modal-title"
+    >
+      <div class="relative w-80 rounded-md border border-neutral-300 bg-white p-5 text-slate-800 shadow-md sm:w-96">
         <h2
           id="prompt-modal-title"
           class="mb-4 text-lg font-semibold text-slate-900"

@@ -270,11 +270,11 @@ export const AlgorithmDebugInfo: Component<AlgorithmDebugInfoProps> = (
               <div class="mt-3 flex gap-4 border-t border-slate-700 pt-3 text-xs">
                 <span class="flex items-center gap-1 text-emerald-400">
                   <span class="size-2 rounded-full bg-emerald-400" />
-                  Supported by both
+                  <span>Supported by both</span>
                 </span>
                 <span class="flex items-center gap-1 text-red-400">
                   <span class="size-2 rounded-full bg-red-400" />
-                  Not compatible
+                  <span>Not compatible</span>
                 </span>
               </div>
             </Show>

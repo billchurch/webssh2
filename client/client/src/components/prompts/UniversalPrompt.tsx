@@ -134,14 +134,18 @@ export const UniversalPrompt: Component<UniversalPromptProps> = (props) => {
   }
 
   return (
-    <Modal isOpen={true} onClose={handleBackdropClick} showCloseButton={false}>
+    <Modal
+      isOpen={true}
+      onClose={handleBackdropClick}
+      showCloseButton={false}
+      alert={props.prompt.type === 'notice'}
+      labelledBy="prompt-title"
+      {...(props.prompt.message === undefined
+        ? {}
+        : { describedBy: 'prompt-message' })}
+    >
       <div
         class={`relative w-80 rounded-md border bg-white p-5 text-slate-800 shadow-md sm:w-96 ${severityBorder()}`}
-        role={props.prompt.type === 'notice' ? 'alertdialog' : 'dialog'}
-        aria-labelledby="prompt-title"
-        aria-describedby={
-          props.prompt.message !== undefined ? 'prompt-message' : undefined
-        }
       >
         {/* Header with icon and title */}
         <div class="mb-4 flex items-center gap-3">

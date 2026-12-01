@@ -100,7 +100,7 @@ export const HostKeyPromptModal: Component<HostKeyPromptModalProps> = (
                 onChange={(e) => setRememberKey(e.currentTarget.checked)}
                 class="size-4 rounded-sm border-slate-500 bg-slate-700 text-cyan-600 focus:ring-cyan-500 focus:ring-offset-slate-900"
               />
-              Remember this key (save to browser)
+              <span>Remember this key (save to browser)</span>
             </label>
           </Show>
 

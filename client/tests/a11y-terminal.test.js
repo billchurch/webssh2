@@ -54,6 +54,14 @@ describe('Accessibility - Terminal UI', () => {
     assert.ok(status, 'status region exists')
   })
 
+  it('status region is a native <output> live region', () => {
+    const status = document.getElementById('status')
+    // <output> carries the implicit status role; keep it polite and atomic
+    assert.equal(status?.tagName, 'OUTPUT')
+    assert.equal(status?.getAttribute('aria-live'), 'polite')
+    assert.equal(status?.getAttribute('aria-atomic'), 'true')
+  })
+
   it('has no critical axe violations', async () => {
     const { axe } = jestAxe
     const results = await axe(document.body)

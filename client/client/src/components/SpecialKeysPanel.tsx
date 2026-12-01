@@ -49,13 +49,12 @@ export const SpecialKeysPanel: Component<SpecialKeysPanelProps> = (props) => {
   })
 
   return (
-    <div
+    <aside
       class={`absolute top-0 right-0 z-40 flex h-full w-64 flex-col border-l border-neutral-600 bg-neutral-800 transition-transform duration-200 ${
         isSpecialKeysOpen() ? 'translate-x-0' : 'translate-x-full'
       }`}
       aria-hidden={!isSpecialKeysOpen()}
       aria-label="Special Keys Panel"
-      role="complementary"
     >
       {/* Header */}
       <div class="flex shrink-0 items-center justify-between border-b border-neutral-600 px-3 py-2">
@@ -123,6 +122,6 @@ export const SpecialKeysPanel: Component<SpecialKeysPanelProps> = (props) => {
           }}
         </For>
       </div>
-    </div>
+    </aside>
   )
 }

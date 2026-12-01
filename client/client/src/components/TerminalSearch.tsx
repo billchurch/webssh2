@@ -110,33 +110,45 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
     setSearchOptions((prev) => ({ ...prev, regex: !prev.regex }))
   }
 
-  const handleKeyDown = (event: KeyboardEvent) => {
+  // Escape closes the search (unless the terminal captures it) and F3 /
+  // Shift+F3 step through matches, from the input or any of its buttons.
+  // Returns true when it handled the key.
+  const handleSearchShortcut = (event: KeyboardEvent): boolean => {
     if (event.key === 'Escape') {
       // Check if Escape should be captured by the terminal
       const storedSettings = getStoredSettings() as Partial<TerminalSettings>
       const keyboardCaptureSettings =
         storedSettings.keyboardCapture || defaultSettings.keyboardCapture
 
-      if (shouldCaptureKey(event, keyboardCaptureSettings)) {
-        // Escape should be captured by terminal, don't close search
-        return
+      if (!shouldCaptureKey(event, keyboardCaptureSettings)) {
+        handleCloseSearch()
       }
-
-      handleCloseSearch()
-      return
+      return true
     }
 
-    if (event.key === 'Enter') {
+    if (event.key === 'F3') {
       event.preventDefault()
       if (event.shiftKey) {
         handleFindPrevious()
       } else {
         handleFindNext()
       }
+      return true
+    }
+    return false
+  }
+
+  // On the buttons, Enter and Space keep their native meaning (press it)
+  const handleControlKeyDown = (event: KeyboardEvent) => {
+    handleSearchShortcut(event)
+  }
+
+  // In the input, Enter / Shift+Enter also step through matches
+  const handleInputKeyDown = (event: KeyboardEvent) => {
+    if (handleSearchShortcut(event)) {
       return
     }
-
-    if (event.key === 'F3') {
+    if (event.key === 'Enter') {
       event.preventDefault()
       if (event.shiftKey) {
         handleFindPrevious()
@@ -181,7 +193,6 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
   })
 
   onCleanup(() => {
-    document.removeEventListener('keydown', handleKeyDown)
     if (searchResultsCleanup) {
       searchResultsCleanup()
     }
@@ -191,7 +202,6 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
     <Show when={isSearchVisible()}>
       <div
         class={`absolute top-2 right-2 z-50 flex items-center gap-1 rounded-lg border border-neutral-300 bg-white p-2 shadow-lg ${props.class ?? ''}`}
-        onKeyDown={handleKeyDown}
       >
         <form onSubmit={handleSearchSubmit} class="contents">
           <div class="relative">
@@ -201,6 +211,7 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
               type="text"
               value={searchTerm()}
               onInput={handleSearchInput}
+              onKeyDown={handleInputKeyDown}
               placeholder="Search terminal..."
               class="w-48 rounded-sm border border-neutral-300 bg-white py-1 pr-3 pl-8 text-sm text-neutral-900 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-hidden"
             />
@@ -221,6 +232,7 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
         <div class="flex items-center gap-1">
           <button
             type="button"
+            onKeyDown={handleControlKeyDown}
             onClick={handleFindPrevious}
             disabled={!searchTerm().trim()}
             class="rounded-sm p-1 text-neutral-600 hover:bg-neutral-100 disabled:opacity-50"
@@ -231,6 +243,7 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
 
           <button
             type="button"
+            onKeyDown={handleControlKeyDown}
             onClick={handleFindNext}
             disabled={!searchTerm().trim()}
             class="rounded-sm p-1 text-neutral-600 hover:bg-neutral-100 disabled:opacity-50"
@@ -245,6 +258,7 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
         <div class="flex items-center gap-1">
           <button
             type="button"
+            onKeyDown={handleControlKeyDown}
             onClick={toggleCaseSensitive}
             class="rounded-sm p-1 text-neutral-600 hover:bg-neutral-100"
             title="Match case"
@@ -259,6 +273,7 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
 
           <button
             type="button"
+            onKeyDown={handleControlKeyDown}
             onClick={toggleWholeWord}
             class="rounded-sm px-2 py-1 font-mono text-xs text-neutral-600 hover:bg-neutral-100"
             classList={{
@@ -271,6 +286,7 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
 
           <button
             type="button"
+            onKeyDown={handleControlKeyDown}
             onClick={toggleRegex}
             class="rounded-sm p-1 text-neutral-600 hover:bg-neutral-100"
             classList={{
@@ -286,6 +302,7 @@ export const TerminalSearch: Component<TerminalSearchProps> = (props) => {
 
         <button
           type="button"
+          onKeyDown={handleControlKeyDown}
           onClick={handleCloseSearch}
           class="rounded-sm p-1 text-neutral-600 hover:bg-neutral-100"
           title="Close search (Escape)"

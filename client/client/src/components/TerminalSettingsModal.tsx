@@ -1300,9 +1300,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                     <p class="text-xs text-red-600">{importError()}</p>
                   </Show>
                   <Show when={importStatus()}>
-                    <p class="text-xs text-slate-700" role="status">
+                    <output class="block text-xs text-slate-700">
                       {importStatus()}
-                    </p>
+                    </output>
                   </Show>
 
                   {/* Import conflict confirmation */}
