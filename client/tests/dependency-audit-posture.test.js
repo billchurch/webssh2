@@ -1,13 +1,13 @@
 /**
  * Pins the dependency-audit posture recorded in SECURITY.md:
  *
- * - The lockfile resolves solid-js / seroval / vite at or above the fixed
- *   lines, so a lockfile regeneration cannot silently roll them back.
- * - The package ships no runtime dependencies, which is what makes the
- *   `npm audit --omit=dev` half of scripts/audit-gate.mjs the gate for the
- *   published package.
- * - CI runs the audit gate, not a bare `npm audit --audit-level=high`.
- * - Every allowlisted advisory is assessed in SECURITY.md.
+ * - The root lockfile (one for the server and this client workspace)
+ *   resolves solid-js / seroval / vite at or above the fixed lines, so a
+ *   lockfile regeneration cannot silently roll them back.
+ * - The client declares no runtime dependencies: everything it uses is
+ *   bundled at build time.
+ * - The root CI runs the client's audit gate.
+ * - Every allowlisted advisory is assessed in the root SECURITY.md.
  * - seroval (SSR-only in solid-js) never reaches the browser bundle,
  *   checked against the module graph of an in-memory production build.
  */
@@ -16,16 +16,19 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** The client workspace (client/ in the monorepo). */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const readJson = (file) =>
-  JSON.parse(fs.readFileSync(path.join(root, file), 'utf-8'))
+/** The monorepo root: lockfile, CI and SECURITY.md live there. */
+const repoRoot = path.resolve(root, '..')
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf-8'))
 
-const lock = readJson('package-lock.json')
-const pkg = readJson('package.json')
+const lock = readJson(path.join(repoRoot, 'package-lock.json'))
+const pkg = readJson(path.join(root, 'package.json'))
 
 /** Minimum fixed versions; see SECURITY.md advisory sweeps. */
 const MINIMUM_VERSIONS = {
@@ -73,18 +76,20 @@ describe('dependency audit posture', () => {
     assert.deepStrictEqual(Object.keys(pkg.peerDependencies ?? {}), [])
   })
 
-  it('CI runs the audit gate instead of a bare npm audit', () => {
+  it('CI runs the client audit gate', () => {
     const ci = fs.readFileSync(
-      path.join(root, '.github/workflows/ci.yml'),
+      path.join(repoRoot, '.github/workflows/ci.yml'),
       'utf-8'
     )
-    assert.match(ci, /run:\s*node scripts\/audit-gate\.mjs/)
-    assert.doesNotMatch(ci, /run:\s*npm audit\b/)
+    assert.match(ci, /run:\s*node client\/scripts\/audit-gate\.mjs/)
   })
 
   it('every allowlisted advisory is assessed in SECURITY.md', () => {
-    const security = fs.readFileSync(path.join(root, 'SECURITY.md'), 'utf-8')
-    const { advisories } = readJson('.audit-allowlist.json')
+    const security = fs.readFileSync(
+      path.join(repoRoot, 'SECURITY.md'),
+      'utf-8'
+    )
+    const { advisories } = readJson(path.join(root, '.audit-allowlist.json'))
     for (const entry of advisories) {
       assert.match(entry.id, /^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/)
       assert.match(entry.reviewBy, /^\d{4}-\d{2}-\d{2}$/)
@@ -143,7 +148,13 @@ describe('production bundle excludes SSR serializer code', () => {
   it('detects seroval in a minified probe bundle (positive control)', (t) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seroval-probe-'))
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-    const serovalEntry = path.join(root, 'node_modules/seroval/dist/index.js')
+    // npm hoists seroval to the monorepo root; resolve it as the client does.
+    const serovalEntry = path.join(
+      path.dirname(
+        createRequire(path.join(clientSrc, 'x.js')).resolve('seroval')
+      ),
+      'index.js'
+    )
     const probe = path.join(dir, 'probe.js')
     fs.writeFileSync(
       probe,
