@@ -18,8 +18,8 @@ server are built, reviewed and released from the same commit.
 > [webssh2_client@f17d468](https://github.com/billchurch/webssh2_client/commit/f17d4686e417068ca22df091675c138b8241dc22)
 > ([#620](https://github.com/billchurch/webssh2/pull/620)), and the server
 > has served the in-repo build since
-> [#624](https://github.com/billchurch/webssh2/pull/624). That repository is
-> archived and keeps the client's earlier history.
+> [#624](https://github.com/billchurch/webssh2/pull/624). That repository
+> keeps the client's earlier history; the client is no longer developed there.
 
 ## Layout
 

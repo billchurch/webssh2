@@ -18,7 +18,7 @@ WebSSH2 development is supported by [Tailwind Resource Group](https://tailwindrg
 
 The browser client is built from the `client/` workspace in this repository, in the same commit as the server, and `npm run build` builds both. The Docker images (`ghcr.io/billchurch/webssh2`, `docker.io/billchurch/webssh2`) and the release tarball attached to each [GitHub release](https://github.com/billchurch/webssh2/releases) (`webssh2-server-vX.Y.Z`) always carry the matching client, so there is no separate client version to track.
 
-Releases up to 6.1.0 shipped the client from the separate [`webssh2_client`](https://github.com/billchurch/webssh2_client) npm package, now archived:
+Releases up to 6.1.0 shipped the client from the separate [`webssh2_client`](https://github.com/billchurch/webssh2_client) npm package (that repository now keeps only its history):
 
 | Server (`webssh2`) | Client (`webssh2_client`) | Notes |
 | --- | --- | --- |
