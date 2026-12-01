@@ -135,7 +135,8 @@
     "picomatch": "4.0.4",
     "path-to-regexp": "8.4.0",
     "qs": "6.16.0",
-    "engine.io": "6.6.10",
+    "engine.io": "6.6.12",
+    "cross-spawn": "7.1.0",
     "tmp": "0.2.7"
   }
 }
