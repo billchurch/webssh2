@@ -300,9 +300,8 @@ the icon and border colour (blue, yellow, red, green).
 
 ### Client behaviour
 
-- **Rate limits:** the client drops prompts beyond 5 per second. At 10 per
-  second it shows an error, disconnects the socket and clears all pending
-  prompts.
+- **Rate limit:** the client accepts at most 5 prompts per second and drops
+  the rest.
 - **Queues:** up to 3 modals wait behind the open one; a modal that arrives
   when the queue is full is dropped. Up to 5 toasts show at once; a new toast
   replaces the oldest.
