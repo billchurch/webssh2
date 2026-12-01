@@ -40,6 +40,8 @@
     ]
   },
   "model": "opus",
+  "tui": "default",
+  "outputStyle": "Proactive",
   "promptSuggestionEnabled": false,
   "awaySummaryEnabled": false,
   "attribution": {

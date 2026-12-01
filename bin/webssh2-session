@@ -35,6 +35,10 @@ fi
 
 # Harness scripts are addressed through this.
 export WEBSSH2_ROOT="$root"
+# The classic renderer, whatever the settings say: the fullscreen one takes the mouse, so Rex's
+# right-click menu (split, close) never opens on the pane. --setting-sources project,local skips
+# Bill's ~/.claude/settings.json, and with no "tui" setting Claude may try fullscreen on its own.
+export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 
 cd "$root"
 # --mcp-config takes several values, so it must not be the last option before
