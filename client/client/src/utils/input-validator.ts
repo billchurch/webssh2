@@ -104,7 +104,7 @@ export function validateText(
     debug('Text truncated from', value.length, 'to', maxLength)
     value = value.substring(0, maxLength)
   }
-  return value.replace(/\0/g, '')
+  return value.replaceAll('\0', '')
 }
 
 /** Validates a color value */

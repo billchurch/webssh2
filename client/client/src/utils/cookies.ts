@@ -9,20 +9,17 @@ export const [basicAuthCookie, setBasicAuthCookie] = createSignal<
   string | null
 >(null)
 
+const BASIC_AUTH_PREFIX = 'basicauth='
+
 export function getBasicAuthCookie(): string | null {
   const cookies = document.cookie.split(';')
-  for (let i = 0; i < cookies.length; i++) {
-    let cookie = cookies[i]
-    if (cookie != null && cookie !== '') {
-      while (cookie.charAt(0) === ' ') {
-        cookie = cookie.substring(1)
-      }
-      if (cookie.indexOf('basicauth=') === 0) {
-        const value = cookie.substring(10, cookie.length)
-        setBasicAuthCookie(value)
-        debug('Basic auth cookie found')
-        return value
-      }
+  for (const raw of cookies) {
+    const cookie = raw.replace(/^ +/, '')
+    if (cookie.startsWith(BASIC_AUTH_PREFIX)) {
+      const value = cookie.slice(BASIC_AUTH_PREFIX.length)
+      setBasicAuthCookie(value)
+      debug('Basic auth cookie found')
+      return value
     }
   }
   setBasicAuthCookie(null)

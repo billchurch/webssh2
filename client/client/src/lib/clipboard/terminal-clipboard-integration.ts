@@ -10,10 +10,16 @@ export interface ClipboardSettings {
   enableKeyboardShortcuts: boolean
 }
 
+const DEFAULT_CLIPBOARD_SETTINGS: Readonly<ClipboardSettings> = {
+  autoSelectToClipboard: true,
+  enableMiddleClickPaste: true,
+  enableKeyboardShortcuts: true
+}
+
 export class TerminalClipboardIntegration {
   private terminal: Terminal | null = null
 
-  private clipboardManager: ClipboardManager
+  private readonly clipboardManager: ClipboardManager
 
   private settings: ClipboardSettings
 
@@ -23,15 +29,9 @@ export class TerminalClipboardIntegration {
 
   private auxClickHandler: ((e: MouseEvent) => void) | null = null
 
-  constructor(
-    settings: ClipboardSettings = {
-      autoSelectToClipboard: true,
-      enableMiddleClickPaste: true,
-      enableKeyboardShortcuts: true
-    }
-  ) {
+  constructor(settings: ClipboardSettings = DEFAULT_CLIPBOARD_SETTINGS) {
     this.clipboardManager = ClipboardManager.getInstance()
-    this.settings = settings
+    this.settings = { ...settings }
     debug('TerminalClipboardIntegration initialized with settings:', settings)
   }
 

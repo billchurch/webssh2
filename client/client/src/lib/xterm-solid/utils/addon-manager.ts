@@ -2,9 +2,9 @@ import type { Terminal, ITerminalAddon } from '@xterm/xterm'
 import type { AddonDefinition } from '../types'
 
 export class AddonManager {
-  private loadedAddons = new Map<string, ITerminalAddon>()
+  private readonly loadedAddons = new Map<string, ITerminalAddon>()
 
-  private addonDisposables = new Map<string, () => void>()
+  private readonly addonDisposables = new Map<string, () => void>()
 
   /**
    * Load addons into the terminal

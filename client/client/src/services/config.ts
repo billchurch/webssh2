@@ -63,7 +63,7 @@ export const loadServerAuthMethods =
   async (): Promise<LoadServerConfigResult> => {
     const payload = await fetchServerConfig()
 
-    if (!payload || payload.allowedAuthMethods === undefined) {
+    if (payload?.allowedAuthMethods === undefined) {
       const fallback = allowedAuthMethods()
       debug('Using fallback auth methods', fallback)
       return { ok: false, methods: fallback }

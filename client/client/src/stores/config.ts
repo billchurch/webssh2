@@ -102,11 +102,10 @@ export const sanitizeClientAuthPayload = <
   const methods = allowedAuthMethods()
   const sanitized = { ...payload } as Partial<ClientAuthenticatePayload>
 
-  if (!methods.includes('password')) {
-    delete sanitized.password
-  } else if (
-    typeof sanitized.password === 'string' &&
-    sanitized.password.trim().length === 0
+  if (
+    !methods.includes('password') ||
+    (typeof sanitized.password === 'string' &&
+      sanitized.password.trim().length === 0)
   ) {
     delete sanitized.password
   }

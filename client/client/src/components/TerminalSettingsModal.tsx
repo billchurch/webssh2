@@ -78,7 +78,7 @@ const themingFromConfig = (): ClientThemingConfig | undefined =>
 
 const isThemingEnabled = (
   cfg: ClientThemingConfig | undefined
-): cfg is ClientThemingEnabled => cfg !== undefined && cfg.enabled === true
+): cfg is ClientThemingEnabled => cfg?.enabled === true
 
 const themeOptionTitle = (license?: string, source?: string): string => {
   if (license !== undefined && source !== undefined) {
@@ -1145,9 +1145,7 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                               class="ml-2 shrink-0 rounded-sm p-1 text-red-500 hover:bg-red-50 hover:text-red-700"
                               onClick={() => {
                                 const parts = hostPort.split(':')
-                                const host = parts
-                                  .slice(0, parts.length - 1)
-                                  .join(':')
+                                const host = parts.slice(0, -1).join(':')
                                 const portStr = parts[parts.length - 1] ?? '22'
                                 const port = Number.parseInt(portStr, 10)
                                 hostKeyStore.remove(host, port, algo)
@@ -1287,11 +1285,12 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                         setImportStatus(null)
                         const file = e.currentTarget.files?.[0]
                         if (!file) return
-                        const reader = new FileReader()
-                        reader.onload = () => {
-                          startImport(reader.result as string)
-                        }
-                        reader.readAsText(file)
+                        file
+                          .text()
+                          .then(startImport)
+                          .catch(() => {
+                            setImportError('Could not read the selected file')
+                          })
                         // Reset file input so same file can be re-selected
                         e.currentTarget.value = ''
                       }}

@@ -127,27 +127,24 @@ export const TerminalComponent: Component<TerminalComponentProps> = (props) => {
   // Resolve a theme by name + optional custom against the configured catalog.
   // Returns `null` when theming is disabled (caller should noop in that case).
   const resolveThemeForApply = (
-    themeName: string | undefined,
+    themeName: string = 'Default',
     customTheme: ITheme | null | undefined
   ): ITheme | null => {
     const theming = props.config.theming
     if (theming?.enabled !== true) {
       return null
     }
-    const requestedName = themeName ?? 'Default'
     const requestedCustom = customTheme ?? null
     // Stale localStorage protection: 'custom' without a custom theme ->
     // fall back to 'Default' rather than passing null through.
     const safeName =
-      requestedName === 'custom' && requestedCustom === null
-        ? 'Default'
-        : requestedName
+      themeName === 'custom' && requestedCustom === null ? 'Default' : themeName
     const available = getAvailableThemes(theming as ClientThemingConfig)
     return resolveTheme(safeName, requestedCustom, available)
   }
 
   // Check clipboard compatibility on mount
-  onMount(async () => {
+  onMount(() => {
     const warnings = ClipboardCompatibility.getWarnings()
     if (warnings.length > 0) {
       console.warn('Clipboard warnings:', warnings)

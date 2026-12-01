@@ -104,8 +104,8 @@ export function clearBasicAuthCookie(): void {
 
 export function getBasicAuthCookie(): { host?: string; port?: number } | null {
   const cookies = document.cookie.split(';')
-  for (let i = 0; i < cookies.length; i++) {
-    const cookie = cookies[i]!.trim()
+  for (const raw of cookies) {
+    const cookie = raw.trim()
     if (cookie.startsWith('basicauth=')) {
       try {
         const parsed = JSON.parse(
@@ -184,7 +184,7 @@ export function validatePrivateKeyDeep(
     }
   ]
   for (const { type, re } of patterns) {
-    const m = text.match(re)
+    const m = re.exec(text)
     const matchedBody = m?.groups?.['body']
     if (matchedBody != null && matchedBody !== '') {
       blocks.push({ type, body: matchedBody })

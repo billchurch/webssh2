@@ -161,7 +161,7 @@ export function getWebSocketUrl(
 
 // Socket Service Class
 export class SocketService {
-  private cleanupFunctions: Array<() => void> = []
+  private readonly cleanupFunctions: Array<() => void> = []
 
   // Credential lifetime for the current socket: the server sends
   // 'permissions' (with allowReconnect) right after a successful
@@ -172,7 +172,7 @@ export class SocketService {
 
   // Create a single debounced resize emitter for all resize events
   // This ensures consistent debouncing regardless of where resize is triggered from
-  private debouncedEmitResize = createDebouncedResizeEmitter(
+  private readonly debouncedEmitResize = createDebouncedResizeEmitter(
     (dimensions: ClientResizePayload) => {
       const currentSocket = socket()
       if (currentSocket) {

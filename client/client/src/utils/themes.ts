@@ -18,7 +18,7 @@
 
 import type { ITheme } from '@xterm/xterm'
 import { THEME_COLOR_KEYS, THEME_COLOR_KEY_SET } from './theme-color-keys.js'
-import { canonicalizeThemeName, THEME_NAME_REGEX } from './theme-name.js'
+import { canonicalizeThemeName } from './theme-name.js'
 import type { ClientThemingConfig } from '../types/config.d'
 
 export interface NamedTheme {
@@ -482,4 +482,5 @@ export function validateThemeJson(input: string): ThemeValidationResult {
   return { ok: true, value: out as ITheme }
 }
 
-export { THEME_NAME_REGEX, canonicalizeThemeName }
+export { canonicalizeThemeName }
+export { THEME_NAME_REGEX } from './theme-name.js'
