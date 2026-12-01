@@ -101,6 +101,50 @@ export const [terminalDimensions, setTerminalDimensions] = createSignal<{
 
 const SOCKET_URL_SCHEMES = new Set(['http:', 'https:', 'ws:', 'wss:'])
 
+// The host of an injected socket.url when it may be used: a plain
+// http(s)/ws(s) URL without credentials whose host is the page host or on
+// the allowedHosts list. Otherwise null, with a warning.
+function allowedSocketHost(
+  configuredUrl: string,
+  allowedHosts: unknown,
+  pageHost: string
+): string | null {
+  let url: URL
+  try {
+    url = new URL(configuredUrl)
+  } catch {
+    console.warn('Ignoring invalid socket.url; using same-origin socket')
+    return null
+  }
+  if (
+    !SOCKET_URL_SCHEMES.has(url.protocol) ||
+    url.host === '' ||
+    url.username !== '' ||
+    url.password !== ''
+  ) {
+    console.warn(
+      'Ignoring socket.url: only http(s)/ws(s) URLs without credentials are allowed; using same-origin socket'
+    )
+    return null
+  }
+  const configuredHost = url.host.toLowerCase()
+  const hostAllowed =
+    configuredHost === pageHost.toLowerCase() ||
+    (Array.isArray(allowedHosts) &&
+      allowedHosts.some(
+        (allowed) =>
+          typeof allowed === 'string' &&
+          allowed.toLowerCase() === configuredHost
+      ))
+  if (!hostAllowed) {
+    console.warn(
+      `Ignoring socket.url host "${url.host}": it does not match the page host "${pageHost}"; using same-origin socket`
+    )
+    return null
+  }
+  return url.host
+}
+
 // Resolve the Socket.IO endpoint. An injected socket.url is honored only
 // when it is a plain http(s)/ws(s) URL whose host matches the page host or
 // the injected allowedHosts list; anything else falls back to the
@@ -117,41 +161,13 @@ export function getWebSocketUrl(
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const configuredUrl = socketConfig?.url
   if (configuredUrl != null && configuredUrl !== '') {
-    let url: URL | null = null
-    try {
-      url = new URL(configuredUrl)
-    } catch {
-      console.warn('Ignoring invalid socket.url; using same-origin socket')
-    }
-    if (url !== null) {
-      if (
-        !SOCKET_URL_SCHEMES.has(url.protocol) ||
-        url.host === '' ||
-        url.username !== '' ||
-        url.password !== ''
-      ) {
-        console.warn(
-          'Ignoring socket.url: only http(s)/ws(s) URLs without credentials are allowed; using same-origin socket'
-        )
-      } else {
-        const allowedHosts = Array.isArray(socketConfig?.allowedHosts)
-          ? socketConfig.allowedHosts
-          : []
-        const configuredHost = url.host.toLowerCase()
-        const hostAllowed =
-          configuredHost === location.host.toLowerCase() ||
-          allowedHosts.some(
-            (allowed) =>
-              typeof allowed === 'string' &&
-              allowed.toLowerCase() === configuredHost
-          )
-        if (hostAllowed) {
-          return `${protocol}//${url.host}`
-        }
-        console.warn(
-          `Ignoring socket.url host "${url.host}": it does not match the page host "${location.host}"; using same-origin socket`
-        )
-      }
+    const host = allowedSocketHost(
+      configuredUrl,
+      socketConfig?.allowedHosts,
+      location.host
+    )
+    if (host !== null) {
+      return `${protocol}//${host}`
     }
   }
   const host = location.hostname
