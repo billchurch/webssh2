@@ -6,11 +6,13 @@ import {
   CLIENT_CERT_IDENTITY,
   CLIENT_REPO,
   classifyFailure,
-  extractPublicChecksumLines,
   MINIMUM_CLIENT_VERSION,
+  parsePublicChecksumManifest,
   resolveClientVersionFromLockfile,
+  validatePublicBundleEntries,
   validateClientVersion,
-  withRetry
+  withRetry,
+  type PublicChecksum
 } from '../../../scripts/lib/client-bundle-integrity.js'
 
 const aLockfile = (overrides?: Record<string, unknown>): Record<string, unknown> => ({
@@ -121,26 +123,83 @@ describe('buildAttestationVerifyArgs', () => {
   })
 })
 
-describe('extractPublicChecksumLines', () => {
+describe('parsePublicChecksumManifest', () => {
+  const hashA = 'a'.repeat(64)
+  const hashB = 'b'.repeat(64)
   const checksums = [
     '# webssh2_client v5.1.0 SHA-256 checksums',
-    'aaaa1111  client-public.zip',
-    'bbbb2222  public/index.html',
-    'cccc3333  public/assets/app.js',
+    `${hashA}  client-public.zip`,
+    `${hashA}  public/index.html`,
+    `${hashB}  public/assets/app.js`,
     '',
-    'dddd4444  some/other/path'
+    `${hashB}  some/other/path`
   ].join('\n')
 
-  it('keeps only the public/ bundle lines', () => {
-    const lines = extractPublicChecksumLines(checksums)
-    expect(lines).toEqual([
-      'bbbb2222  public/index.html',
-      'cccc3333  public/assets/app.js'
-    ])
+  it('parses only strict public/ bundle records', () => {
+    const result = parsePublicChecksumManifest(checksums)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.value.map((entry) => entry.path)).toEqual([
+        'public/index.html',
+        'public/assets/app.js'
+      ])
+    }
   })
 
-  it('returns no lines when the file lists nothing under public/', () => {
-    expect(extractPublicChecksumLines('aaaa1111  client-public.zip')).toEqual([])
+  it('rejects a manifest with no public files', () => {
+    expect(parsePublicChecksumManifest(`${hashA}  client-public.zip`).ok).toBe(false)
+  })
+
+  it.each([
+    [`${hashA}  public/../entrypoint.js`, 'path traversal'],
+    [String.raw`${hashA}  public/assets\app.js`, 'backslash path'],
+    [`${hashA}  public/app\u0001.js`, 'control character'],
+    [`short  public/app.js`, 'malformed digest'],
+    [[`${hashA}  public/app.js`, `${hashB}  public/app.js`].join('\n'), 'duplicate path']
+  ])('rejects %s (%s)', (manifest) => {
+    expect(parsePublicChecksumManifest(manifest).ok).toBe(false)
+  })
+})
+
+function manifestFor(...paths: string[]): readonly PublicChecksum[] {
+  const text = paths.map((path, index) => `${String(index).padStart(64, 'a')}  ${path}`).join('\n')
+  const result = parsePublicChecksumManifest(text)
+  if (!result.ok) {
+    throw new Error(result.error)
+  }
+  return result.value
+}
+
+describe('validatePublicBundleEntries', () => {
+  const manifest = manifestFor('public/client.htm', 'public/assets/app.js')
+  const installed = [
+    { path: 'public/client.htm', type: 'file' },
+    { path: 'public/assets', type: 'directory' },
+    { path: 'public/assets/app.js', type: 'file' }
+  ] as const
+
+  it('accepts the exact attested regular-file tree', () => {
+    expect(validatePublicBundleEntries(manifest, installed).ok).toBe(true)
+  })
+
+  it('rejects an unlisted executable file', () => {
+    const result = validatePublicBundleEntries(manifest, [
+      ...installed,
+      { path: 'public/assets/entrypoint.js', type: 'file' }
+    ])
+    expect(result.ok).toBe(false)
+  })
+
+  it('rejects symlinks without following their targets', () => {
+    const result = validatePublicBundleEntries(manifest, [
+      ...installed,
+      { path: 'public/assets/escape.js', type: 'symlink' }
+    ])
+    expect(result.ok).toBe(false)
+  })
+
+  it('rejects a missing attested file', () => {
+    expect(validatePublicBundleEntries(manifest, installed.slice(0, 2)).ok).toBe(false)
   })
 })
 

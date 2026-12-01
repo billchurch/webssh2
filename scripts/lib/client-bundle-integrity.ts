@@ -59,14 +59,115 @@ export function buildAttestationVerifyArgs(file: string): readonly string[] {
   ]
 }
 
+const PUBLIC_CHECKSUM_LINE = /^([0-9a-f]{64}) {2}(public\/(.+))$/
+
+function hasControlCharacter(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0
+    if (code < 0x20 || code === 0x7f) {
+      return true
+    }
+  }
+  return false
+}
+
+function isUnsafeRelativePath(relativePath: string): boolean {
+  return (
+    hasControlCharacter(relativePath) ||
+    relativePath.includes('\\') ||
+    relativePath.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')
+  )
+}
+
+function sortedStrings(values: Iterable<string>): string[] {
+  return [...values].sort((a, b) => a.localeCompare(b))
+}
+
+export interface PublicChecksum {
+  readonly checksum: string
+  readonly path: string
+  readonly line: string
+}
+
+export type PublicBundleEntryType = 'file' | 'directory' | 'symlink' | 'other'
+
+export interface PublicBundleEntry {
+  readonly path: string
+  readonly type: PublicBundleEntryType
+}
+
 /**
- * Keep only the `public/` bundle lines from a `checksums.txt`, which are what
- * `sha256sum -c` verifies against the installed `client/public/` directory.
+ * Parse the attested `public/` checksum records into a strict manifest. Paths
+ * must be canonical, relative POSIX paths so checksum verification cannot be
+ * redirected outside the static bundle. Duplicate paths are rejected because
+ * the manifest must define one unambiguous expected file set.
  */
-export function extractPublicChecksumLines(checksumsText: string): string[] {
-  return checksumsText
-    .split('\n')
-    .filter((line) => /^[0-9a-f]+ {2}public\//.test(line))
+export function parsePublicChecksumManifest(
+  checksumsText: string
+): Result<readonly PublicChecksum[], string> {
+  const checksums: PublicChecksum[] = []
+  const paths = new Set<string>()
+
+  for (const line of checksumsText.split(/\r?\n/u)) {
+    if (!line.includes('  public/')) {
+      continue
+    }
+    const match = PUBLIC_CHECKSUM_LINE.exec(line)
+    const checksum = match?.[1]
+    const path = match?.[2]
+    const relativePath = match?.[3]
+    if (checksum === undefined || path === undefined || relativePath === undefined) {
+      return err(`invalid public checksum record: ${line}`)
+    }
+    if (isUnsafeRelativePath(relativePath)) {
+      return err(`invalid public checksum path: ${path}`)
+    }
+    if (paths.has(path)) {
+      return err(`duplicate public checksum path: ${path}`)
+    }
+    paths.add(path)
+    checksums.push({ checksum, path, line })
+  }
+
+  if (checksums.length === 0) {
+    return err('checksums.txt listed no public/ bundle files')
+  }
+  return ok(checksums)
+}
+
+/**
+ * Require the installed static tree to contain exactly the attested regular
+ * files. Directories are structural; symlinks and special files are rejected
+ * even when their targets would hash to an expected value.
+ */
+export function validatePublicBundleEntries(
+  manifest: readonly PublicChecksum[],
+  installedEntries: readonly PublicBundleEntry[]
+): Result<void, string> {
+  const expectedFiles = new Set(manifest.map((entry) => entry.path))
+  const installedFiles = new Set<string>()
+
+  for (const entry of installedEntries) {
+    if (entry.type === 'directory') {
+      continue
+    }
+    if (entry.type !== 'file') {
+      return err(`public bundle entry is not a regular file: ${entry.path} (${entry.type})`)
+    }
+    installedFiles.add(entry.path)
+  }
+
+  const extraFiles = sortedStrings([...installedFiles].filter((path) => !expectedFiles.has(path)))
+  if (extraFiles.length > 0) {
+    return err(`public bundle contains unlisted files: ${extraFiles.join(', ')}`)
+  }
+
+  const missingFiles = sortedStrings([...expectedFiles].filter((path) => !installedFiles.has(path)))
+  if (missingFiles.length > 0) {
+    return err(`public bundle is missing attested files: ${missingFiles.join(', ')}`)
+  }
+
+  return ok(undefined)
 }
 
 /**
