@@ -1,0 +1,23 @@
+# WebSSH2 client (`client/` workspace)
+
+The browser client for WebSSH2: SolidJS, Vite, Tailwind CSS and xterm.js.
+It is a private npm workspace (`@webssh2/client`) and is not published.
+
+It was imported as a snapshot of
+[billchurch/webssh2_client@f17d468](https://github.com/billchurch/webssh2_client/commit/f17d4686e417068ca22df091675c138b8241dc22)
+([#615](https://github.com/billchurch/webssh2/issues/615)); its history stays in that repo.
+Until the server switches over, it still serves the `webssh2_client` npm package.
+
+From the repo root (`npm ci` installs both packages):
+
+```bash
+npm run lint:client       # ESLint and html-validate
+npm run typecheck:client
+npm run test:client       # node --test
+npm run build:client      # Vite bundle in client/client/public
+node client/scripts/audit-gate.mjs
+```
+
+The build stamps the bundle with the commit sha and date. It reads
+`GIT_SHA` and `GIT_COMMIT_DATE` from the environment, then asks `git`, and
+falls back to fixed values, so it builds without `.git`.

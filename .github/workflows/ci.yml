@@ -45,19 +45,29 @@ jobs:
         run: npm rebuild better-sqlite3
 
       - name: Lint
+        # Server ESLint, then the client workspace's ESLint and html-validate.
         run: npm run lint
 
       - name: Typecheck
+        # Server, then the client workspace.
         run: npm run typecheck
 
       - name: Build
         run: npm run build
 
+      - name: Build client
+        # Builds client/client/public so the client's build-output tests run.
+        run: npm run build:client
+
       - name: Unit/Integration tests
+        # Server Vitest, then the client's node --test suite.
         run: npm run test
 
       - name: Security audit
         run: npm audit --audit-level=high
+
+      - name: Client audit gate
+        run: node client/scripts/audit-gate.mjs
 
       - name: Trivy vulnerability scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

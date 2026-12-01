@@ -1,0 +1,4 @@
+{
+  "$comment": "Dev-only HIGH/CRITICAL advisories with no upstream fix, accepted until reviewBy. Each entry must be assessed in SECURITY.md. Read by scripts/audit-gate.mjs.",
+  "advisories": []
+}
