@@ -11,14 +11,11 @@ export class ClipboardManager {
   private permissionCache: ClipboardPermissionStatus | null = null
 
   private constructor() {
-    // Private constructor for singleton pattern
-    this.permissionCache = null
+    // Private: use getInstance() (singleton)
   }
 
   static getInstance(): ClipboardManager {
-    if (!ClipboardManager.instance) {
-      ClipboardManager.instance = new ClipboardManager()
-    }
+    ClipboardManager.instance ??= new ClipboardManager()
     return ClipboardManager.instance
   }
 
@@ -133,10 +130,10 @@ export class ClipboardManager {
     try {
       textarea.select()
       const success = document.execCommand('copy')
-      document.body.removeChild(textarea)
+      textarea.remove()
       return success
     } catch {
-      document.body.removeChild(textarea)
+      textarea.remove()
       return false
     }
   }

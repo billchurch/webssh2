@@ -43,6 +43,31 @@ const addonGlobals = globalThis as typeof globalThis & {
   SearchAddon?: new (...args: unknown[]) => ITerminalAddon
 }
 
+const EVENT_HANDLER_KEYS = [
+  'onBell',
+  'onBinary',
+  'onCursorMove',
+  'onData',
+  'onKey',
+  'onLineFeed',
+  'onRender',
+  'onResize',
+  'onScroll',
+  'onSelectionChange',
+  'onTitleChange',
+  'onWriteParsed'
+] as const satisfies ReadonlyArray<keyof XTermEventHandlers>
+
+// The event handlers the props define, leaving out undefined ones
+function collectEventHandlers(props: XTermEventHandlers): XTermEventHandlers {
+  return Object.fromEntries(
+    EVENT_HANDLER_KEYS.flatMap((key) => {
+      const handler = props[key]
+      return handler === undefined ? [] : [[key, handler]]
+    })
+  ) as XTermEventHandlers
+}
+
 /**
  * A production-ready SolidJS wrapper for xterm.js
  *
@@ -163,20 +188,7 @@ export function XTerm(props: XTermProps) {
     term.open(container)
 
     // Set up event listeners - filter out undefined handlers
-    const eventHandlers: XTermEventHandlers = {}
-    if (props.onBell) eventHandlers.onBell = props.onBell
-    if (props.onBinary) eventHandlers.onBinary = props.onBinary
-    if (props.onCursorMove) eventHandlers.onCursorMove = props.onCursorMove
-    if (props.onData) eventHandlers.onData = props.onData
-    if (props.onKey) eventHandlers.onKey = props.onKey
-    if (props.onLineFeed) eventHandlers.onLineFeed = props.onLineFeed
-    if (props.onRender) eventHandlers.onRender = props.onRender
-    if (props.onResize) eventHandlers.onResize = props.onResize
-    if (props.onScroll) eventHandlers.onScroll = props.onScroll
-    if (props.onSelectionChange)
-      eventHandlers.onSelectionChange = props.onSelectionChange
-    if (props.onTitleChange) eventHandlers.onTitleChange = props.onTitleChange
-    if (props.onWriteParsed) eventHandlers.onWriteParsed = props.onWriteParsed
+    const eventHandlers = collectEventHandlers(props)
     eventManager.setupEventListeners(term, eventHandlers)
 
     // Create terminal reference
@@ -209,20 +221,7 @@ export function XTerm(props: XTermProps) {
     const term = terminal()
     if (term == null || eventManager == null) return undefined
 
-    const currentHandlers: XTermEventHandlers = {}
-    if (props.onBell) currentHandlers.onBell = props.onBell
-    if (props.onBinary) currentHandlers.onBinary = props.onBinary
-    if (props.onCursorMove) currentHandlers.onCursorMove = props.onCursorMove
-    if (props.onData) currentHandlers.onData = props.onData
-    if (props.onKey) currentHandlers.onKey = props.onKey
-    if (props.onLineFeed) currentHandlers.onLineFeed = props.onLineFeed
-    if (props.onRender) currentHandlers.onRender = props.onRender
-    if (props.onResize) currentHandlers.onResize = props.onResize
-    if (props.onScroll) currentHandlers.onScroll = props.onScroll
-    if (props.onSelectionChange)
-      currentHandlers.onSelectionChange = props.onSelectionChange
-    if (props.onTitleChange) currentHandlers.onTitleChange = props.onTitleChange
-    if (props.onWriteParsed) currentHandlers.onWriteParsed = props.onWriteParsed
+    const currentHandlers = collectEventHandlers(props)
 
     // Only update if handlers actually changed
     if (JSON.stringify(currentHandlers) !== JSON.stringify(prevHandlers)) {

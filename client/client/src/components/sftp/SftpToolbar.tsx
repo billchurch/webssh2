@@ -102,17 +102,15 @@ export const SftpToolbar: Component<SftpToolbarProps> = (props) => {
         <Show
           when={isEditingPath()}
           fallback={
-            <div
-              class="flex-1 cursor-text truncate rounded-sm bg-neutral-900 px-2 py-1 text-sm text-neutral-300 hover:bg-neutral-800"
+            <button
+              type="button"
+              class="min-w-0 flex-1 cursor-text truncate rounded-sm bg-neutral-900 px-2 py-1 text-left text-sm text-neutral-300 hover:bg-neutral-800"
               onClick={startEditingPath}
-              onKeyDown={(e) => e.key === 'Enter' && startEditingPath()}
               title="Click to edit path"
-              role="button"
-              tabIndex={0}
               aria-label={`Current path: ${props.currentPath}. Press Enter to edit.`}
             >
               {props.currentPath}
-            </div>
+            </button>
           }
         >
           <input
@@ -224,28 +222,30 @@ export const SftpToolbar: Component<SftpToolbarProps> = (props) => {
 
       {/* New folder input */}
       <Show when={showNewFolderInput()}>
-        <div
-          class="flex items-center gap-2 border-t border-neutral-700 px-2 py-1"
-          role="group"
+        <fieldset
+          class="flex min-w-0 items-center gap-2 border-t border-neutral-700 px-2 py-1"
           aria-label="Create new folder"
         >
-          <label for="new-folder-name" class="text-sm text-neutral-400">
-            New folder:
+          <label
+            for="new-folder-name"
+            class="flex flex-1 items-center gap-2 text-sm text-neutral-400"
+          >
+            <span>New folder:</span>
+            <input
+              ref={newFolderInputRef}
+              id="new-folder-name"
+              type="text"
+              class="flex-1 rounded-sm border border-neutral-600 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 focus:border-blue-500 focus:outline-hidden"
+              placeholder="Folder name"
+              value={newFolderName()}
+              onInput={(e) => setNewFolderName(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleNewFolder()
+                if (e.key === 'Escape') setShowNewFolderInput(false)
+              }}
+              aria-describedby="new-folder-hint"
+            />
           </label>
-          <input
-            ref={newFolderInputRef}
-            id="new-folder-name"
-            type="text"
-            class="flex-1 rounded-sm border border-neutral-600 bg-neutral-900 px-2 py-1 text-sm text-neutral-200 focus:border-blue-500 focus:outline-hidden"
-            placeholder="Folder name"
-            value={newFolderName()}
-            onInput={(e) => setNewFolderName(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleNewFolder()
-              if (e.key === 'Escape') setShowNewFolderInput(false)
-            }}
-            aria-describedby="new-folder-hint"
-          />
           <span id="new-folder-hint" class="sr-only">
             Press Enter to create or Escape to cancel
           </span>
@@ -265,7 +265,7 @@ export const SftpToolbar: Component<SftpToolbarProps> = (props) => {
           >
             Cancel
           </button>
-        </div>
+        </fieldset>
       </Show>
     </div>
   )

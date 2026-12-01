@@ -25,15 +25,15 @@ export const FileEntry: Component<FileEntryProps> = (props) => {
   // Display only; operations use props.entry.name and props.entry.path
   const displayName = () => formatDisplayName(props.entry.name)
 
-  const handleClick = (e: MouseEvent) => {
-    e.preventDefault()
-    props.onClick?.()
-  }
-
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      props.onClick?.()
+  // "Folder: name" for directories; "File: name" for everything else, with
+  // the size for regular files
+  const entryLabel = (): string => {
+    if (props.entry.type === 'directory') {
+      return `Folder: ${displayName()}`
     }
+    const size =
+      props.entry.type === 'file' ? `, ${formatFileSize(props.entry.size)}` : ''
+    return `File: ${displayName()}${size}`
   }
 
   const formatDate = (isoString: string): string => {
@@ -49,51 +49,56 @@ export const FileEntry: Component<FileEntryProps> = (props) => {
   }
 
   return (
-    <div
-      class={`flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-neutral-700 ${
+    <li
+      class={`flex items-center gap-2 px-2 py-1 text-sm hover:bg-neutral-700 ${
         props.selected === true ? 'bg-blue-900/50' : ''
       }`}
-      onClick={handleClick}
-      onKeyDown={handleKeyDown}
-      tabIndex={0}
-      role="listitem"
-      aria-selected={props.selected}
-      aria-label={`${props.entry.type === 'directory' ? 'Folder' : 'File'}: ${displayName()}${props.entry.type === 'file' ? `, ${formatFileSize(props.entry.size)}` : ''}`}
+      aria-label={entryLabel()}
+      aria-current={props.selected === true ? 'true' : undefined}
     >
-      {/* Icon */}
-      <span class="flex w-5 items-center justify-center">
-        <FileIcon entry={props.entry} class="size-4" />
-      </span>
-
-      {/* Name */}
-      <span
-        class={`flex-1 truncate ${
-          props.entry.isHidden ? 'text-neutral-400' : 'text-neutral-100'
-        }`}
-        title={props.entry.name}
+      {/* Opens a file's details or a folder: a native button, so Tab,
+          Enter and Space work without custom handlers */}
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+        onClick={() => props.onClick?.()}
+        aria-label={entryLabel()}
       >
-        {displayName()}
-      </span>
-
-      {/* Size (for files only) */}
-      <Show when={props.entry.type === 'file'}>
-        <span class="w-20 shrink-0 text-right text-neutral-400">
-          {formatFileSize(props.entry.size)}
+        {/* Icon */}
+        <span class="flex w-5 items-center justify-center">
+          <FileIcon entry={props.entry} class="size-4" />
         </span>
-      </Show>
-      <Show when={props.entry.type !== 'file'}>
-        <span class="w-20 shrink-0 text-right text-neutral-500">--</span>
-      </Show>
 
-      {/* Modified date */}
-      <span class="hidden shrink-0 text-right whitespace-nowrap text-neutral-400 sm:block sm:w-44 lg:w-48">
-        {formatDate(props.entry.modifiedAt)}
-      </span>
+        {/* Name */}
+        <span
+          class={`flex-1 truncate ${
+            props.entry.isHidden ? 'text-neutral-400' : 'text-neutral-100'
+          }`}
+          title={props.entry.name}
+        >
+          {displayName()}
+        </span>
 
-      {/* Permissions */}
-      <span class="hidden w-24 shrink-0 font-mono text-xs text-neutral-500 md:block">
-        {props.entry.permissions}
-      </span>
+        {/* Size (for files only) */}
+        <Show when={props.entry.type === 'file'}>
+          <span class="w-20 shrink-0 text-right text-neutral-400">
+            {formatFileSize(props.entry.size)}
+          </span>
+        </Show>
+        <Show when={props.entry.type !== 'file'}>
+          <span class="w-20 shrink-0 text-right text-neutral-500">--</span>
+        </Show>
+
+        {/* Modified date */}
+        <span class="hidden shrink-0 text-right whitespace-nowrap text-neutral-400 sm:block sm:w-44 lg:w-48">
+          {formatDate(props.entry.modifiedAt)}
+        </span>
+
+        {/* Permissions */}
+        <span class="hidden w-24 shrink-0 font-mono text-xs text-neutral-500 md:block">
+          {props.entry.permissions}
+        </span>
+      </button>
 
       {/* Actions */}
       <div class="flex shrink-0 gap-1">
@@ -132,7 +137,7 @@ export const FileEntry: Component<FileEntryProps> = (props) => {
           </button>
         </Show>
       </div>
-    </div>
+    </li>
   )
 }
 
@@ -145,19 +150,19 @@ interface ParentEntryProps {
 
 export const ParentEntry: Component<ParentEntryProps> = (props) => {
   return (
-    <div
-      class="flex cursor-pointer items-center gap-2 px-2 py-1 text-sm hover:bg-neutral-700"
-      onClick={props.onNavigateUp}
-      onKeyDown={(e) => e.key === 'Enter' && props.onNavigateUp()}
-      tabIndex={0}
-      role="listitem"
-      aria-label="Go to parent directory"
-    >
-      <span class="w-5 text-center text-base" aria-hidden="true">
-        ..
-      </span>
-      <span class="sr-only">Parent directory</span>
-    </div>
+    <li class="text-sm hover:bg-neutral-700">
+      <button
+        type="button"
+        class="flex w-full cursor-pointer items-center gap-2 px-2 py-1 text-left"
+        onClick={() => props.onNavigateUp()}
+        aria-label="Go to parent directory"
+      >
+        <span class="w-5 text-center text-base" aria-hidden="true">
+          ..
+        </span>
+        <span class="sr-only">Parent directory</span>
+      </button>
+    </li>
   )
 }
 

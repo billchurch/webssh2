@@ -74,16 +74,15 @@ export const UploadDropzone: Component<UploadDropzoneProps> = (props) => {
 
       {/* Drag overlay */}
       <Show when={isDragOver()}>
-        <div
+        <output
           class="pointer-events-none absolute inset-0 flex items-center justify-center bg-blue-900/50 backdrop-blur-xs"
-          role="status"
           aria-live="assertive"
         >
-          <div class="flex flex-col items-center gap-2 text-white">
+          <span class="flex flex-col items-center gap-2 text-white">
             <CloudUpload class="size-12" aria-hidden="true" />
             <span class="text-lg font-medium">Drop files to upload</span>
-          </div>
-        </div>
+          </span>
+        </output>
       </Show>
     </div>
   )

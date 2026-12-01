@@ -80,9 +80,11 @@ export const HostKeyStatusIndicator: Component = () => {
 
         {/* Popover */}
         <Show when={isPopoverOpen() && hostKeyInfo()}>
-          <div
-            class="absolute right-0 bottom-full z-200 mb-2 w-72 rounded-lg border border-slate-600 bg-slate-900 p-3 text-sm text-slate-100 shadow-xl"
-            role="dialog"
+          {/* Non-modal: a native <dialog open>, so it is a dialog to
+              assistive technology without an ARIA role */}
+          <dialog
+            open
+            class="absolute right-0 bottom-full left-auto z-200 mx-0 mt-0 mb-2 w-72 rounded-lg border border-slate-600 bg-slate-900 p-3 text-sm text-slate-100 shadow-xl"
             aria-label="Host key details"
           >
             <div class="mb-2 text-xs font-semibold tracking-wide text-slate-400 uppercase">
@@ -112,7 +114,7 @@ export const HostKeyStatusIndicator: Component = () => {
                 <span class="text-slate-300">{sourceLabel()}</span>
               </div>
             </div>
-          </div>
+          </dialog>
         </Show>
       </div>
     </Show>

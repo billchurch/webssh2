@@ -9,10 +9,9 @@ import { promptStore } from '../../stores/prompt-store'
 
 export const ToastContainer: Component = () => {
   return (
-    <div
+    <section
       class="pointer-events-none fixed right-6 bottom-6 z-1000 flex max-w-sm flex-col gap-2"
       aria-label="Notifications"
-      role="region"
     >
       <For each={promptStore.toasts}>
         {(toast) => (
@@ -21,6 +20,6 @@ export const ToastContainer: Component = () => {
           </div>
         )}
       </For>
-    </div>
+    </section>
   )
 }

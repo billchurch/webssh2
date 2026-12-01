@@ -87,13 +87,10 @@ export const FileInfoModal: Component<FileInfoModalProps> = (props) => {
       isOpen={props.isOpen}
       onClose={props.onClose}
       showCloseButton={false}
+      labelledBy="file-info-title"
+      describedBy="file-info-description"
     >
-      <div
-        class="relative w-80 rounded-lg border border-neutral-700 bg-neutral-800 shadow-xl sm:w-96"
-        role="dialog"
-        aria-labelledby="file-info-title"
-        aria-describedby="file-info-description"
-      >
+      <div class="relative w-80 rounded-lg border border-neutral-700 bg-neutral-800 shadow-xl sm:w-96">
         {/* Header */}
         <div class="flex items-center justify-between border-b border-neutral-700 px-4 py-3">
           <h2

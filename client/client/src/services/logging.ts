@@ -281,13 +281,11 @@ class LoggingServiceImpl implements LoggingService {
         debug(
           'Log cleared from localStorage after download (logging was stopped)'
         )
-      } else {
+      } else if (safeSetItem(LOG_DATE_KEY, new Date().toISOString())) {
         // Keep the log in localStorage but update the date
-        if (safeSetItem(LOG_DATE_KEY, new Date().toISOString())) {
-          debug('Log kept in localStorage (logging is still active)')
-        } else {
-          haltLogging('storage')
-        }
+        debug('Log kept in localStorage (logging is still active)')
+      } else {
+        haltLogging('storage')
       }
     } catch (error) {
       console.error('Failed to download session log:', error)

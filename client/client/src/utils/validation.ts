@@ -3,6 +3,36 @@ import type { Accessor } from 'solid-js'
 import { createSignal } from 'solid-js'
 import { validatePrivateKey, validatePrivateKeyDeep } from './index.js'
 
+// Field checks built from small anchored patterns and string splitting, so a
+// long hostile value can't make a single regular expression backtrack.
+const NO_SPACE_OR_AT = /^[^\s@]+$/
+const HOSTNAME_LABEL = /^[a-zA-Z\d](?:[a-zA-Z\d-]{0,61}[a-zA-Z\d])?$/
+const IPV4_OCTET = /^(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/
+const IPV6_BASIC = /^(?:[\da-fA-F]{1,4}:){7}[\da-fA-F]{1,4}$|^::1$|^::$/
+
+// local@domain, where the domain holds a dot with something on each side
+function isEmailAddress(value: string): boolean {
+  const parts = value.split('@')
+  if (parts.length !== 2) {
+    return false
+  }
+  const [local = '', domain = ''] = parts
+  return (
+    NO_SPACE_OR_AT.test(local) &&
+    NO_SPACE_OR_AT.test(domain) &&
+    domain.slice(1, -1).includes('.')
+  )
+}
+
+function isHostname(value: string): boolean {
+  return value.split('.').every((label) => HOSTNAME_LABEL.test(label))
+}
+
+function isIPv4(value: string): boolean {
+  const octets = value.split('.')
+  return octets.length === 4 && octets.every((o) => IPV4_OCTET.test(o))
+}
+
 // Validation rule types
 export interface ValidationRule<T = unknown> {
   message: string
@@ -86,7 +116,7 @@ export const ValidationRules = {
 
   email: (message = 'Invalid email address'): ValidationRule<string> => ({
     message,
-    validate: (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+    validate: isEmailAddress
   }),
 
   port: (
@@ -107,22 +137,7 @@ export const ValidationRules = {
       // Basic hostname/IP validation
       if (!value.trim()) return false
 
-      // Check for valid hostname format
-      const hostnameRegex =
-        /^([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9])(\.([a-zA-Z0-9]|[a-zA-Z0-9][a-zA-Z0-9-]{0,61}[a-zA-Z0-9]))*$/
-
-      // Check for valid IPv4 format
-      const ipv4Regex =
-        /^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/
-
-      // Check for valid IPv6 format (basic check)
-      const ipv6Regex = /^(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$|^::1$|^::$/
-
-      return (
-        hostnameRegex.test(value) ||
-        ipv4Regex.test(value) ||
-        ipv6Regex.test(value)
-      )
+      return isHostname(value) || isIPv4(value) || IPV6_BASIC.test(value)
     }
   }),
 

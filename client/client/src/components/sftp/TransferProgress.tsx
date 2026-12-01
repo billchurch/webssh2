@@ -69,9 +69,8 @@ export const TransferProgress: Component<TransferProgressProps> = (props) => {
   }
 
   return (
-    <div
+    <li
       class="rounded-sm border border-neutral-700 bg-neutral-800 p-2"
-      role="listitem"
       aria-label={`${props.transfer.direction === 'upload' ? 'Uploading' : 'Downloading'} ${formatDisplayName(props.transfer.fileName)}, ${props.transfer.percentComplete}% complete`}
     >
       <div class="mb-1 flex items-center gap-2">
@@ -113,13 +112,17 @@ export const TransferProgress: Component<TransferProgressProps> = (props) => {
       </div>
 
       {/* Progress bar */}
+      {/* Progress: a native <progress> for assistive technology, and a
+          styled bar (hidden from it) for the eye */}
+      <progress
+        class="sr-only"
+        value={props.transfer.percentComplete}
+        max={100}
+        aria-label={`Transfer progress: ${props.transfer.percentComplete}%`}
+      />
       <div
         class="mb-1 h-2 overflow-hidden rounded-full bg-neutral-700"
-        role="progressbar"
-        aria-valuenow={props.transfer.percentComplete}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={`Transfer progress: ${props.transfer.percentComplete}%`}
+        aria-hidden="true"
       >
         <div
           class={`h-full transition-all duration-300 ${getStatusColor()}`}
@@ -145,7 +148,7 @@ export const TransferProgress: Component<TransferProgressProps> = (props) => {
           </span>
         </Show>
       </div>
-    </div>
+    </li>
   )
 }
 

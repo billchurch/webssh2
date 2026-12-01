@@ -400,7 +400,7 @@ function createSftpStoreInternal() {
             // Replace placeholder with real transfer on first progress (id is readonly)
             if (
               realTransferId &&
-              state.transfers.find((t) => t.id === placeholderId)
+              state.transfers.some((t) => t.id === placeholderId)
             ) {
               const placeholder = state.transfers.find(
                 (t) => t.id === placeholderId
@@ -421,7 +421,7 @@ function createSftpStoreInternal() {
         })
 
         // Replace placeholder with real transfer if not already done (id is readonly)
-        if (state.transfers.find((t) => t.id === placeholderId)) {
+        if (state.transfers.some((t) => t.id === placeholderId)) {
           const placeholder = state.transfers.find(
             (t) => t.id === placeholderId
           )
@@ -501,7 +501,7 @@ function createSftpStoreInternal() {
             // Replace placeholder with real transfer on first progress (id is readonly)
             if (
               realTransferId &&
-              state.transfers.find((t) => t.id === placeholderId)
+              state.transfers.some((t) => t.id === placeholderId)
             ) {
               const placeholder = state.transfers.find(
                 (t) => t.id === placeholderId
@@ -521,7 +521,7 @@ function createSftpStoreInternal() {
         })
 
         // Replace placeholder with real transfer if not already done (id is readonly)
-        if (state.transfers.find((t) => t.id === placeholderId)) {
+        if (state.transfers.some((t) => t.id === placeholderId)) {
           const placeholder = state.transfers.find(
             (t) => t.id === placeholderId
           )

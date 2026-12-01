@@ -161,12 +161,11 @@ function isValidBase64(str: string): boolean {
 const MAX_HOST_LENGTH = 253
 // One DNS label. Underscores are accepted because the store also holds TOFU
 // pins for whatever host name the user connected to.
-const HOSTNAME_LABEL_PATTERN =
-  /^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/
-const IPV4_OCTET_PATTERN = /^(?:0|[1-9][0-9]{0,2})$/
+const HOSTNAME_LABEL_PATTERN = /^\w(?:[\w-]{0,61}\w)?$/
+const IPV4_OCTET_PATTERN = /^(?:0|[1-9]\d{0,2})$/
 const IPV6_GROUP_PATTERN = /^[0-9A-Fa-f]{1,4}$/
 const IPV6_ZONE_PATTERN = /^[A-Za-z0-9_.-]+$/
-const PORT_PATTERN = /^[1-9][0-9]{0,4}$/
+const PORT_PATTERN = /^[1-9]\d{0,4}$/
 
 function isValidIPv4(host: string): boolean {
   const octets = host.split('.')
@@ -229,7 +228,7 @@ function isValidHostname(host: string): boolean {
     return false
   }
   // An all-numeric name is a (possibly malformed) IPv4 address
-  if (labels.every((label) => /^[0-9]+$/.test(label))) {
+  if (labels.every((label) => /^\d+$/.test(label))) {
     return isValidIPv4(host)
   }
   return true
@@ -471,6 +470,77 @@ function findForbiddenKey(obj: Record<string, unknown>): string | undefined {
 }
 
 /**
+ * One key of an import file: `{ key, addedAt }` with base64 key data.
+ */
+function parseKeyEntry(
+  hostPort: string,
+  algo: string,
+  entry: unknown
+): { success: true; entry: KeyEntry } | { success: false; error: string } {
+  if (!isValidAlgorithm(algo)) {
+    return {
+      success: false,
+      error: `Invalid algorithm "${algo}" for ${hostPort}`
+    }
+  }
+
+  const invalidEntry = `Invalid key entry for ${hostPort} ${algo}`
+  if (!isPlainRecord(entry) || findForbiddenKey(entry) !== undefined) {
+    return { success: false, error: invalidEntry }
+  }
+
+  const { key, addedAt } = entry
+  if (typeof key !== 'string' || typeof addedAt !== 'string') {
+    return { success: false, error: invalidEntry }
+  }
+
+  if (!isValidBase64(key)) {
+    return {
+      success: false,
+      error: `Invalid base64 key data for ${hostPort} ${algo}`
+    }
+  }
+
+  return { success: true, entry: { key, addedAt } }
+}
+
+/**
+ * The keys an import file holds for one host:port.
+ */
+function parseHostEntries(hostPort: string, algorithms: unknown): ParseResult {
+  const target = parseHostPortKey(hostPort)
+  if (target === null) {
+    return {
+      success: false,
+      error: `Invalid host "${hostPort}": expected host:port with port 1-65535`
+    }
+  }
+
+  if (!isPlainRecord(algorithms)) {
+    return {
+      success: false,
+      error: `Invalid entry for ${hostPort}: expected algorithm map`
+    }
+  }
+
+  const entries: ImportEntry[] = []
+  for (const [algo, value] of Object.entries(algorithms)) {
+    const parsed = parseKeyEntry(hostPort, algo, value)
+    if (!parsed.success) {
+      return parsed
+    }
+    entries.push({
+      hostPort,
+      host: target.host,
+      port: target.port,
+      algorithm: algo,
+      entry: parsed.entry
+    })
+  }
+  return { success: true, entries }
+}
+
+/**
  * Parse and validate an import file without touching the store.
  */
 function parseImportEntries(json: string): ParseResult {
@@ -502,59 +572,11 @@ function parseImportEntries(json: string): ParseResult {
 
   const entries: ImportEntry[] = []
   for (const [hostPort, algorithms] of Object.entries(importedKeys)) {
-    const target = parseHostPortKey(hostPort)
-    if (target === null) {
-      return {
-        success: false,
-        error: `Invalid host "${hostPort}": expected host:port with port 1-65535`
-      }
+    const hostEntries = parseHostEntries(hostPort, algorithms)
+    if (!hostEntries.success) {
+      return hostEntries
     }
-
-    if (!isPlainRecord(algorithms)) {
-      return {
-        success: false,
-        error: `Invalid entry for ${hostPort}: expected algorithm map`
-      }
-    }
-
-    for (const [algo, entry] of Object.entries(algorithms)) {
-      if (!isValidAlgorithm(algo)) {
-        return {
-          success: false,
-          error: `Invalid algorithm "${algo}" for ${hostPort}`
-        }
-      }
-
-      if (!isPlainRecord(entry) || findForbiddenKey(entry) !== undefined) {
-        return {
-          success: false,
-          error: `Invalid key entry for ${hostPort} ${algo}`
-        }
-      }
-
-      const { key, addedAt } = entry
-      if (typeof key !== 'string' || typeof addedAt !== 'string') {
-        return {
-          success: false,
-          error: `Invalid key entry for ${hostPort} ${algo}`
-        }
-      }
-
-      if (!isValidBase64(key)) {
-        return {
-          success: false,
-          error: `Invalid base64 key data for ${hostPort} ${algo}`
-        }
-      }
-
-      entries.push({
-        hostPort,
-        host: target.host,
-        port: target.port,
-        algorithm: algo,
-        entry: { key, addedAt }
-      })
-    }
+    entries.push(...hostEntries.entries)
   }
 
   return { success: true, entries }
@@ -660,9 +682,9 @@ export function applyImport(
  * @returns "SHA256:<base64 digest>"
  */
 export async function computeFingerprint(base64Key: string): Promise<string> {
-  const bytes = Uint8Array.from(atob(base64Key), (c) => c.charCodeAt(0))
+  const bytes = Uint8Array.from(atob(base64Key), (c) => c.codePointAt(0) ?? 0)
   const hashBuffer = await crypto.subtle.digest('SHA-256', bytes)
-  const hashBase64 = btoa(String.fromCharCode(...new Uint8Array(hashBuffer)))
+  const hashBase64 = btoa(String.fromCodePoint(...new Uint8Array(hashBuffer)))
   return `SHA256:${hashBase64}`
 }
 

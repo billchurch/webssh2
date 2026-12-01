@@ -1,6 +1,7 @@
 // client
 // client/src/js/utils.ts
 import type { TerminalSettings } from '../types/config.d'
+import { isCssColor } from './css-color.js'
 
 export const defaultSettings: TerminalSettings = {
   cursorBlink: true,
@@ -93,9 +94,7 @@ export function validateBellStyle(
 }
 
 export function sanitizeColor(color: string): string | null {
-  const colorRegex =
-    /^(#([0-9a-fA-F]{3}){1,2}|rgba?\(\s*(\d{1,3}\s*,\s*){2,3}\s*\d{1,3}\s*\)|[a-zA-Z]+)$/
-  return colorRegex.test(color) ? color : null
+  return isCssColor(color) ? color : null
 }
 
 export function clearBasicAuthCookie(): void {
@@ -104,8 +103,8 @@ export function clearBasicAuthCookie(): void {
 
 export function getBasicAuthCookie(): { host?: string; port?: number } | null {
   const cookies = document.cookie.split(';')
-  for (let i = 0; i < cookies.length; i++) {
-    const cookie = cookies[i]!.trim()
+  for (const raw of cookies) {
+    const cookie = raw.trim()
     if (cookie.startsWith('basicauth=')) {
       try {
         const parsed = JSON.parse(
@@ -148,6 +147,72 @@ export function validatePrivateKey(key: string): boolean {
   return patterns.some((re) => re.test(text))
 }
 
+type PrivateKeyFormat = 'OPENSSH' | 'PKCS8' | 'PKCS1-RSA' | 'EC' | 'DSA'
+
+const PEM_BLOCK_PATTERNS: ReadonlyArray<{
+  type: PrivateKeyFormat
+  re: RegExp
+}> = [
+  {
+    type: 'OPENSSH',
+    re: /-----BEGIN OPENSSH PRIVATE KEY-----(?<body>[\s\S]+?)-----END OPENSSH PRIVATE KEY-----/m
+  },
+  {
+    type: 'PKCS8',
+    re: /-----BEGIN PRIVATE KEY-----(?<body>[\s\S]+?)-----END PRIVATE KEY-----/m
+  },
+  {
+    type: 'PKCS1-RSA',
+    re: /-----BEGIN RSA PRIVATE KEY-----(?<body>[\s\S]+?)-----END RSA PRIVATE KEY-----/m
+  },
+  {
+    type: 'EC',
+    re: /-----BEGIN EC PRIVATE KEY-----(?<body>[\s\S]+?)-----END EC PRIVATE KEY-----/m
+  },
+  {
+    type: 'DSA',
+    re: /-----BEGIN DSA PRIVATE KEY-----(?<body>[\s\S]+?)-----END DSA PRIVATE KEY-----/m
+  }
+]
+
+// The first PEM private key block in the text: its type and base64 body
+function findPemBlock(
+  text: string
+): { type: PrivateKeyFormat; body: string } | null {
+  for (const { type, re } of PEM_BLOCK_PATTERNS) {
+    const body = re.exec(text)?.groups?.['body']
+    if (body != null && body !== '') {
+      return { type, body }
+    }
+  }
+  return null
+}
+
+// Decode base64 with atob, or Buffer outside the browser; null if neither
+// exists or the input is not base64
+function decodeBase64(b64: string): Uint8Array | null {
+  try {
+    if (typeof atob === 'function') {
+      const bin = atob(b64)
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.codePointAt(i) ?? 0
+      return bytes
+    }
+    const B = (
+      globalThis as unknown as {
+        Buffer?: { from: (s: string, enc: string) => Uint8Array }
+      }
+    )['Buffer']
+    if (B === undefined) {
+      return null
+    }
+    const buf = B.from(b64, 'base64')
+    return buf instanceof Uint8Array ? buf : new Uint8Array(buf)
+  } catch {
+    return null
+  }
+}
+
 /**
  * Deep validation of private keys.
  * Phase 1: header/footer regex (handled by validatePrivateKey).
@@ -157,69 +222,16 @@ export function validatePrivateKey(key: string): boolean {
  */
 export function validatePrivateKeyDeep(
   key: string
-): { format: 'OPENSSH' | 'PKCS8' | 'PKCS1-RSA' | 'EC' | 'DSA' } | null {
+): { format: PrivateKeyFormat } | null {
   const text = String(key || '').trim()
   // Identify block type and extract base64 body
-  const blocks: Array<{ type: string; body: string }> = []
-  const patterns: Array<{ type: string; re: RegExp }> = [
-    {
-      type: 'OPENSSH',
-      re: /-----BEGIN OPENSSH PRIVATE KEY-----(?<body>[\s\S]+?)-----END OPENSSH PRIVATE KEY-----/m
-    },
-    {
-      type: 'PKCS8',
-      re: /-----BEGIN PRIVATE KEY-----(?<body>[\s\S]+?)-----END PRIVATE KEY-----/m
-    },
-    {
-      type: 'PKCS1-RSA',
-      re: /-----BEGIN RSA PRIVATE KEY-----(?<body>[\s\S]+?)-----END RSA PRIVATE KEY-----/m
-    },
-    {
-      type: 'EC',
-      re: /-----BEGIN EC PRIVATE KEY-----(?<body>[\s\S]+?)-----END EC PRIVATE KEY-----/m
-    },
-    {
-      type: 'DSA',
-      re: /-----BEGIN DSA PRIVATE KEY-----(?<body>[\s\S]+?)-----END DSA PRIVATE KEY-----/m
-    }
-  ]
-  for (const { type, re } of patterns) {
-    const m = text.match(re)
-    const matchedBody = m?.groups?.['body']
-    if (matchedBody != null && matchedBody !== '') {
-      blocks.push({ type, body: matchedBody })
-      break
-    }
-  }
-  if (blocks.length === 0) return null
+  const block = findPemBlock(text)
+  if (block === null) return null
 
-  const { type, body } = blocks[0]!
-  const b64 = body.replace(/\s+/g, '')
-  let bytes: Uint8Array
-  try {
-    if (typeof atob === 'function') {
-      const bin = atob(b64)
-      bytes = new Uint8Array(bin.length)
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-    } else if (
-      typeof globalThis !== 'undefined' &&
-      (globalThis as Record<string, unknown>)['Buffer'] != null
-    ) {
-      const B = (
-        globalThis as unknown as {
-          Buffer: { from: (s: string, enc: string) => Uint8Array }
-        }
-      )['Buffer']
-      const buf = B.from(b64, 'base64')
-      bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf)
-    } else {
-      return null
-    }
-  } catch {
-    return null
-  }
+  const bytes = decodeBase64(block.body.replace(/\s+/g, ''))
+  if (bytes === null) return null
 
-  if (type === 'OPENSSH') {
+  if (block.type === 'OPENSSH') {
     // OpenSSH keys start with magic: "openssh-key-v1\0"
     const magic = 'openssh-key-v1\0'
     const prefix = new TextDecoder().decode(bytes.slice(0, magic.length))
@@ -227,11 +239,10 @@ export function validatePrivateKeyDeep(
     return null
   }
 
-  // DER should start with SEQUENCE (0x30)
+  // DER should start with SEQUENCE (0x30). A light check that avoids full
+  // ASN.1 parsing.
   if (bytes.length >= 2 && bytes[0] === 0x30) {
-    // Optional: check the length field is plausible
-    // This is a light check to avoid full ASN.1 parsing
-    return { format: type as 'PKCS8' | 'PKCS1-RSA' | 'EC' | 'DSA' }
+    return { format: block.type }
   }
   return null
 }

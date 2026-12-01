@@ -58,7 +58,7 @@ export class ClipboardCompatibility {
     clipboardShortcut: string
   } {
     const userAgent = navigator.userAgent.toLowerCase()
-    const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0
+    const isMac = navigator.platform.toUpperCase().includes('MAC')
 
     let name = 'Unknown'
     let supportsMiddleClick = true

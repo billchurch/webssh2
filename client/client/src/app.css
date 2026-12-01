@@ -353,10 +353,13 @@
   }
 }
 
-.animate-slide-in {
-  animation: slide-in 0.2s ease-out;
-}
+/* Toasts slide only for users who haven't asked for reduced motion */
+@media (prefers-reduced-motion: no-preference) {
+  .animate-slide-in {
+    animation: slide-in 0.2s ease-out;
+  }
 
-.animate-slide-out {
-  animation: slide-out 0.2s ease-out;
+  .animate-slide-out {
+    animation: slide-out 0.2s ease-out;
+  }
 }
