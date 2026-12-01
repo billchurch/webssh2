@@ -51,21 +51,60 @@ function runAudit(extraArgs) {
       maxBuffer: 64 * 1024 * 1024
     }
   )
+  if (result.error !== undefined) {
+    throw new Error(`npm audit could not run: ${result.error.message}`)
+  }
+  // npm audit exits 0 (nothing found) or 1 (vulnerabilities found)
+  if (result.status !== 0 && result.status !== 1) {
+    throw new Error(`npm audit exited ${String(result.status)}`)
+  }
   if (result.stdout === null || result.stdout === '') {
     throw new Error(`npm audit produced no output: ${result.stderr ?? ''}`)
   }
-  return JSON.parse(result.stdout)
+  return checkReport(JSON.parse(result.stdout))
+}
+
+/**
+ * Fail closed: an npm error (registry unreachable, bad proxy, ...) is also
+ * printed as JSON, with no vulnerabilities in it. Only a real v2 audit
+ * report counts.
+ */
+function checkReport(report) {
+  if (report === null || typeof report !== 'object') {
+    throw new Error('npm audit did not return a JSON object')
+  }
+  if (report.error !== undefined) {
+    throw new Error(`npm audit failed: ${JSON.stringify(report.error)}`)
+  }
+  if (
+    report.auditReportVersion !== 2 ||
+    typeof report.vulnerabilities !== 'object' ||
+    report.vulnerabilities === null ||
+    typeof report.metadata?.vulnerabilities !== 'object'
+  ) {
+    throw new Error('npm audit returned something other than an audit report')
+  }
+  return report
 }
 
 /** Blocking advisories as Map<ghsaId, { pkg, severity, title }>. */
 function blockingAdvisories(report) {
   const found = new Map()
-  for (const vuln of Object.values(report.vulnerabilities ?? {})) {
+  for (const vuln of Object.values(report.vulnerabilities)) {
     for (const via of vuln.via) {
       if (typeof via !== 'object' || !BLOCKING.has(via.severity)) {
         continue
       }
-      const id = String(via.url).split('/').pop()
+      const id = typeof via.url === 'string' ? via.url.split('/').pop() : ''
+      if (
+        id === undefined ||
+        !/^GHSA(-[23456789cfghjmpqrvwx]{4}){3}$/.test(id)
+      ) {
+        // Never let an unidentifiable advisory match an allowlist entry
+        throw new Error(
+          `${via.severity} advisory for ${via.name} has no GHSA id: ${String(via.url)}`
+        )
+      }
       found.set(id, { pkg: via.name, severity: via.severity, title: via.title })
     }
   }
