@@ -4,6 +4,7 @@
  */
 
 import createDebug from 'debug'
+import { isCssColor } from './css-color.js'
 
 const debug = createDebug('webssh2-client:validator')
 
@@ -112,14 +113,7 @@ export function validateColor(color: unknown): string | null {
   if (typeof color !== 'string' || color === '') return null
   const value = color.trim()
   if (value.length > MAX_LENGTHS.headerbackground) return null
-  const hexRegex = /^#([0-9a-fA-F]{3}){1,2}$/
-  const rgbRegex = /^rgba?\(\s*(\d{1,3}\s*,\s*){2,3}\s*\d{1,3}\s*\)$/
-  const namedColorRegex = /^[a-zA-Z]+$/
-  if (
-    hexRegex.test(value) ||
-    rgbRegex.test(value) ||
-    namedColorRegex.test(value)
-  ) {
+  if (isCssColor(value)) {
     return value
   }
   debug('Invalid color:', value)

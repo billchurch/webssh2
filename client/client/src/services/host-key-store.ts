@@ -161,12 +161,11 @@ function isValidBase64(str: string): boolean {
 const MAX_HOST_LENGTH = 253
 // One DNS label. Underscores are accepted because the store also holds TOFU
 // pins for whatever host name the user connected to.
-const HOSTNAME_LABEL_PATTERN =
-  /^[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?$/
-const IPV4_OCTET_PATTERN = /^(?:0|[1-9][0-9]{0,2})$/
+const HOSTNAME_LABEL_PATTERN = /^\w(?:[\w-]{0,61}\w)?$/
+const IPV4_OCTET_PATTERN = /^(?:0|[1-9]\d{0,2})$/
 const IPV6_GROUP_PATTERN = /^[0-9A-Fa-f]{1,4}$/
 const IPV6_ZONE_PATTERN = /^[A-Za-z0-9_.-]+$/
-const PORT_PATTERN = /^[1-9][0-9]{0,4}$/
+const PORT_PATTERN = /^[1-9]\d{0,4}$/
 
 function isValidIPv4(host: string): boolean {
   const octets = host.split('.')
@@ -229,7 +228,7 @@ function isValidHostname(host: string): boolean {
     return false
   }
   // An all-numeric name is a (possibly malformed) IPv4 address
-  if (labels.every((label) => /^[0-9]+$/.test(label))) {
+  if (labels.every((label) => /^\d+$/.test(label))) {
     return isValidIPv4(host)
   }
   return true

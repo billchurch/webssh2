@@ -1,6 +1,7 @@
 // client
 // client/src/js/utils.ts
 import type { TerminalSettings } from '../types/config.d'
+import { isCssColor } from './css-color.js'
 
 export const defaultSettings: TerminalSettings = {
   cursorBlink: true,
@@ -93,9 +94,7 @@ export function validateBellStyle(
 }
 
 export function sanitizeColor(color: string): string | null {
-  const colorRegex =
-    /^(#([0-9a-fA-F]{3}){1,2}|rgba?\(\s*(\d{1,3}\s*,\s*){2,3}\s*\d{1,3}\s*\)|[a-zA-Z]+)$/
-  return colorRegex.test(color) ? color : null
+  return isCssColor(color) ? color : null
 }
 
 export function clearBasicAuthCookie(): void {
