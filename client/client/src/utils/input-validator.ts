@@ -159,49 +159,56 @@ export function validateLogLevel(level: unknown): string | null {
   return null
 }
 
+// A URL parameter's value, or null when it is missing or empty
+function nonEmptyParam(params: URLSearchParams, name: string): string | null {
+  const value = params.get(name)
+  return value === null || value === '' ? null : value
+}
+
+// Applies a validator to a present, non-empty parameter
+function validateParam<T>(
+  params: URLSearchParams,
+  name: string,
+  validate: (value: string) => T
+): T | null {
+  const value = nonEmptyParam(params, name)
+  return value === null ? null : validate(value)
+}
+
 /** Validates all URL parameters and returns sanitized values */
 export function validateUrlParameters(params: URLSearchParams) {
+  // validatePort only returns numbers in 1-65535, so a null check suffices
+  const port = validateParam(params, 'port', validatePort)
   const validated = {
-    host: null as string | null,
-    port: 22,
-    username: null as string | null,
-    password: null as string | null,
-    header: { text: '', background: null as string | null },
-    sshterm: null as string | null,
-    logLevel: null as string | null
-  }
-  const host = params.get('host')
-  if (host != null && host !== '') validated.host = validateHost(host)
-  const port = params.get('port')
-  if (port != null && port !== '') {
-    const validPort = validatePort(port)
-    // validatePort only returns numbers in 1-65535, so a null check suffices
-    if (validPort != null) validated.port = validPort
-  }
-  const username = params.get('username')
-  if (username != null && username !== '') {
-    validated.username = validateUsername(username)
-  }
-  const password = params.get('password')
-  if (password != null && password !== '') {
-    validated.password = validatePassword(password)
-  }
-  const header = params.get('header')
-  if (header != null && header !== '')
-    validated.header.text = validateText(header)
-  const headerBg = params.get('headerbackground')
-  if (headerBg != null && headerBg !== '') {
-    validated.header.background = validateColor(headerBg)
-  }
-  const term = params.get('sshterm')
-  if (term != null && term !== '')
-    validated.sshterm = validateTerminalType(term)
-  const logLevel = params.get('logLevel')
-  if (logLevel != null && logLevel !== '') {
-    validated.logLevel = validateLogLevel(logLevel)
+    host: validateParam(params, 'host', validateHost),
+    port: port ?? 22,
+    username: validateParam(params, 'username', validateUsername),
+    password: validateParam(params, 'password', validatePassword),
+    header: {
+      text: validateParam(params, 'header', validateText) ?? '',
+      background: validateParam(params, 'headerbackground', validateColor)
+    },
+    sshterm: validateParam(params, 'sshterm', validateTerminalType),
+    logLevel: validateParam(params, 'logLevel', validateLogLevel)
   }
   debug('Validated URL parameters:', validated)
   return validated
+}
+
+// An optional secret field: absent or empty is fine, too long is an error
+function validateOptionalSecret(
+  value: unknown,
+  maxLength: number,
+  error: string
+): { ok: true; value: string | undefined } | { ok: false } {
+  if (typeof value !== 'string' || value === '') {
+    return { ok: true, value: undefined }
+  }
+  if (value.length > maxLength) {
+    debug(error)
+    return { ok: false }
+  }
+  return { ok: true, value }
 }
 
 /** Validates form data before submission */
@@ -227,38 +234,33 @@ export function validateFormData(formData: unknown) {
   }
   validated['username'] = validUsername
 
-  if (fd['port'] !== undefined) {
-    const port = validatePort(fd['port'])
-    // validatePort only returns numbers in 1-65535, so a null check suffices
-    if (port == null) {
-      debug('Invalid port')
-      return null
-    }
-    validated['port'] = port
-  } else {
-    validated['port'] = 22
+  // validatePort only returns numbers in 1-65535, so a null check suffices
+  const port = fd['port'] === undefined ? 22 : validatePort(fd['port'])
+  if (port == null) {
+    debug('Invalid port')
+    return null
   }
+  validated['port'] = port
 
   const passwordValue = fd['password']
   if (typeof passwordValue === 'string' && passwordValue !== '') {
     validated['password'] = validatePassword(passwordValue)
   }
-  const privateKeyValue = fd['privateKey']
-  if (typeof privateKeyValue === 'string' && privateKeyValue !== '') {
-    if (privateKeyValue.length > MAX_LENGTHS.privateKey) {
-      debug('Private key too large')
-      return null
-    }
-    validated['privateKey'] = privateKeyValue
-  }
-  const passphraseValue = fd['passphrase']
-  if (typeof passphraseValue === 'string' && passphraseValue !== '') {
-    if (passphraseValue.length > MAX_LENGTHS.passphrase) {
-      debug('Passphrase too long')
-      return null
-    }
-    validated['passphrase'] = passphraseValue
-  }
+  const privateKey = validateOptionalSecret(
+    fd['privateKey'],
+    MAX_LENGTHS.privateKey,
+    'Private key too large'
+  )
+  if (!privateKey.ok) return null
+  if (privateKey.value !== undefined) validated['privateKey'] = privateKey.value
+
+  const passphrase = validateOptionalSecret(
+    fd['passphrase'],
+    MAX_LENGTHS.passphrase,
+    'Passphrase too long'
+  )
+  if (!passphrase.ok) return null
+  if (passphrase.value !== undefined) validated['passphrase'] = passphrase.value
   return validated
 }
 
