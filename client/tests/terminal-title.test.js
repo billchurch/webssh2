@@ -55,7 +55,10 @@ describe('sanitizeTerminalTitle — control and bidi characters', () => {
   })
 
   it('removes bidi embeddings and overrides U+202A–U+202E', () => {
-    assert.equal(sanitizeTerminalTitle('\u202aa\u202bb\u202cc\u202dd\u202ee'), 'abcde')
+    assert.equal(
+      sanitizeTerminalTitle('\u202aa\u202bb\u202cc\u202dd\u202ee'),
+      'abcde'
+    )
   })
 
   it('removes bidi isolates U+2066–U+2069', () => {
