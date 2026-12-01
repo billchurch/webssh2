@@ -25,11 +25,15 @@ export const FileEntry: Component<FileEntryProps> = (props) => {
   // Display only; operations use props.entry.name and props.entry.path
   const displayName = () => formatDisplayName(props.entry.name)
 
+  // "Folder: name" for directories; "File: name" for everything else, with
+  // the size for regular files
   const entryLabel = (): string => {
-    if (props.entry.type === 'file') {
-      return `File: ${displayName()}, ${formatFileSize(props.entry.size)}`
+    if (props.entry.type === 'directory') {
+      return `Folder: ${displayName()}`
     }
-    return `Folder: ${displayName()}`
+    const size =
+      props.entry.type === 'file' ? `, ${formatFileSize(props.entry.size)}` : ''
+    return `File: ${displayName()}${size}`
   }
 
   const formatDate = (isoString: string): string => {

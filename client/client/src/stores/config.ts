@@ -202,7 +202,7 @@ export function initializeUrlParams() {
 }
 
 const isNonEmpty = (value: string | null | undefined): value is string =>
-  value != null && value !== ''
+  value !== null && value !== undefined && value !== ''
 
 // The SSH and credential parameters a URL can carry
 interface UrlSshParams {

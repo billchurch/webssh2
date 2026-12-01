@@ -566,7 +566,7 @@ function handleComplete(response: SftpCompleteResponse): void {
  */
 function failTransfer(transferId: TransferId, error: Error): boolean {
   const transfer = activeTransfers.get(transferId)
-  if (transfer) {
+  if (transfer !== undefined) {
     transfer.status = 'failed'
     transfer.error = error.message
   }
@@ -603,9 +603,10 @@ function handleError(response: SftpErrorResponse): void {
   const error = new Error(response.message)
 
   // Update transfer status if applicable
-  const transferMatched = response.transferId
-    ? failTransfer(response.transferId, error)
-    : false
+  const transferMatched =
+    response.transferId === undefined
+      ? false
+      : failTransfer(response.transferId, error)
 
   // Pre-transfer rejection (e.g. blocked extension): the server refused the
   // upload/download before sending a ready response, so the transfer was

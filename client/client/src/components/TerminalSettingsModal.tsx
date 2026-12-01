@@ -94,14 +94,16 @@ const themeOptionTitle = (license?: string, source?: string): string => {
 }
 
 // A stored number setting, or the default when it is missing, 0 or NaN
-const nonZeroOr = (value: number | null | undefined, fallback: number) =>
-  value != null && value !== 0 && !Number.isNaN(value) ? value : fallback
+const storedNumberOr = (value: number | null | undefined, fallback: number) =>
+  value === null || value === undefined || value === 0 || Number.isNaN(value)
+    ? fallback
+    : value
 
 // Stored prompt-sound settings over the defaults, field by field
 const promptSoundsFrom = (
   stored: Partial<TerminalSettings>['promptSounds']
 ): TerminalSettingsForm['promptSounds'] => {
-  if (!stored) {
+  if (stored === undefined) {
     return defaultSettings.promptSounds
   }
   const defaults = defaultSettings.promptSounds
@@ -145,14 +147,17 @@ const themeFieldsFrom = (
 const formFromStoredSettings = (
   stored: Partial<TerminalSettings>
 ): TerminalSettingsForm => ({
-  fontSize: nonZeroOr(stored.fontSize, defaultSettings.fontSize),
+  fontSize: storedNumberOr(stored.fontSize, defaultSettings.fontSize),
   fontFamily:
     stored.fontFamily != null && stored.fontFamily !== ''
       ? stored.fontFamily
       : defaultSettings.fontFamily,
   cursorBlink: stored.cursorBlink ?? defaultSettings.cursorBlink,
-  scrollback: nonZeroOr(stored.scrollback, defaultSettings.scrollback),
-  tabStopWidth: nonZeroOr(stored.tabStopWidth, defaultSettings.tabStopWidth),
+  scrollback: storedNumberOr(stored.scrollback, defaultSettings.scrollback),
+  tabStopWidth: storedNumberOr(
+    stored.tabStopWidth,
+    defaultSettings.tabStopWidth
+  ),
   bellStyle: (stored.bellStyle as 'sound' | 'none') || 'none',
   clipboardAutoSelectToCopy:
     stored.clipboardAutoSelectToCopy ??

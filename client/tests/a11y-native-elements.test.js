@@ -94,6 +94,12 @@ describe('native elements instead of ARIA roles', () => {
       /<button\s+type="button"[^>]*onClick=\{\(\) => props\.onClick\?\.\(\)\}\s+aria-label=\{entryLabel\(\)\}/
     )
     assert.match(source, /aria-label="Go to parent directory"/)
+    // Only directories are announced as folders; symlinks and other entries
+    // stay "File:" as before the change to native elements
+    assert.match(
+      source,
+      /if \(props\.entry\.type === 'directory'\) \{\s*return `Folder: \$\{displayName\(\)\}`/
+    )
     assert.doesNotMatch(source, /tabIndex|onKeyDown|aria-selected/)
   })
 

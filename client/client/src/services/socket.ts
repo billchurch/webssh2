@@ -783,15 +783,9 @@ export class SocketService {
           // Compute the stored key's fingerprint for display
           let storedFingerprint = '(unknown)'
           try {
-            const keyBytes = Uint8Array.from(
-              atob(result.storedKey),
-              (c) => c.codePointAt(0) ?? 0
+            storedFingerprint = await hostKeyStore.computeFingerprint(
+              result.storedKey
             )
-            const hashBuffer = await crypto.subtle.digest('SHA-256', keyBytes)
-            const hashBase64 = btoa(
-              String.fromCodePoint(...new Uint8Array(hashBuffer))
-            )
-            storedFingerprint = `SHA256:${hashBase64}`
           } catch {
             debug('Failed to compute stored key fingerprint')
           }

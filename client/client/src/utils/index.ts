@@ -203,7 +203,7 @@ function decodeBase64(b64: string): Uint8Array | null {
         Buffer?: { from: (s: string, enc: string) => Uint8Array }
       }
     )['Buffer']
-    if (B == null) {
+    if (B === undefined) {
       return null
     }
     const buf = B.from(b64, 'base64')

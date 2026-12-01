@@ -63,7 +63,7 @@ function collectEventHandlers(props: XTermEventHandlers): XTermEventHandlers {
   return Object.fromEntries(
     EVENT_HANDLER_KEYS.flatMap((key) => {
       const handler = props[key]
-      return handler ? [[key, handler]] : []
+      return handler === undefined ? [] : [[key, handler]]
     })
   ) as XTermEventHandlers
 }

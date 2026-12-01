@@ -236,7 +236,7 @@ export function validateFormData(formData: unknown) {
 
   // validatePort only returns numbers in 1-65535, so a null check suffices
   const port = fd['port'] === undefined ? 22 : validatePort(fd['port'])
-  if (port == null) {
+  if (port === null) {
     debug('Invalid port')
     return null
   }
