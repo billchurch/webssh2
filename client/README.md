@@ -6,7 +6,9 @@ It is a private npm workspace (`@webssh2/client`) and is not published.
 It was imported as a snapshot of
 [billchurch/webssh2_client@f17d468](https://github.com/billchurch/webssh2_client/commit/f17d4686e417068ca22df091675c138b8241dc22)
 ([#615](https://github.com/billchurch/webssh2/issues/615)); its history stays in that repo.
-Until the server switches over, it still serves the `webssh2_client` npm package.
+The server has served this build since [#624](https://github.com/billchurch/webssh2/pull/624).
+The client's docs are in [`docs/`](../docs/README.md), starting with
+[Client Architecture](../docs/architecture/CLIENT.md).
 
 From the repo root (`npm ci` installs both packages):
 
@@ -14,7 +16,7 @@ From the repo root (`npm ci` installs both packages):
 npm run lint:client       # ESLint and html-validate
 npm run typecheck:client
 npm run test:client       # node --test
-npm run build:client      # Vite bundle in client/client/public
+npm run build:client      # Vite bundle in dist/public
 node client/scripts/audit-gate.mjs
 ```
 

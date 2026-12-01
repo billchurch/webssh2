@@ -16,14 +16,15 @@ WebSSH2 development is supported by [Tailwind Resource Group](https://tailwindrg
 
 ## Compatibility
 
-WebSSH2 server bundles a matching version of the [`webssh2_client`](https://github.com/billchurch/webssh2_client) browser bundle as an npm dependency. The compatibility matrix below tracks which client major each server major ships with.
+The browser client is built from the `client/` workspace in this repository, in the same commit as the server, and `npm run build` builds both. The Docker images (`ghcr.io/billchurch/webssh2`, `docker.io/billchurch/webssh2`) and the release tarball attached to each [GitHub release](https://github.com/billchurch/webssh2/releases) (`webssh2-server-vX.Y.Z`) always carry the matching client, so there is no separate client version to track.
+
+Releases up to 6.1.0 shipped the client from the separate [`webssh2_client`](https://github.com/billchurch/webssh2_client) npm package (that repository now keeps only its history):
 
 | Server (`webssh2`) | Client (`webssh2_client`) | Notes |
 | --- | --- | --- |
-| 5.x | ^4.0.0 | `headerStyle` / `header.color` removed ([#102](https://github.com/billchurch/webssh2_client/issues/102)) |
+| 6.0.x–6.1.x | 6.0.0 | Client reads only the JSON config block ([#588](https://github.com/billchurch/webssh2/issues/588)) |
+| 5.x | ^4.0.0 | `headerStyle` / `header.color` removed ([webssh2_client#102](https://github.com/billchurch/webssh2_client/issues/102)) |
 | 4.x | ^3.x | Theming UI support (3.7.0+) |
-
-Operators using the published Docker image (`ghcr.io/billchurch/webssh2` or `docker.io/billchurch/webssh2`) or the release tarball attached to each [GitHub release](https://github.com/billchurch/webssh2/releases) (`webssh2-server-vX.Y.Z`) get the correct client automatically. The matrix matters if you self-build the client, link a local fork, or pin to a different client version than the server's dependency declares.
 
 ## Quick Start
 
