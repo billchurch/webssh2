@@ -9,8 +9,12 @@ import { EventManager } from '../utils/event-manager'
 let stylesLoaded = false
 const loadDefaultStyles = () => {
   if (!stylesLoaded) {
-    import('@xterm/xterm/css/xterm.css')
     stylesLoaded = true
+    import('@xterm/xterm/css/xterm.css').catch((error: unknown) => {
+      // Let the next terminal mount try again
+      stylesLoaded = false
+      console.error('Error loading xterm.js styles:', error)
+    })
   }
 }
 

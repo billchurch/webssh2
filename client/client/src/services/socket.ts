@@ -578,9 +578,13 @@ export class SocketService {
     socketInstance.on('sftp-status', (status) => {
       debug('SFTP status', status)
       // Import sftpStore dynamically to avoid circular dependency
-      import('../stores/sftp-store.js').then(({ sftpStore }) => {
-        sftpStore.setStatus(status)
-      })
+      import('../stores/sftp-store.js')
+        .then(({ sftpStore }) => {
+          sftpStore.setStatus(status)
+        })
+        .catch((error: unknown) => {
+          debug('Failed to load the SFTP store for sftp-status:', error)
+        })
     })
 
     // Terminal events

@@ -218,7 +218,8 @@ function createSftpStoreInternal() {
       initializeSftpListeners()
       // Navigate to current path on open
       if (state.entries.length === 0) {
-        this.navigateTo(state.currentPath)
+        // navigateTo never rejects: it reports failures in state.error
+        void this.navigateTo(state.currentPath)
       }
     },
 
@@ -271,7 +272,8 @@ function createSftpStoreInternal() {
         return
       }
       const parent = current.split('/').slice(0, -1).join('/') || '/'
-      this.navigateTo(parent)
+      // navigateTo never rejects: it reports failures in state.error
+      void this.navigateTo(parent)
     },
 
     async handleEntryClick(entry: SftpFileEntry) {
@@ -456,7 +458,12 @@ function createSftpStoreInternal() {
     },
 
     handleDrop(files: File[]) {
-      this.uploadFiles(files)
+      // uploadFile marks the failed transfer (shown in the transfer list)
+      // and rethrows, which stops the rest of the batch; record why here.
+      this.uploadFiles(files).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : 'Upload failed'
+        debug('Upload batch stopped', message)
+      })
     },
 
     // Download
@@ -585,7 +592,8 @@ function createSftpStoreInternal() {
     // Settings
     toggleShowHidden() {
       setState('showHidden', !state.showHidden)
-      this.refresh()
+      // refresh -> navigateTo never rejects: failures land in state.error
+      void this.refresh()
     },
 
     setSortBy(field: SftpState['sortBy']) {

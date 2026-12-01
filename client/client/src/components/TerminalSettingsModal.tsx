@@ -143,9 +143,17 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
   let skipConflictsButton: HTMLButtonElement | undefined
 
   /**
-   * Refresh fingerprint cache for all stored host keys.
+   * Refresh fingerprint cache for all stored host keys. Fire-and-forget for
+   * event handlers and effects: a failure is logged and the previous
+   * fingerprints stay on screen.
    */
-  async function refreshFingerprints() {
+  function refreshFingerprints(): void {
+    loadFingerprints().catch((error: unknown) => {
+      console.error('Error refreshing host key fingerprints:', error)
+    })
+  }
+
+  async function loadFingerprints(): Promise<void> {
     const allKeys = hostKeyStore.getAll()
     setStoredKeys(Object.entries(allKeys))
     const fingerprints: Record<string, Record<string, string>> = {}

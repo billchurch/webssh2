@@ -134,28 +134,34 @@ export class TerminalClipboardIntegration {
 
     let lastSelection = ''
 
-    // Store the handler first, then add it
-    this.mouseUpHandler = async () => {
-      setTimeout(async () => {
-        const selection = this.terminal?.getSelection()
-        if (
-          selection != null &&
-          selection !== '' &&
-          selection !== lastSelection
-        ) {
-          lastSelection = selection
-          debug(
-            'Auto-copying selection to clipboard:',
-            selection.substring(0, 50) + (selection.length > 50 ? '...' : '')
-          )
-          const success = await this.clipboardManager.writeText(selection)
-          if (success) {
-            debug('Auto-copy successful')
-            this.showToast('Copied to clipboard', 'success')
-          } else {
-            debug('Auto-copy failed')
-          }
+    const copyNewSelection = async () => {
+      const selection = this.terminal?.getSelection()
+      if (
+        selection != null &&
+        selection !== '' &&
+        selection !== lastSelection
+      ) {
+        lastSelection = selection
+        debug(
+          'Auto-copying selection to clipboard:',
+          selection.substring(0, 50) + (selection.length > 50 ? '...' : '')
+        )
+        const success = await this.clipboardManager.writeText(selection)
+        if (success) {
+          debug('Auto-copy successful')
+          this.showToast('Copied to clipboard', 'success')
+        } else {
+          debug('Auto-copy failed')
         }
+      }
+    }
+
+    // Store the handler first, then add it
+    this.mouseUpHandler = () => {
+      setTimeout(() => {
+        copyNewSelection().catch((err: unknown) => {
+          debug('Auto-copy error:', err)
+        })
       }, 10)
     }
 
@@ -175,22 +181,27 @@ export class TerminalClipboardIntegration {
       return
     }
 
+    const pasteFromClipboard = async () => {
+      const text = await this.clipboardManager.readText()
+      if (text != null && text !== '' && this.terminal) {
+        const preview = text.substring(0, 50) + (text.length > 50 ? '...' : '')
+        debug('Pasting from clipboard:', preview)
+        this.terminal.paste(text)
+      } else {
+        debug(
+          'Middle-click paste: no text in clipboard or terminal unavailable'
+        )
+      }
+    }
+
     // Store the handler first, then add it
-    this.auxClickHandler = async (e: MouseEvent) => {
+    this.auxClickHandler = (e: MouseEvent) => {
       if (e.button === 1) {
         e.preventDefault()
         debug('Middle-click paste triggered')
-        const text = await this.clipboardManager.readText()
-        if (text != null && text !== '' && this.terminal) {
-          const preview =
-            text.substring(0, 50) + (text.length > 50 ? '...' : '')
-          debug('Pasting from clipboard:', preview)
-          this.terminal.paste(text)
-        } else {
-          debug(
-            'Middle-click paste: no text in clipboard or terminal unavailable'
-          )
-        }
+        pasteFromClipboard().catch((err: unknown) => {
+          debug('Middle-click paste error:', err)
+        })
       }
     }
 
@@ -201,16 +212,20 @@ export class TerminalClipboardIntegration {
   private setupKeyboardShortcuts(): void {
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0
 
-    this.keyDownHandler = async (e: KeyboardEvent) => {
+    this.keyDownHandler = (e: KeyboardEvent) => {
       const isModified = isMac ? e.metaKey : e.ctrlKey
 
       if (isModified && e.shiftKey) {
         if (e.key === 'C' || e.key === 'c') {
           e.preventDefault()
-          await this.handleCopy()
+          this.handleCopy().catch((err: unknown) => {
+            debug('Keyboard copy error:', err)
+          })
         } else if (e.key === 'V' || e.key === 'v') {
           e.preventDefault()
-          await this.handlePaste()
+          this.handlePaste().catch((err: unknown) => {
+            debug('Keyboard paste error:', err)
+          })
         }
       }
     }
