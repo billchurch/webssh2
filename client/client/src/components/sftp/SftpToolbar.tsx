@@ -230,7 +230,7 @@ export const SftpToolbar: Component<SftpToolbarProps> = (props) => {
             for="new-folder-name"
             class="flex flex-1 items-center gap-2 text-sm text-neutral-400"
           >
-            New folder:
+            <span>New folder:</span>
             <input
               ref={newFolderInputRef}
               id="new-folder-name"

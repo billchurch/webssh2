@@ -112,7 +112,7 @@ describe('native elements instead of ARIA roles', () => {
     assert.match(source, /<fieldset\b[^>]*aria-label="Create new folder"/)
     assert.match(
       source,
-      /<label\s+for="new-folder-name"[^>]*>\s*New folder:\s*<input/
+      /<label\s+for="new-folder-name"[^>]*>\s*<span>New folder:<\/span>\s*<input/
     )
   })
 
