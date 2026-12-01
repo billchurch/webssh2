@@ -49,9 +49,10 @@ globalThis.document = {
     download: '',
     click() {
       downloads.push(this.download)
-    }
+    },
+    remove() {}
   }),
-  body: { appendChild() {}, removeChild() {} }
+  body: { appendChild() {} }
 }
 URL.createObjectURL = () => 'blob:test'
 URL.revokeObjectURL = () => {}
