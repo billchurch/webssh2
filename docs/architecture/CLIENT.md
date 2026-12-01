@@ -16,7 +16,8 @@ server are built, reviewed and released from the same commit.
 > **History:** releases up to 6.1.0 shipped the client from a separate
 > repository and npm package, `billchurch/webssh2_client`. It was imported as a snapshot of
 > [webssh2_client@f17d468](https://github.com/billchurch/webssh2_client/commit/f17d4686e417068ca22df091675c138b8241dc22)
-> ([#620](https://github.com/billchurch/webssh2/pull/620)), and the server
+> ([#615](https://github.com/billchurch/webssh2/issues/615),
+> [#620](https://github.com/billchurch/webssh2/pull/620)), and the server
 > has served the in-repo build since
 > [#624](https://github.com/billchurch/webssh2/pull/624). That repository
 > keeps the client's earlier history; the client is no longer developed there.
@@ -180,8 +181,9 @@ localStorage.setItem('debug', 'webssh2-client:*')
 
 ## Security
 
-The server sends the `Content-Security-Policy` header; the client is built to
-work under it. The policy, its modes and its configuration are in
+The server sends the CSP: as `Content-Security-Policy-Report-Only` by
+default, or enforced as `Content-Security-Policy` when `csp.mode` says so. The
+client is built to work under the enforced policy. The policy, its modes and its configuration are in
 [SECURITY.md](../../SECURITY.md#content-security-policy-is-report-only-by-default).
 
 - **Scripts:** `script-src 'self'`. Config arrives in the inert JSON block

@@ -116,7 +116,7 @@ also works with double-click (word) and triple-click (line) selections.
 ### Terminal Settings
 
 Open the settings dialog from the menu (☰, bottom left) → Settings during a
-session, or with the gear icon next to Connect in the login dialog.
+session, or with the Options button in the login dialog.
 
 | Setting | Values | Default |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ session, or with the gear icon next to Connect in the login dialog.
 | Cursor blink | On / Off | On |
 | Scrollback | 1 to 200000 lines | 10000 |
 | Tab stop width | 1 to 100 spaces | 8 |
-| Bell style | Sound / None | Sound |
+| Bell style | Sound / None | None |
 | Theme | Built-in or operator themes, when theming is on | Default |
 | Clipboard options | See [Clipboard Settings](#clipboard-settings) | All on |
 | Keyboard capture | See [Keyboard Capture](../client/KEYBOARD_CAPTURE.md) | Off |
@@ -172,9 +172,11 @@ session, or with the gear icon next to Connect in the login dialog.
 
 When the server allows them (the `permissions` event), the menu offers:
 
-- **Reauthenticate**: enter credentials again for this session.
-- **Replay Credentials**: ask the server to resend the credentials it already
-  holds for the session.
+- **Switch User** (reauth): log in again, as the same or another user.
+- **Credentials** (credential replay): the server types the session's
+  password, followed by a newline, into the active shell, for prompts such as
+  `sudo`. It needs `options.allowReplay` and a stored password; the line
+  ending is `\r\n` when `options.replayCRLF` is set.
 
 ### Keyboard-Interactive
 
@@ -246,7 +248,7 @@ See [URL Parameters Documentation](../configuration/URL-PARAMETERS.md) for detai
   with its start time in `localStorage.webssh2_session_log_date`.
 - The log stays in `localStorage`, across browser sessions, until you
   download or clear it. It is plain text, so download or clear it on shared
-  computers. On the next connection, the client offers to download a log left
+  computers. When the page loads, the client offers to download a log left
   from before.
 - **Size limit:** the stored log is capped at about 4 MB (4 × 1024 × 1024
   characters), below the usual ~5 MB `localStorage` quota. The cap covers the
@@ -272,7 +274,7 @@ Settings are persisted in browser localStorage under `webssh2.settings.global`; 
   cursorBlink: true,
   scrollback: 10000,
   tabStopWidth: 8,
-  bellStyle: 'sound',
+  bellStyle: 'none',
   
   // Clipboard behavior
   clipboardAutoSelectToCopy: true,

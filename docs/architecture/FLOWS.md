@@ -43,8 +43,10 @@ sequenceDiagram
     Note over Client,SSHServer: Bidirectional data flow established
 ```
 
-The page is served with `script-src 'self'`: the client has no inline
-scripts, and terminal output is rendered as text by xterm.js, never as HTML.
+The client works under the server's CSP with `script-src 'self'` (report-only
+by default; see
+[SECURITY.md](../../SECURITY.md#content-security-policy-is-report-only-by-default)):
+it has no inline scripts, and terminal output is rendered as text by xterm.js, never as HTML.
 After authentication the client can also send the `control` events `reauth`
 and `replayCredentials` (see the [WebSocket API](../api/WEBSOCKET-API.md)).
 

@@ -205,8 +205,11 @@ socket.on('prompt-response', (response) => {
 | --- | --- |
 | `input` | Modal with text or password fields; the response carries `inputs` keyed by input `id` |
 | `confirm` | Modal with a choice of buttons |
-| `notice` | Informational modal; an `OK` button is added when no buttons are given |
+| `notice` | Informational modal |
 | `toast` | Non-blocking notification in the bottom-right corner; closes on its button, by swipe on touch devices, or after `timeout` |
+
+Any modal (`input`, `confirm` or `notice`) without `buttons` gets a single
+`OK` button.
 
 An `input` prompt and its response:
 
@@ -256,9 +259,9 @@ socket.emit('prompt', {
 | `severity` | `'info' \| 'warning' \| 'error' \| 'success'` | No | Styling (default `'info'`) |
 | `icon` | `string` | No | Icon name from the client's registry |
 | `autoFocus` | `boolean` | No | Focus the first input (default `true`) |
-| `timeout` | `number` | No | Toast auto-dismiss in ms (default 5000); every toast is dismissed after its timeout |
+| `timeout` | `number` | No | Time in ms before the prompt closes. Toasts default to 5000 in the client and are always dismissed after it; the server's default for modals is 300000, answered with action `'timeout'` |
 | `closeOnBackdrop` | `boolean` | No | Allow a backdrop click to close (default `true`) |
-| `sound` | `boolean` | No | Play a sound (client-side; not in the server's contract type) |
+| `sound` | `boolean` | No | Set `false` to silence a prompt (client-side; not in the server's contract type) |
 
 `PromptButton`:
 
@@ -275,7 +278,7 @@ socket.emit('prompt', {
 | --- | --- | --- | --- |
 | `id` | `string` | Yes | Input identifier, the key in the response's `inputs` |
 | `label` | `string` | Yes | Input label |
-| `type` | `'text' \| 'password'` | Yes | Input type |
+| `type` | `'text' \| 'password' \| 'textarea'` | Yes | Input type; the bundled client supports `text` and `password` only |
 | `placeholder` | `string` | No | Placeholder text |
 | `required` | `boolean` | No | Must be filled in |
 | `value` | `string` | No | Initial value |
@@ -308,14 +311,15 @@ the icon and border colour (blue, yellow, red, green).
 - **Rendering:** all prompt text is rendered as text through SolidJS, never
   as HTML.
 - **Keyboard:** `Tab` / `Shift+Tab` move between inputs and buttons; `Enter`
-  activates the default button; `Escape` closes the prompt when
+  activates the `default` button, or else the first `primary` one; `Escape` closes the prompt when
   `closeOnBackdrop` is true. `Ctrl+Shift+Escape` always closes every prompt.
 - **Focus trap safety:** modals trap focus. If a modal can't otherwise be
   closed (`closeOnBackdrop: false`), backdrop click and `Escape` are enabled
   after 5 seconds, with a hint saying so.
-- **Sound:** prompts with `sound: true` play a synthesized tone when the
-  user has prompt sounds turned on. The preference is part of the terminal
-  settings (`promptSounds` in `webssh2.settings.global`).
+- **Sound:** a prompt or toast with a `severity` plays a synthesized tone,
+  unless it sets `sound: false`, when the user has prompt sounds turned on
+  (off by default) and that severity enabled. The preference is part of the
+  terminal settings (`promptSounds` in `webssh2.settings.global`).
 
 ## Best Practices
 

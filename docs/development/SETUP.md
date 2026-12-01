@@ -7,7 +7,8 @@ client in the `client/` npm workspace (see
 
 ## Prerequisites
 
-- Node.js 22 LTS (Jod) or later
+- Node.js 22.23.4 or later 22.x, 24.22.1 or later 24.x, or 26.12.1 or later
+  (the `engines` field in `package.json`)
 - npm
 - Git
 - Two terminal windows/sessions
@@ -61,7 +62,7 @@ This starts the Vite dev server on port `3000` with hot module replacement:
 ```
 
 The client honours an injected `socket.url` only when its host matches the
-page's host, so on `localhost:3000` it uses the same-origin socket and the
+page's host or is listed in the injected `socket.allowedHosts`, so on `localhost:3000` it uses the same-origin socket and the
 Vite proxy carries it to the server.
 
 ### Accessing the Development Environment
