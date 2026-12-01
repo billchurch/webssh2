@@ -560,6 +560,37 @@ function handleComplete(response: SftpCompleteResponse): void {
   progressCallbacks.delete(response.transferId)
 }
 
+/**
+ * Mark a transfer failed and reject everything waiting on it. Returns
+ * whether the transfer was registered.
+ */
+function failTransfer(transferId: TransferId, error: Error): boolean {
+  const transfer = activeTransfers.get(transferId)
+  if (transfer) {
+    transfer.status = 'failed'
+    transfer.error = error.message
+  }
+
+  // Reject any pending promises for this transfer
+  rejectAllForTransfer(transferId, error)
+  return transfer !== undefined
+}
+
+/**
+ * Reject the list, stat and operation requests pending for an exact path.
+ * Returns whether any was pending.
+ */
+function rejectPendingForPath(path: string, error: Error): boolean {
+  let found = false
+  for (const key of [`list:${path}`, `stat:${path}`, `operation:${path}`]) {
+    if (pendingRequests.has(key)) {
+      rejectPendingRequest(key, error)
+      found = true
+    }
+  }
+  return found
+}
+
 function handleError(response: SftpErrorResponse): void {
   debug(
     'SFTP error',
@@ -572,18 +603,9 @@ function handleError(response: SftpErrorResponse): void {
   const error = new Error(response.message)
 
   // Update transfer status if applicable
-  let transferMatched = false
-  if (response.transferId) {
-    const transfer = activeTransfers.get(response.transferId)
-    if (transfer) {
-      transferMatched = true
-      transfer.status = 'failed'
-      transfer.error = response.message
-    }
-
-    // Reject any pending promises for this transfer
-    rejectAllForTransfer(response.transferId, error)
-  }
+  const transferMatched = response.transferId
+    ? failTransfer(response.transferId, error)
+    : false
 
   // Pre-transfer rejection (e.g. blocked extension): the server refused the
   // upload/download before sending a ready response, so the transfer was
@@ -598,26 +620,10 @@ function handleError(response: SftpErrorResponse): void {
   }
 
   // Reject operation-specific requests by path if provided
-  let pathMatchFound = false
-  if (response.path != null && response.path !== '') {
-    // Try to find and reject by exact path match
-    const listKey = `list:${response.path}`
-    const statKey = `stat:${response.path}`
-    const opKey = `operation:${response.path}`
-
-    if (pendingRequests.has(listKey)) {
-      rejectPendingRequest(listKey, error)
-      pathMatchFound = true
-    }
-    if (pendingRequests.has(statKey)) {
-      rejectPendingRequest(statKey, error)
-      pathMatchFound = true
-    }
-    if (pendingRequests.has(opKey)) {
-      rejectPendingRequest(opKey, error)
-      pathMatchFound = true
-    }
-  }
+  const pathMatchFound =
+    response.path != null && response.path !== ''
+      ? rejectPendingForPath(response.path, error)
+      : false
 
   // If no path match found (path mismatch between request/response, e.g., ~ vs /root/~)
   // or no path provided, use operation-based prefix matching
