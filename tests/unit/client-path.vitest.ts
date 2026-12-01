@@ -16,6 +16,7 @@ describe('getClientPublicPath', () => {
   })
 
   it('finds the built client (npm test builds first)', () => {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- app-resolved public dir
     expect(existsSync(join(getClientPublicPath(), 'client.htm'))).toBe(true)
   })
 })
@@ -33,7 +34,9 @@ describe('resolveClientPublicPath', () => {
   it('resolves from the compiled server inside an installed package', () => {
     tempRoot = mkdtempSync(join(tmpdir(), 'webssh2-client-path-'))
     const appDir = join(tempRoot, 'dist', 'app')
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- test-owned temp path
     mkdirSync(appDir, { recursive: true })
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- test-owned temp path
     writeFileSync(join(tempRoot, 'package.json'), '{"name":"webssh2-server"}')
     const moduleUrl = pathToFileURL(join(appDir, 'client-path.js')).href
 
