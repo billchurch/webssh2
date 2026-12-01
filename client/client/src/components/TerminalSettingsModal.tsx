@@ -93,6 +93,87 @@ const themeOptionTitle = (license?: string, source?: string): string => {
   return ''
 }
 
+// A stored number setting, or the default when it is missing, 0 or NaN
+const nonZeroOr = (value: number | null | undefined, fallback: number) =>
+  value != null && value !== 0 && !Number.isNaN(value) ? value : fallback
+
+// Stored prompt-sound settings over the defaults, field by field
+const promptSoundsFrom = (
+  stored: Partial<TerminalSettings>['promptSounds']
+): TerminalSettingsForm['promptSounds'] => {
+  if (!stored) {
+    return defaultSettings.promptSounds
+  }
+  const defaults = defaultSettings.promptSounds
+  return {
+    enabled: stored.enabled ?? defaults.enabled,
+    severities: {
+      info: stored.severities?.info ?? defaults.severities.info,
+      warning: stored.severities?.warning ?? defaults.severities.warning,
+      error: stored.severities?.error ?? defaults.severities.error,
+      success: stored.severities?.success ?? defaults.severities.success
+    }
+  }
+}
+
+// The theme fields of the form: the stored theme, else the configured
+// default, and the custom theme's JSON when it is the selected one
+const themeFieldsFrom = (
+  stored: Partial<TerminalSettings>
+): Pick<
+  TerminalSettingsForm,
+  'themeName' | 'customThemeJson' | 'customTheme'
+> => {
+  const theming = themingFromConfig()
+  const fallbackName = isThemingEnabled(theming)
+    ? theming.defaultTheme
+    : 'Default'
+  const themeName =
+    stored.themeName !== undefined && stored.themeName !== ''
+      ? stored.themeName
+      : fallbackName
+  const customTheme =
+    stored.customTheme === undefined ? null : stored.customTheme
+  const customThemeJson =
+    themeName === 'custom' && customTheme !== null
+      ? JSON.stringify(customTheme, null, 2)
+      : ''
+  return { themeName, customThemeJson, customTheme }
+}
+
+// The settings form for what is stored, with defaults for the rest
+const formFromStoredSettings = (
+  stored: Partial<TerminalSettings>
+): TerminalSettingsForm => ({
+  fontSize: nonZeroOr(stored.fontSize, defaultSettings.fontSize),
+  fontFamily:
+    stored.fontFamily != null && stored.fontFamily !== ''
+      ? stored.fontFamily
+      : defaultSettings.fontFamily,
+  cursorBlink: stored.cursorBlink ?? defaultSettings.cursorBlink,
+  scrollback: nonZeroOr(stored.scrollback, defaultSettings.scrollback),
+  tabStopWidth: nonZeroOr(stored.tabStopWidth, defaultSettings.tabStopWidth),
+  bellStyle: (stored.bellStyle as 'sound' | 'none') || 'none',
+  clipboardAutoSelectToCopy:
+    stored.clipboardAutoSelectToCopy ??
+    defaultSettings.clipboardAutoSelectToCopy,
+  clipboardEnableMiddleClickPaste:
+    stored.clipboardEnableMiddleClickPaste ??
+    defaultSettings.clipboardEnableMiddleClickPaste,
+  clipboardEnableKeyboardShortcuts:
+    stored.clipboardEnableKeyboardShortcuts ??
+    defaultSettings.clipboardEnableKeyboardShortcuts,
+  keyboardCapture: stored.keyboardCapture || defaultSettings.keyboardCapture,
+  shiftEnterNewline:
+    stored.shiftEnterNewline ?? clientConfig().terminal.shiftEnterNewline,
+  promptSounds: promptSoundsFrom(stored.promptSounds),
+  ...themeFieldsFrom(stored)
+})
+
+// A boolean setting as the value of a true/false <select>
+const boolToSelectValue = (value: boolean | undefined): 'true' | 'false' =>
+  value === true ? 'true' : 'false'
+
 export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
   props
 ) => {
@@ -259,87 +340,11 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
   createEffect(() => {
     if (props.isOpen) {
       const stored = getStoredSettings() as Partial<TerminalSettings>
-      const theming = themingFromConfig()
-      const fallbackName = isThemingEnabled(theming)
-        ? theming.defaultTheme
-        : 'Default'
-      const resolvedThemeName =
-        stored.themeName !== undefined && stored.themeName !== ''
-          ? stored.themeName
-          : fallbackName
-      const resolvedCustomTheme =
-        stored.customTheme === undefined ? null : stored.customTheme
-      const resolvedCustomJson =
-        resolvedThemeName === 'custom' && resolvedCustomTheme !== null
-          ? JSON.stringify(resolvedCustomTheme, null, 2)
-          : ''
       setThemeJsonError(null)
       setPendingImport(null)
       setImportError(null)
       setImportStatus(null)
-      setSettings({
-        fontSize:
-          stored.fontSize != null &&
-          stored.fontSize !== 0 &&
-          !Number.isNaN(stored.fontSize)
-            ? stored.fontSize
-            : defaultSettings.fontSize,
-        fontFamily:
-          stored.fontFamily != null && stored.fontFamily !== ''
-            ? stored.fontFamily
-            : defaultSettings.fontFamily,
-        cursorBlink: stored.cursorBlink ?? defaultSettings.cursorBlink,
-        scrollback:
-          stored.scrollback != null &&
-          stored.scrollback !== 0 &&
-          !Number.isNaN(stored.scrollback)
-            ? stored.scrollback
-            : defaultSettings.scrollback,
-        tabStopWidth:
-          stored.tabStopWidth != null &&
-          stored.tabStopWidth !== 0 &&
-          !Number.isNaN(stored.tabStopWidth)
-            ? stored.tabStopWidth
-            : defaultSettings.tabStopWidth,
-        bellStyle: (stored.bellStyle as 'sound' | 'none') || 'none',
-        clipboardAutoSelectToCopy:
-          stored.clipboardAutoSelectToCopy ??
-          defaultSettings.clipboardAutoSelectToCopy,
-        clipboardEnableMiddleClickPaste:
-          stored.clipboardEnableMiddleClickPaste ??
-          defaultSettings.clipboardEnableMiddleClickPaste,
-        clipboardEnableKeyboardShortcuts:
-          stored.clipboardEnableKeyboardShortcuts ??
-          defaultSettings.clipboardEnableKeyboardShortcuts,
-        keyboardCapture:
-          stored.keyboardCapture || defaultSettings.keyboardCapture,
-        shiftEnterNewline:
-          stored.shiftEnterNewline ?? clientConfig().terminal.shiftEnterNewline,
-        promptSounds: stored.promptSounds
-          ? {
-              enabled:
-                stored.promptSounds.enabled ??
-                defaultSettings.promptSounds.enabled,
-              severities: {
-                info:
-                  stored.promptSounds.severities?.info ??
-                  defaultSettings.promptSounds.severities.info,
-                warning:
-                  stored.promptSounds.severities?.warning ??
-                  defaultSettings.promptSounds.severities.warning,
-                error:
-                  stored.promptSounds.severities?.error ??
-                  defaultSettings.promptSounds.severities.error,
-                success:
-                  stored.promptSounds.severities?.success ??
-                  defaultSettings.promptSounds.severities.success
-              }
-            }
-          : defaultSettings.promptSounds,
-        themeName: resolvedThemeName,
-        customThemeJson: resolvedCustomJson,
-        customTheme: resolvedCustomTheme
-      })
+      setSettings(formFromStoredSettings(stored))
     }
   })
 
@@ -467,7 +472,7 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
               <select
                 name="cursorBlink"
                 class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                value={settings().cursorBlink ? 'true' : 'false'}
+                value={boolToSelectValue(settings().cursorBlink)}
                 onChange={(e) =>
                   updateSetting('cursorBlink', e.currentTarget.value === 'true')
                 }
@@ -686,9 +691,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                 <select
                   name="clipboardAutoSelectToCopy"
                   class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  value={
-                    settings().clipboardAutoSelectToCopy ? 'true' : 'false'
-                  }
+                  value={boolToSelectValue(
+                    settings().clipboardAutoSelectToCopy
+                  )}
                   onChange={(e) =>
                     updateSetting(
                       'clipboardAutoSelectToCopy',
@@ -709,11 +714,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                 <select
                   name="clipboardEnableMiddleClickPaste"
                   class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  value={
+                  value={boolToSelectValue(
                     settings().clipboardEnableMiddleClickPaste
-                      ? 'true'
-                      : 'false'
-                  }
+                  )}
                   onChange={(e) =>
                     updateSetting(
                       'clipboardEnableMiddleClickPaste',
@@ -734,11 +737,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                 <select
                   name="clipboardEnableKeyboardShortcuts"
                   class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  value={
+                  value={boolToSelectValue(
                     settings().clipboardEnableKeyboardShortcuts
-                      ? 'true'
-                      : 'false'
-                  }
+                  )}
                   onChange={(e) =>
                     updateSetting(
                       'clipboardEnableKeyboardShortcuts',
@@ -785,9 +786,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                 <select
                   name="keyboardCaptureEscape"
                   class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  value={
-                    settings().keyboardCapture.captureEscape ? 'true' : 'false'
-                  }
+                  value={boolToSelectValue(
+                    settings().keyboardCapture.captureEscape
+                  )}
                   onChange={(e) =>
                     updateSetting('keyboardCapture', {
                       ...settings().keyboardCapture,
@@ -809,7 +810,7 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                 <select
                   name="shiftEnterNewline"
                   class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  value={settings().shiftEnterNewline ? 'true' : 'false'}
+                  value={boolToSelectValue(settings().shiftEnterNewline)}
                   onChange={(e) =>
                     updateSetting(
                       'shiftEnterNewline',
@@ -831,9 +832,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                 <select
                   name="keyboardCaptureCtrlB"
                   class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  value={
-                    settings().keyboardCapture.captureCtrlB ? 'true' : 'false'
-                  }
+                  value={boolToSelectValue(
+                    settings().keyboardCapture.captureCtrlB
+                  )}
                   onChange={(e) =>
                     updateSetting('keyboardCapture', {
                       ...settings().keyboardCapture,
@@ -907,7 +908,7 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                 <select
                   name="promptSoundsEnabled"
                   class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                  value={settings().promptSounds.enabled ? 'true' : 'false'}
+                  value={boolToSelectValue(settings().promptSounds.enabled)}
                   onChange={(e) => {
                     const enabled = e.currentTarget.value === 'true'
                     updateSetting('promptSounds', {
@@ -937,11 +938,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                   <div class="flex items-center gap-2">
                     <select
                       class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                      value={
+                      value={boolToSelectValue(
                         settings().promptSounds.severities.info
-                          ? 'true'
-                          : 'false'
-                      }
+                      )}
                       onChange={(e) =>
                         updateSetting('promptSounds', {
                           ...settings().promptSounds,
@@ -974,11 +973,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                   <div class="flex items-center gap-2">
                     <select
                       class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                      value={
+                      value={boolToSelectValue(
                         settings().promptSounds.severities.warning
-                          ? 'true'
-                          : 'false'
-                      }
+                      )}
                       onChange={(e) =>
                         updateSetting('promptSounds', {
                           ...settings().promptSounds,
@@ -1011,11 +1008,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                   <div class="flex items-center gap-2">
                     <select
                       class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                      value={
+                      value={boolToSelectValue(
                         settings().promptSounds.severities.error
-                          ? 'true'
-                          : 'false'
-                      }
+                      )}
                       onChange={(e) =>
                         updateSetting('promptSounds', {
                           ...settings().promptSounds,
@@ -1048,11 +1043,9 @@ export const TerminalSettingsModal: Component<TerminalSettingsModalProps> = (
                   <div class="flex items-center gap-2">
                     <select
                       class="block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
-                      value={
+                      value={boolToSelectValue(
                         settings().promptSounds.severities.success
-                          ? 'true'
-                          : 'false'
-                      }
+                      )}
                       onChange={(e) =>
                         updateSetting('promptSounds', {
                           ...settings().promptSounds,
