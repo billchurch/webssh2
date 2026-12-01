@@ -14,11 +14,11 @@ import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const builtClient = path.join(root, 'client/public/client.htm')
+const builtClient = path.join(root, '../dist/public/client.htm')
 
 const templates = ['client/src/client.htm', 'client/src/index.html']
 if (fs.existsSync(builtClient)) {
-  templates.push('client/public/client.htm')
+  templates.push('../dist/public/client.htm')
 }
 
 // Script types the browser never executes, so CSP does not apply to them

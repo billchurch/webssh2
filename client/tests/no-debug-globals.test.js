@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const srcDir = path.join(root, 'client/src')
-const publicDir = path.join(root, 'client/public')
+const publicDir = path.join(root, '../dist/public')
 
 const FORBIDDEN = [
   /webssh2Socket/,

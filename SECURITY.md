@@ -260,69 +260,50 @@ restart. Run the server under a supervisor that restarts it: a Docker or
 Compose restart policy (`--restart unless-stopped`), systemd `Restart=always`,
 or a Kubernetes Deployment.
 
-## Client bundle integrity verification
+## Client bundle provenance
 
-This gateway serves a pre-built browser bundle from the `webssh2_client` npm
-package (`node_modules/webssh2_client/client/public`). To ensure the bytes we
-ship match the bytes the client project built and published, CI verifies the
-bundle's integrity **and provenance** before it can reach operators.
+The browser client is built from source in this repository, in the same
+commit as the server: `client/` is an npm workspace, and `npm run build`
+builds it into `dist/public` before compiling the server. The server serves
+that directory and nothing else; it never imports client code, and both the
+static mounts and the dynamic `client.htm` response read from it.
 
-The verification (`npm run security:verify-bundle`, implemented in
-`scripts/verify-client-bundle.ts`) does the following:
+Until 6.x served the in-repo build, the client came from the separate
+`webssh2_client` npm package, and CI verified that package's bundle against
+the client project's attested release checksums. That cross-repo check
+(`scripts/verify-client-bundle.ts`, the `verify-client-bundle` CI job and the
+pre-push check in `docker-publish.yml`) was retired with the package: the
+bundle no longer crosses a repository or registry boundary, so it has no
+external release to verify against.
 
-1. Resolves the pinned `webssh2_client` version from `package-lock.json`
-   (exact-pinned, lockfile-anchored) and rejects anything below `5.1.0` — the
-   first release carrying both `checksums.txt` and a sigstore attestation.
-2. Downloads `checksums.txt` from the matching `v<version>` GitHub release over
-   HTTPS, fail-closed and size-capped.
-3. Verifies the file's sigstore attestation with `gh attestation verify`,
-   pinned via `--cert-identity` to the client's release workflow on its signing
-   ref:
-   `https://github.com/billchurch/webssh2_client/.github/workflows/release.yml@refs/heads/main`.
-   Pinning the certificate identity (not just `--repo`) is what proves the file
-   was produced by the expected workflow — a bare `--repo` check would pass for
-   any attestation from the repository, including one minted by a malicious
-   workflow.
-4. Parses the attested `public/` records as a strict manifest, rejects unsafe or
-   duplicate paths, and requires the installed static tree to contain exactly
-   those regular files. Extra files, missing files, symlinks, and special files
-   fail closed before every listed file is verified with `sha256sum -c`.
-5. Runs `npm audit signatures` for registry-side signature verification across
-   the dependency tree (fails on invalid signatures, not on absent provenance).
+What covers the client now:
 
-The server locates the dependency with Node's package metadata resolver and
-never imports the `webssh2_client` entrypoint. Both the static mounts and the
-dynamic `client.htm` response read from that same data-only `public` directory,
-so unverified package-root JavaScript is not evaluated by the gateway process.
-
-### Where it runs
-
-- **CI (`ci.yml`)**: a dedicated `verify-client-bundle` job runs the full check.
-  It is skipped on fork and dependabot pull requests (read-only token / withheld
-  secrets); the same-repo and main-branch runs are the gate of record. A
-  negative-control step asserts that a deliberately wrong signer identity is
-  rejected, so a `gh` behavior change cannot silently weaken the pin.
-- **Image publish (`docker-publish.yml`)**: the bundle is extracted from the
-  built image and verified pre-push, so the exact bytes shipped in the Docker
-  image — not just the CI runner's `node_modules` — are gated. This runs once
-  (the bundle is architecture-independent).
-
-### Failure policy and overrides
-
-Tamper-class failures (attestation mismatch, checksum mismatch, missing asset on
-a `>= 5.1.0` release, invalid registry signature) always fail closed.
-
-Network downloads are retried with bounded exponential backoff. If the GitHub
-release CDN, the Attestations API, or the Rekor transparency log is genuinely
-unreachable after retries, the failure is classified as an **outage** rather
-than tamper. An outage — and only an outage — may be bypassed by a maintainer
-re-running the workflow with the `bundle_verify_outage_override` input set,
-which exposes `WEBSSH2_BUNDLE_VERIFY_OUTAGE_OVERRIDE=true` to the script. The
-bypass is recorded in the run's logs and actor; tamper failures are never
-bypassable.
-
-The script also honors `WEBSSH2_CLIENT_DIR` to point verification at a bundle
-extracted from elsewhere (used for the Docker image check).
+- **Same review and checks as the server.** Client source, its lockfile
+  entries (in the root `package-lock.json`) and its build configuration are
+  reviewed in the same pull requests, and `ci.yml` lints, typechecks, builds
+  and tests both.
+- **Dependency gates.** `npm audit --audit-level=high`, the client audit gate
+  (`client/scripts/audit-gate.mjs`), Trivy and GitHub Dependency Review run
+  over the whole lockfile, and `npm audit signatures` verifies registry
+  signatures across the dependency tree in `build-lint-test`.
+- **Built inside the image.** The Docker builder stage builds the client from
+  the checked-out source. Lifecycle scripts are disabled for the install, but
+  the build tooling itself (Vite, Rolldown, Tailwind and their plugins) runs
+  during the build, as it did in the client repository's CI before the fold.
+  The controls on that code are the lockfile, the seven-day quarantine, the
+  audit gates and registry signatures. The tooling (all of the workspace's
+  `devDependencies`) is pruned and never reaches the runtime image, which
+  carries only the built `dist/public`; the image build fails if the main
+  client build packages survive the prune.
+- **No write token during the release build.** `release-please.yml` builds
+  and packages the release tarball in a job with a read-only token and no
+  stored credentials, and a separate job uploads it to the release.
+- **Banner from the commit, not the clock.** The bundle banner carries the
+  commit sha and commit date (`GIT_SHA` / `GIT_COMMIT_DATE` in the image
+  build, else git, else fixed defaults), never the build time, so builds of
+  one commit with the same sha string give the same bundle. The short sha's
+  length can differ between clones, so builds from different checkouts can
+  differ in the banner.
 
 ## Credential POST CSRF protection
 
@@ -501,7 +482,7 @@ This vulnerability affects the `fromJSON` and `fromCrossJSON` functions in clien
 
 **Why we are not affected:**
 
-- webssh2_client is a plain Solid.js SPA, not a Solid Start application
+- The browser client (`client/`, formerly `webssh2_client`) is a plain Solid.js SPA, not a Solid Start application
 - No `"use server"` directives or server functions are used
 - All client-server communication uses Socket.IO's native JSON serialization
 - seroval is only a transitive dependency and is not directly imported or used

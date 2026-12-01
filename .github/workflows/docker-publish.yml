@@ -16,13 +16,6 @@ on:
         default: ''
         required: false
         type: string
-      bundle_verify_outage_override:
-        description: >-
-          Bypass client-bundle verification ONLY for a confirmed GitHub
-          release / Attestations / Rekor outage. Tamper failures still block.
-        default: false
-        required: false
-        type: boolean
   release:
     types:
       - published
@@ -38,6 +31,7 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'app/**'
+      - 'client/**'
       - 'index.ts'
       - 'types/**'
       - 'scripts/**'
@@ -203,6 +197,18 @@ jobs:
             type=ref,event=branch,enable=${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref != 'refs/heads/main' }}
             type=sha
 
+      # The browser client is built from client/ inside the image; its banner
+      # carries the commit sha and date. The build context has no .git, so
+      # pass them in (client/client/src/build-info.mjs validates both).
+      - name: Resolve client build info
+        id: build_info
+        run: |
+          set -euo pipefail
+          {
+            echo "git_sha=$(git rev-parse --short HEAD)"
+            echo "git_commit_date=$(git log -1 --format=%cI HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
       # PHASE 1 (do not merge with the push build — keeps the Trivy gate
       # fail-closed: scan must pass BEFORE anything is pushed).
       - name: Build image for scan + smoke
@@ -213,6 +219,9 @@ jobs:
           load: true
           platforms: ${{ matrix.platform }}
           tags: local/webssh2:scan
+          build-args: |
+            GIT_SHA=${{ steps.build_info.outputs.git_sha }}
+            GIT_COMMIT_DATE=${{ steps.build_info.outputs.git_commit_date }}
           cache-from: type=gha,scope=publish-${{ matrix.arch }}-${{ github.ref }}
           cache-to: type=gha,mode=max,scope=publish-${{ matrix.arch }}-${{ github.ref }}
 
@@ -253,38 +262,6 @@ jobs:
           docker stop "$CID" || true
           exit 1
 
-      # Verify the bundle baked into the image we are about to push matches the
-      # attested webssh2_client release (issue #547). The bundle is identical
-      # across arches, so this runs once on amd64. Pre-push and fail-closed.
-      - name: Setup Node.js for bundle verification
-        if: matrix.arch == 'amd64'
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-        with:
-          node-version: '^22.23.4'
-          cache: 'npm'
-
-      - name: Install dependencies for bundle verification
-        if: matrix.arch == 'amd64'
-        # Only tsx + the pre-built webssh2_client package are needed; skip
-        # lifecycle scripts (no native builds required for verification).
-        run: npm ci --ignore-scripts
-
-      - name: Extract client bundle from built image
-        if: matrix.arch == 'amd64'
-        run: |
-          set -euo pipefail
-          docker create --name webssh2-bundle-verify local/webssh2:scan
-          docker cp webssh2-bundle-verify:/srv/webssh2/node_modules/webssh2_client/client ./image-client-bundle
-          docker rm webssh2-bundle-verify
-
-      - name: Verify image bundle integrity + provenance
-        if: matrix.arch == 'amd64'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          WEBSSH2_CLIENT_DIR: ${{ github.workspace }}/image-client-bundle
-          WEBSSH2_BUNDLE_VERIFY_OUTAGE_OVERRIDE: ${{ github.event_name == 'workflow_dispatch' && inputs.bundle_verify_outage_override && 'true' || 'false' }}
-        run: npm run security:verify-bundle
-
       # PHASE 2: scan/smoke passed -> push this arch by digest to BOTH registries
       # (gha cache makes this a near-instant re-export, no recompile).
       - name: Build and push by digest
@@ -295,6 +272,9 @@ jobs:
           file: ./Dockerfile
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            GIT_SHA=${{ steps.build_info.outputs.git_sha }}
+            GIT_COMMIT_DATE=${{ steps.build_info.outputs.git_commit_date }}
           outputs: |
             type=image,"name=docker.io/billchurch/webssh2,ghcr.io/billchurch/webssh2",push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=publish-${{ matrix.arch }}-${{ github.ref }}
