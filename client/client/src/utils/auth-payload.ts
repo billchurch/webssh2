@@ -18,5 +18,5 @@ export const mergeAuthPayload = (
   ...base,
   ...(dims.cols > 0 ? { cols: dims.cols } : {}),
   ...(dims.rows > 0 ? { rows: dims.rows } : {}),
-  ...(formData ?? {})
+  ...formData
 })
