@@ -415,7 +415,11 @@ function isWindowsTerminalShape(rec: Record<string, unknown>): boolean {
   )
 }
 
-export function validateThemeJson(input: string): ThemeValidationResult {
+// Parse untrusted theme text into a plain object, refusing oversized,
+// hostile or non-object input
+function parseThemeObject(
+  input: string
+): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
   if (typeof input !== 'string') {
     return { ok: false, error: 'input must be a string' }
   }
@@ -429,10 +433,11 @@ export function validateThemeJson(input: string): ThemeValidationResult {
   // Reject prototype-pollution payloads up front by scanning the raw text.
   // JSON.parse's own reviver would silently drop `__proto__`, but we want to
   // refuse the payload entirely so the caller knows the input was hostile.
-  for (const forbidden of FORBIDDEN_KEYS) {
-    if (input.includes(`"${forbidden}"`)) {
-      return { ok: false, error: `forbidden key: ${forbidden}` }
-    }
+  const forbidden = [...FORBIDDEN_KEYS].find((key) =>
+    input.includes(`"${key}"`)
+  )
+  if (forbidden !== undefined) {
+    return { ok: false, error: `forbidden key: ${forbidden}` }
   }
 
   let parsed: unknown
@@ -445,8 +450,47 @@ export function validateThemeJson(input: string): ThemeValidationResult {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { ok: false, error: 'theme must be an object' }
   }
+  return { ok: true, value: parsed as Record<string, unknown> }
+}
 
-  const rec = parsed as Record<string, unknown>
+// Keep only allowlisted keys with hex colour values; any other key or value
+// fails the whole theme
+function pickThemeColors(
+  candidate: Record<string, unknown>
+): ThemeValidationResult {
+  // 1. Reject any key not on the allowlist.
+  const unknownKey = Object.keys(candidate).find(
+    (k) => !THEME_COLOR_KEY_SET.has(k as keyof ITheme)
+  )
+  if (unknownKey !== undefined) {
+    return { ok: false, error: `unknown key: ${unknownKey}` }
+  }
+
+  // 2. Validate values for allowlisted keys only.
+  const out: Record<string, string> = {}
+  for (const key of THEME_COLOR_KEYS) {
+    if (!Object.hasOwn(candidate, key)) {
+      continue
+    }
+    const v = (candidate as Record<keyof ITheme, unknown>)[key]
+    if (typeof v !== 'string' || !HEX.test(v)) {
+      return {
+        ok: false,
+        error: `invalid color value at ${key}: must be #rgb, #rrggbb, or #rrggbbaa`
+      }
+    }
+    out[key] = v
+  }
+
+  return { ok: true, value: out as ITheme }
+}
+
+export function validateThemeJson(input: string): ThemeValidationResult {
+  const parsed = parseThemeObject(input)
+  if (!parsed.ok) {
+    return parsed
+  }
+  const rec = parsed.value
 
   // If the input looks like a Windows Terminal theme, convert key names
   // first; afterwards everything must look like an xterm theme.
@@ -457,29 +501,7 @@ export function validateThemeJson(input: string): ThemeValidationResult {
       >)
     : rec
 
-  // 1. Reject any key not on the allowlist.
-  for (const k of Object.keys(candidate)) {
-    if (!THEME_COLOR_KEY_SET.has(k as keyof ITheme)) {
-      return { ok: false, error: `unknown key: ${k}` }
-    }
-  }
-
-  // 2. Validate values for allowlisted keys only.
-  const out: Record<string, string> = {}
-  for (const key of THEME_COLOR_KEYS) {
-    if (Object.hasOwn(candidate, key)) {
-      const v = (candidate as Record<keyof ITheme, unknown>)[key]
-      if (typeof v !== 'string' || !HEX.test(v)) {
-        return {
-          ok: false,
-          error: `invalid color value at ${key}: must be #rgb, #rrggbb, or #rrggbbaa`
-        }
-      }
-      out[key] = v
-    }
-  }
-
-  return { ok: true, value: out as ITheme }
+  return pickThemeColors(candidate)
 }
 
 export { canonicalizeThemeName }
