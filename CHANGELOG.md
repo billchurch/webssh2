@@ -1,5 +1,17 @@
 # Changelog
 
+## [6.2.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.1.0...webssh2-server-v6.2.0) (2026-12-01)
+
+
+### Features
+
+* serve the in-repo client and drop the webssh2_client dependency ([#624](https://github.com/billchurch/webssh2/issues/624)) ([98ead72](https://github.com/billchurch/webssh2/commit/98ead7292958aeb05a366c37add148ebe9bf767b))
+
+
+### Bug Fixes
+
+* **client:** let the prompt circuit breaker trip ([#629](https://github.com/billchurch/webssh2/issues/629)) ([81c2692](https://github.com/billchurch/webssh2/commit/81c2692bd18c264cb5326fd878a9b090248a471c))
+
 ## [6.1.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.0.1...webssh2-server-v6.1.0) (2026-12-01)
 
 
