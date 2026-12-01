@@ -505,4 +505,79 @@ test.describe('SFTP E2E Tests', () => {
     // Cleanup
     await deleteEntry(page, testFileName)
   })
+
+  // Rows, the path bar and the parent entry are native buttons inside list
+  // items, so the keyboard and the accessible names work without custom
+  // key handlers (SonarCloud S6819/S6847 clean-up)
+  test('should reach and open entries from the keyboard', async () => {
+    // @ts-expect-error - accessing attached page
+    const page = test.info().page as Page
+
+    await waitForSftpAvailable(page)
+    await openFileBrowser(page)
+
+    const stamp = Date.now()
+    const fileName = `test-keyboard-${stamp}.txt`
+    const dirName = `${SFTP_TEST_CONFIG.TEST_DIR_NAME}-kbd-${stamp}`
+    await uploadFile(page, fileName, SFTP_TEST_CONFIG.TEST_FILE_CONTENT)
+    await createFolder(page, dirName)
+
+    // A file row: a named list item holding a button with the same name
+    const escapedFile = fileName.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
+    // eslint-disable-next-line security/detect-non-literal-regexp -- Intentional dynamic matching of test file names
+    const fileLabel = new RegExp(`^File: ${escapedFile}, `)
+    const fileRow = page.getByRole('listitem', { name: fileLabel })
+    const fileButton = fileRow.getByRole('button', { name: fileLabel })
+    await expect(fileButton).toBeVisible({ timeout: TIMEOUTS.ACTION })
+
+    // Enter opens the file's details in a dialog named by its heading
+    const fileInfo = page.getByRole('dialog', { name: 'File Info' })
+    await fileButton.focus()
+    await page.keyboard.press('Enter')
+    await expect(fileInfo).toBeVisible({ timeout: TIMEOUTS.SHORT_WAIT })
+    await fileInfo.getByRole('button', { name: 'Close dialog' }).click()
+    await expect(fileInfo).toBeHidden({ timeout: TIMEOUTS.SHORT_WAIT })
+
+    // Space does too, as on any native button
+    await fileButton.focus()
+    await page.keyboard.press('Space')
+    await expect(fileInfo).toBeVisible({ timeout: TIMEOUTS.SHORT_WAIT })
+    await fileInfo.getByRole('button', { name: 'Close dialog' }).click()
+    await expect(fileInfo).toBeHidden({ timeout: TIMEOUTS.SHORT_WAIT })
+
+    // Tab moves from the row to its own Download button
+    await fileButton.focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: `Download ${fileName}` })).toBeFocused()
+
+    // Enter on a folder row opens the folder; the parent entry goes back up
+    const startPath = await getCurrentPath(page)
+    await page.getByRole('button', { name: `Folder: ${dirName}` }).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: /^Current path: / })).toContainText(dirName, {
+      timeout: TIMEOUTS.CONNECTION,
+    })
+    await page
+      .getByRole('list', { name: /^Directory contents/ })
+      .getByRole('button', { name: 'Go to parent directory' })
+      .focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: /^Current path: / })).toHaveText(startPath, {
+      timeout: TIMEOUTS.CONNECTION,
+    })
+
+    // Enter on the path bar turns it into the path input; Escape in the
+    // input cancels. (The input's autofocus does not apply to an element
+    // inserted after load, as before this change, hence press() on it.)
+    await page.getByRole('button', { name: /^Current path: / }).focus()
+    await page.keyboard.press('Enter')
+    const pathInput = page.getByRole('textbox', { name: 'Directory path' })
+    await expect(pathInput).toBeVisible({ timeout: TIMEOUTS.SHORT_WAIT })
+    await pathInput.press('Escape')
+    await expect(pathInput).toBeHidden({ timeout: TIMEOUTS.SHORT_WAIT })
+
+    // Cleanup
+    await deleteEntry(page, fileName)
+    await deleteEntry(page, dirName)
+  })
 })
