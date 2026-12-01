@@ -53,7 +53,7 @@
     "socket.io-client": "^4.8.3",
     "solid-js": "^1.9.16",
     "tailwindcss": "4.3.3",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "vite": "^8.1.6",
     "vite-bundle-visualizer": "^1.2.1",
     "vite-plugin-solid": "^2.11.12"
