@@ -748,6 +748,52 @@ Only first-party source maps are processed, so practical exposure was nil.
 | Our exposure | Dev toolchain only — `vitest` → `vite`. The project never runs the vite dev server, and vite is not in the runtime image |
 | Status | **Remediated 2026-10-20** — the stale `vite` override was dropped in #589, so `vitest` now resolves the patched `vite` 8.3.3 |
 
+## December 2026 npm audit findings (engine.io, cross-spawn)
+
+On 2026-12-01 (UTC) two advisories made `npm audit --audit-level=high` fail on
+`main`. Both fix releases are inside the 7-day quarantine and were adopted
+under the CVE exception after checking them:
+
+- **engine.io 6.6.12** (published 2026-11-19) was published by GitHub Actions
+  trusted publishing, approved by `darrachequesne` (the Socket.IO maintainer
+  who approved 6.6.10), with SLSA provenance. The tarball diff from 6.6.10
+  touches only `build/` (server, socket, userver, uWS polling), the README and
+  `wrapper.mjs`. It adds no dependencies, no lifecycle scripts and no network
+  or process calls. The upgrade fix attaches the `error` handler to the
+  upgrade socket at once, instead of only inside the destroy timeout.
+- **cross-spawn 7.1.0** (published 2026-11-28) was published by `satazor`,
+  the package's sole maintainer, who also published 7.0.6. The diff touches
+  only `lib/parse.js`, `lib/util/escape.js`, `lib/util/readShebang.js`, the
+  README and `package.json` (the `files` list and jest config). It adds no
+  dependencies or lifecycle scripts. The fix escapes batch-file commands and
+  arguments for `cmd.exe` and rejects line breaks. 7.1.2 was also available
+  within eslint's `^7.0.6` range, but the override pins the release the
+  advisory names as fixed rather than a newer one.
+
+### GHSA-v775-f652-7rv6 / CVE-2026-137200 (Engine.IO DoS via unhandled upgrade error)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: an error on a WebSocket upgrade socket goes unhandled and crashes the process |
+| Affected versions | < 6.6.12 (HIGH) |
+| Our exposure | **Production**: `socket.io@4.8.3` → `engine.io@6.6.10`, pinned by our own `overrides` |
+| Status | **Remediated 2026-11-30**: `overrides` bumped to `engine.io@6.6.12` |
+
+Reachable by any client that can reach the Socket.IO endpoint, so treated as
+direct exploit exposure (24-hour SLA).
+
+### GHSA-ghv9-86vm-4v8m / CVE-2026-137199 (cross-spawn command injection with batch files on Windows)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Command injection when spawning `.bat` / `.cmd` files through `cmd.exe` on Windows |
+| Affected versions | 7.0.0 – 7.0.6 and < 6.0.7 (CRITICAL) |
+| Our exposure | Dev toolchain only: `eslint` → `cross-spawn@7.0.6`. Not in the runtime image, and only exploitable on Windows |
+| Status | **Remediated 2026-11-30**: new `overrides` pin `cross-spawn@7.1.0` |
+
+Practical exposure was nil: eslint spawns no batch files with untrusted
+arguments, and CI and the Docker image run on Linux.
+
 ---
 
 ## Bundled-npm findings in the runtime image (Trivy, 2026-08-18)
