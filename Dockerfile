@@ -85,9 +85,13 @@ WORKDIR /srv/webssh2
 # the runtime image for the operator host-key CLI (npm run hostkeys:prod).
 # Pinned exact per supply-chain policy; bump deliberately.
 # ca-certificates-bundle is upgraded so the system trust store tracks Alpine's
-# latest CA bundle between base-image digest bumps.
+# latest CA bundle between base-image digest bumps. busybox, busybox-binsh,
+# ssl_client, libcrypto3 and libssl3 are upgraded from Alpine's repos for HIGH
+# CVEs that the newest node:22-alpine digest does not yet carry fixes for
+# (SECURITY.md → "Base-image and bundled-npm tar findings (2026-12-02)").
 RUN apk add --no-cache tini \
   && apk upgrade --no-cache ca-certificates-bundle \
+       busybox busybox-binsh ssl_client libcrypto3 libssl3 \
   && npm install -g --ignore-scripts npm@11.21.2 \
   && npm cache clean --force
 
