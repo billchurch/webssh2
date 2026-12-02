@@ -729,7 +729,7 @@ Only first-party source maps are processed, so practical exposure was nil.
 | Our exposure | Dev toolchain only — `vitest` → `vite`. The project never runs the vite dev server, and vite is not in the runtime image |
 | Status | **Remediated 2026-10-20** — the stale `vite` override was dropped in #589, so `vitest` now resolves the patched `vite` 8.3.3 |
 
-## December 2026 npm audit findings (engine.io, cross-spawn)
+## December 2026 npm audit findings (engine.io, cross-spawn, ws)
 
 On 2026-12-01 (UTC) two advisories made `npm audit --audit-level=high` fail on
 `main`. engine.io 6.6.12 is 12 days old, outside the 7-day quarantine, so it
@@ -776,6 +776,35 @@ direct exploit exposure (24-hour SLA).
 
 Practical exposure was nil: eslint spawns no batch files with untrusted
 arguments, and CI and the Docker image run on Linux.
+
+### GHSA-37g9-w4hg-h9qr (ws memory exhaustion via unbounded automatic pongs)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: a peer floods Ping frames while not reading, so the server buffers automatic Pong replies until it runs out of memory |
+| Affected versions | 8.0.0 – < 8.23.0, < 7.5.14, < 6.2.7, < 5.2.8 (HIGH) |
+| Our exposure | **Production**: `socket.io@4.8.3` → `engine.io@6.6.12` and `socket.io-adapter@2.5.8` → `ws@8.21.1` (dev: the client workspace's `socket.io-client` → `engine.io-client@6.6.8` → the same `ws`) |
+| Status | **Remediated 2026-12-02**: new `overrides` pin `ws@8.23.0` |
+
+The advisory was published 2026-12-01 and made `npm audit --audit-level=high`
+fail on `main`. ws is webssh2's live WebSocket server and `autoPong` is on by
+default, so any client that can reach the Socket.IO endpoint can trigger it:
+treated as direct exploit exposure (24-hour SLA). No released engine.io or
+socket.io-adapter accepts ws 8.23 (both still ask for `~8.21.0`), so an exact
+override is the fix. ws 8.23.0 keeps the 8.x API; it adds the
+`maxPendingAutoPongs` option (default 60) and terminates a connection that
+exceeds it.
+
+**ws 8.23.0** (published 2026-11-12, outside the quarantine, so no exception is
+needed) was checked before adoption. It was published to npm by `lpinca`, the
+package's sole maintainer, and its `gitHead` (`d3872194`) is the `8.23.0` tag
+of `websockets/ws`, whose GitHub release (by `lpinca`) describes this fix. The
+tarball's `index.js`, `wrapper.mjs` and `lib/` are byte-identical to that tag,
+and it has no lifecycle scripts and no new dependencies. The changes from
+8.22.0 are bug fixes and two performance changes in `lib/`, plus the security
+commit `ace7248f`, which counts pending automatic pongs and terminates the
+socket past the limit. 8.23.1 (2026-11-27) is still inside the quarantine; the
+override pins the release the advisory names as fixed.
 
 ---
 
