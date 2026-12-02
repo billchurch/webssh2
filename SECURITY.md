@@ -1024,6 +1024,90 @@ fixed images ship with the next release.
 
 ---
 
+## Base-image and bundled-npm tar findings (2026-12-02)
+
+On 2026-12-02 the required `docker-image-scan` job on
+[#633](https://github.com/billchurch/webssh2/pull/633) failed on HIGH findings
+that come from the runtime image rather than from that PR
+([run 46964264615](https://github.com/billchurch/webssh2/actions/runs/46964264615/job/143760619450)):
+seven in Alpine packages of the pinned `node:22-alpine` digest, and 17 in
+`tar` 7.5.22, which is vendored inside the global `npm@11.21.2` that the
+runtime stage installs. Tracked in
+[#634](https://github.com/billchurch/webssh2/issues/634).
+
+### Alpine packages
+
+| CVE | Package | Fixed in | Resolution |
+| --- | --- | --- | --- |
+| CVE-2026-140044 (BusyBox httpd information disclosure) | `busybox`, `busybox-binsh`, `ssl_client` 1.37.0-r31 | 1.37.0-r32 | **Fixed**: `apk upgrade` in the runtime stage |
+| CVE-2026-107494 (OpenSSL QUIC DoS, unbounded frame queueing) | `libcrypto3`, `libssl3` 3.5.9-r0 | 3.5.10-r0 | **Fixed**: same `apk upgrade` |
+| CVE-2026-124709 (OpenSSL QUIC DoS, stream memory leak) | `libcrypto3`, `libssl3` 3.5.9-r0 | 3.5.9-r2 | **Fixed**: same `apk upgrade` (3.5.10-r0) |
+
+The newest `node:22-alpine` digest on 2026-12-02
+(`sha256:1314fb30…`, Alpine 3.24.4) still ships `busybox` 1.37.0-r31 and
+`openssl` 3.5.9-r0, so a digest bump would not clear them. The runtime stage
+now runs `apk upgrade --no-cache` for these five packages next to
+`ca-certificates-bundle`. These are HIGH CVE fixes, so the quarantine is
+waived. `apk policy` in the built image shows each upgraded version coming
+from Alpine's own `https://dl-cdn.alpinelinux.org/alpine/v3.24/main`, the only
+repositories configured in the image (`main` and `community`). Practical
+exposure was low: the image runs no BusyBox `httpd`, and nothing in it speaks
+QUIC. Renovate's next digest bump will carry the same versions, and the
+upgrade line can be trimmed then.
+
+### Bundled-npm `tar` 7.5.22
+
+| CVE | GHSA | Fixed in | Class |
+| --- | --- | --- | --- |
+| CVE-2026-140234 | GHSA-wpwg-r92p-fjjh | 8.0.0 | NUL-byte name truncation: name differentials, async crash |
+| CVE-2026-140235 | GHSA-rgjp-p5j7-w36x | 8.0.0 | PAX header parsed by newline: record dropping, forged fields |
+| CVE-2026-140236 | GHSA-qv2w-fc3h-pm27 | 8.0.0 | PAX/GNU size framing differential |
+| CVE-2026-140238 | GHSA-mpg7-vg3p-wc3m | 8.0.0 | PAX newline injection: entry-attribute forgery |
+| CVE-2026-140239 | GHSA-ffhw-4r4q-5cwv | 8.0.0 | Global PAX header injects `linkpath`, bypassing strict mode |
+| CVE-2026-140240 | GHSA-7c32-79xj-j3jp | 8.0.2 | Path-reservation bookkeeping exhausts memory or CPU |
+| CVE-2026-140241 | GHSA-72fp-85cc-g945 | 8.0.0 | Uncaught exception on a zstd magic header without native zstd |
+| CVE-2026-140242 | GHSA-ph3c-p786-j4rp | 7.5.24 | Non-finite PAX size: entry loss, uncaught exception |
+| CVE-2026-140244 | GHSA-mhqm-9wj8-w7r4 | 8.0.0 | Symlink containment bypass (nested symlink + `..`) |
+| CVE-2026-140245 | GHSA-jmj2-9c5q-vw73 | 8.0.0 | Symlink containment bypass (entry path ending in `/.`) |
+| CVE-2026-140246 | GHSA-hqgx-p3r3-2cfg | 8.0.0 | Symlink escape via backslash separator |
+| CVE-2026-140247 | GHSA-gvrf-jx37-rjv5 | 8.0.0 | Lexical symlink check: `..` after an in-archive symlink |
+| CVE-2026-140248 | GHSA-6wwr-g865-f46r | 8.0.0 | Nested symlink target escapes the extraction root |
+| CVE-2026-140249 | GHSA-4pf9-5fpx-xmr6 | 8.0.0 | Symlink chain escapes the extraction directory |
+| CVE-2026-140250 | GHSA-3wwj-8j6r-q339 | 8.0.0 | Chained symlinks escape the extraction directory |
+| CVE-2026-140251 | GHSA-98v3-7xjr-fg83 | 8.0.0 | Async extraction deadlock on self-relative `linkpath` |
+| CVE-2026-140252 | GHSA-25mm-r35j-6hgm | 8.0.0 | `UnpackSync` never completes after a failing entry |
+| CVE-2026-140230 | GHSA-xm6h-2993-3ch9 | 8.0.0 | Quadratic memory in `PathReservations.getDirs()` (not yet in Trivy's DB) |
+| CVE-2026-140231 | GHSA-9hmx-4f52-v64x | 8.0.0 | Decompression buffered without backpressure (not yet in Trivy's DB) |
+
+All are HIGH. Resolution: **suppressed** in `.trivyignore`, because no npm
+release vendors a fixed `tar` yet.
+
+**No fixed npm release:** `tar` 8.0.0 was published 2026-11-28. The newest
+npm releases, 11.21.3 and 12.2.3 (`latest`), both from 2026-11-18, vendor
+`tar` 7.5.22 (checked in their `npm pack` tarballs); every npm line declares
+`tar@^7.5.22`. No 7.5.24 backport has been vendored either.
+
+**Why none is exploitable in the image:** every advisory needs node-tar to
+parse or extract an attacker-supplied archive. The only `tar` in the image is
+npm's own copy at `/usr/local/lib/node_modules/npm/node_modules/tar`; the
+application's `node_modules` has none, and the application never imports from
+npm's directory. npm uses `tar` only to pack and unpack package tarballs
+(`install`, `ci`, `pack`, `publish`, the cache). The only supported
+in-container npm use is the operator's `npm run hostkeys:prod`, which runs
+`node dist/scripts/host-key-seed.js` and reads no tarball. Running it requires
+`docker exec` access to the container, which already exceeds anything a
+malicious archive could gain, and no code path in the image fetches or
+extracts untrusted tarballs. The two DoS findings not yet in Trivy's database
+(CVE-2026-140230, CVE-2026-140231) share this exposure and are suppressed with
+the rest, so a Trivy DB update does not break the gate again.
+
+**Re-evaluate on each npm release:** once an npm release that vendors
+`tar` >= 8.0.2 clears the quarantine (or sooner, under the CVE exception),
+bump the Dockerfile npm pin and remove the 19 `tar` entries from
+`.trivyignore`.
+
+---
+
 ## Shai-hulud 2.0 supply chain risk
 
 As of 2026-01-27, automated checks for Shai-hulud 2.0 indicators of compromise (IoCs) found **no evidence of compromise** in this repository.
