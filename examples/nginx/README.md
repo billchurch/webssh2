@@ -6,14 +6,14 @@ This folder demonstrates how to front the published `ghcr.io/billchurch/webssh2`
 
 - `docker-compose.yml` — three services on a private bridge network: `certgen` (a one-shot init that creates the TLS pair if it is missing), `webssh2`, and `nginx`, which starts once `certgen` has finished.
 - `nginx.conf` — the proxy's default virtual host: it terminates TLS, enables HTTP/1.1 + WebSocket upgrades, and forwards requests to the WebSSH2 container listening on port `2222`.
-- `gen-cert.sh` — writes `certs/fullchain.pem` and `certs/privkey.pem`, a self-signed certificate and RSA 2048 key for `localhost` with SAN entries for `localhost` and `127.0.0.1`, valid for 365 days. It does nothing when both files already exist.
+- `gen-cert.sh` — writes `certs/fullchain.pem` and `certs/privkey.pem`, a self-signed certificate and RSA 2048 key for `localhost` with SAN entries for `localhost` and `127.0.0.1`, valid for 365 days. The certificate is a leaf (`CA:FALSE`), never a CA. The script does nothing when both files already exist, and stops with an error if only one does, so it never replaces a certificate you put there.
 - `certs/` — where the generated pair lives. Git ignores everything in it (and any `*.pem` in this folder), so the key is never committed.
 
 ## Prerequisites
 
 - Docker Engine 24+ with Compose V2 (`docker compose`) enabled.
 - A recent clone of this repository to provide the example files.
-- Optional: add the generated `certs/fullchain.pem` to your local trust store to avoid browser warnings when testing.
+- Optional: add the generated `certs/fullchain.pem` to your local trust store to avoid browser warnings when testing. Remove it from the trust store when you are done; anyone who can read `certs/privkey.pem` can impersonate `localhost` to that machine.
 
 ## Running the stack
 
@@ -27,7 +27,7 @@ PUID=$(id -u) PGID=$(id -g) docker compose up -d
 
 On the first run the `certgen` service prints `gen-cert: wrote a new self-signed pair for localhost`; on later runs it leaves the existing pair alone. It uses the `openssl` already in the Nginx image and needs no network access.
 
-The `PUID`/`PGID` variables default to `1000`. Set them on the CLI (as shown) so the generated files belong to your user. After the containers are healthy, browse to `https://localhost/ssh`. Because TLS is self-signed, accept the warning or import `certs/fullchain.pem` into your trust store. To check the chain from the command line:
+The `PUID`/`PGID` variables default to `1000`. Set them on the CLI (as shown) so the generated files belong to your user. On Linux this matters: `certgen` runs as `PUID:PGID`, and if that user can't write to `certs/` it fails and `nginx` doesn't start. After the containers are healthy, browse to `https://localhost/ssh`. Because TLS is self-signed, accept the warning or import `certs/fullchain.pem` into your trust store. To check the chain from the command line:
 
 ```bash
 curl --cacert certs/fullchain.pem https://localhost/ssh
@@ -37,14 +37,14 @@ If you have `openssl` on the host, you can run `./gen-cert.sh` yourself instead;
 
 ## Customization tips
 
-- **Certificates**: To use real certificates, put them in `certs/` as `fullchain.pem` and `privkey.pem`; `certgen` keeps any pair it finds. To get a fresh self-signed pair, delete both files and start the stack again. Never commit a private key.
+- **Certificates**: To use real certificates, put them in `certs/` as `fullchain.pem` and `privkey.pem`; `certgen` keeps any pair it finds. To get a fresh self-signed pair, for example after the generated one expires (after 365 days), delete both files and start the stack again. Never commit a private key.
 - **Origins**: Update `WEBSSH2_HTTP_ORIGINS` in `docker-compose.yml` so it matches the external scheme/host exactly (`https://your-domain.example`).
 - **Trusted proxies**: Adjust `WEBSSH2_SSO_TRUSTED_PROXIES` to include the IPs of any reverse proxies that will inject SSO headers.
 - **Ports**: Change the `ports` mapping under the `nginx` service if you need to expose a different host port (e.g., `8443:443`).
 
 ## Earlier versions of this example
 
-Until December 2026 this folder shipped a fixed `fullchain.pem` / `privkey.pem` pair. That key was published with the repository and is withdrawn; see `SECURITY.md`. If you still use those files anywhere, delete them and let the stack generate a new pair.
+Until December 2026 this folder shipped a fixed `fullchain.pem` / `privkey.pem` pair. That key was published with the repository and is withdrawn; see `SECURITY.md`. Its certificate was a CA certificate: if you ever added it to a trust store, remove it (SHA-256 fingerprint `1C:1F:84:BD:…:53:E2:58:36`). If you still use those files anywhere, delete them and let the stack generate a new pair.
 
 ## Tear down
 

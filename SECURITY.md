@@ -1210,15 +1210,20 @@ SonarCloud's secret scanner flagged the key (`secrets:S6706`).
 | | |
 | --- | --- |
 | Affected component | `examples/nginx/` only; neither the npm package nor the Docker images contain it |
-| Vulnerable | No for WebSSH2 itself. The key was a published demo key: nothing trusts its self-signed certificate, and no WebSSH2 code or image uses it. A deployment that copied the example without replacing the pair served TLS with a key anyone can read, so its TLS gave no confidentiality or authentication |
-| Remediation | The pair is removed and withdrawn. The example now generates its own pair per checkout (`examples/nginx/gen-cert.sh`, run by the compose `certgen` service) into the git-ignored `examples/nginx/certs/` |
-| History | Git history keeps the old key. That is harmless, since nothing trusts the certificate, so history is not rewritten |
+| Vulnerable | No for WebSSH2 itself: no WebSSH2 code, npm package or image uses the pair. Yes for two kinds of example users. (1) A deployment that served the example's pair served TLS with a key anyone can read, so its TLS gave no confidentiality or authentication. (2) More seriously, the certificate is an unconstrained CA (`Basic Constraints: critical, CA:TRUE`, no key-usage or name constraints), and the example's README suggested adding it to your trust store. Anyone who did that trusts a root CA whose private key is public: anyone can mint a certificate for any site that machine will accept, and intercept its HTTPS traffic |
+| Remediation | The pair is removed and withdrawn. The example now generates its own pair per checkout (`examples/nginx/gen-cert.sh`, run by the compose `certgen` service) into the git-ignored `examples/nginx/certs/`. The generated certificate is a leaf (`CA:FALSE`, serverAuth only), so trusting it vouches for nothing but itself |
+| History | Git history keeps the old key. Rewriting history would not help: the key has been public since 2025-10-03 and lives in every clone and fork. What protects users is removing the certificate from trust stores, below, so history is not rewritten |
 | Assessed | 2026-12-03 |
 
-If you ran the example with the old files anywhere beyond your own machine,
-replace them: delete `fullchain.pem` and `privkey.pem` and generate a new
-pair, or install a certificate from a real CA. Do not trust a certificate
-with the fingerprint above.
+**If you used the example before this change:**
+
+1. If you ever added its `fullchain.pem` to a trust store (macOS Keychain,
+   Windows certificate store, a Linux CA bundle, Firefox's certificate
+   manager), remove the certificate with the SHA-256 fingerprint above from
+   every one of them. Deleting the files is not enough.
+2. Delete the old `fullchain.pem` and `privkey.pem` wherever you copied
+   them, and let the example generate a new pair, or use a certificate from
+   a real CA.
 
 ---
 
