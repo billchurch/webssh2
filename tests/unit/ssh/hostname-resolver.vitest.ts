@@ -188,29 +188,29 @@ describe('hostname-resolver', () => {
 
     it('checks a hex ::ffff: address as IPv4', () => {
       // ::ffff:a00:1 is 10.0.0.1 and ::ffff:808:808 is 8.8.8.8
-      expect(isIpInSubnets('::ffff:a00:1', [TEST_SUBNETS.PRIVATE_10])).toBe(true)
-      expect(isIpInSubnets('::ffff:808:808', [TEST_SUBNETS.PRIVATE_10])).toBe(false)
+      expect(isIpInSubnets(TEST_IPS.MAPPED_HEX_PRIVATE_10, [TEST_SUBNETS.PRIVATE_10])).toBe(true)
+      expect(isIpInSubnets(TEST_IPS.MAPPED_HEX_PUBLIC_DNS, [TEST_SUBNETS.PRIVATE_10])).toBe(false)
     })
 
     it('does not let an IPv6 rule admit an IPv4 address through its mapped form', () => {
-      expect(isIpInSubnets(`::ffff:${TEST_IPS.PUBLIC_DNS}`, ['::ffff:0:0/96'])).toBe(false)
+      expect(isIpInSubnets(`::ffff:${TEST_IPS.PUBLIC_DNS}`, [TEST_SUBNETS.IPV4_MAPPED_V6])).toBe(false)
     })
 
     it('parses an embedded IPv4 tail in other IPv6 addresses', () => {
       // 64:ff9b::/96 (NAT64) with 10.0.0.1 or 8.8.8.8 embedded
-      expect(isIpInSubnets(`64:ff9b::${TEST_IPS.PRIVATE_10}`, ['64:ff9b::a00:0/104'])).toBe(true)
-      expect(isIpInSubnets(`64:ff9b::${TEST_IPS.PUBLIC_DNS}`, ['64:ff9b::a00:0/104'])).toBe(false)
+      expect(isIpInSubnets(`${TEST_IPS.NAT64_PREFIX}${TEST_IPS.PRIVATE_10}`, [TEST_SUBNETS.NAT64_PRIVATE_10_V6])).toBe(true)
+      expect(isIpInSubnets(`${TEST_IPS.NAT64_PREFIX}${TEST_IPS.PUBLIC_DNS}`, [TEST_SUBNETS.NAT64_PRIVATE_10_V6])).toBe(false)
     })
 
     it('ignores a zone id when matching', () => {
-      expect(isIpInSubnets('fe80::1%eth0', [TEST_SUBNETS.LINK_LOCAL_V6])).toBe(true)
+      expect(isIpInSubnets(TEST_IPS.LINK_LOCAL_V6_ZONE, [TEST_SUBNETS.LINK_LOCAL_V6])).toBe(true)
     })
   })
 
   describe('unwrapIpv4Mapped', () => {
     it('returns the IPv4 address inside a mapped address', () => {
       expect(unwrapIpv4Mapped(`::ffff:${TEST_IPS.LOCALHOST}`)).toBe(TEST_IPS.LOCALHOST)
-      expect(unwrapIpv4Mapped('::FFFF:7f00:1')).toBe(TEST_IPS.LOCALHOST)
+      expect(unwrapIpv4Mapped(TEST_IPS.MAPPED_HEX_LOCALHOST_UPPER)).toBe(TEST_IPS.LOCALHOST)
     })
 
     it('leaves other addresses unchanged', () => {

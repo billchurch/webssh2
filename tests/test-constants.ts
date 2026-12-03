@@ -299,6 +299,8 @@ export const TEST_SUBNETS = {
   UNIQUE_LOCAL_V6: 'fc00::/7', //NOSONAR
   DOCUMENTATION_V6: '2001:db8::/32', //NOSONAR
   DOCUMENTATION_V6_64: '2001:db8::/64', //NOSONAR
+  IPV4_MAPPED_V6: '::ffff:0:0/96', //NOSONAR
+  NAT64_PRIVATE_10_V6: '64:ff9b::a00:0/104', //NOSONAR - NAT64 prefix with 10.0.0.0/8 embedded
   ANY_V6: '::/0' //NOSONAR
 } as const
 
@@ -332,7 +334,16 @@ export const TEST_IPS = {
   DOCUMENTATION_V6_FFFF: '2001:db8::ffff', //NOSONAR
   DOCUMENTATION_V6_SUBNET: '2001:db8:1::1', //NOSONAR
   DOCUMENTATION_V6_SUBNET_ALT: '2001:db8:ffff::1', //NOSONAR
-  DOCUMENTATION_V6_DIFF: '2001:db9::1' //NOSONAR
+  DOCUMENTATION_V6_DIFF: '2001:db9::1', //NOSONAR
+  UNIQUE_LOCAL_V6: 'fd00::5', //NOSONAR
+  UNIQUE_LOCAL_V6_ALT: 'fd00::6', //NOSONAR
+  UNIQUE_LOCAL_V6_ALT_UPPER: 'FD00::6', //NOSONAR
+  LINK_LOCAL_V6_ZONE: 'fe80::1%eth0', //NOSONAR - link-local address with a zone id
+  NAT64_PREFIX: '64:ff9b::', //NOSONAR - NAT64 well-known prefix
+  // IPv4-mapped IPv6 addresses in hex form
+  MAPPED_HEX_PRIVATE_10: '::ffff:a00:1', //NOSONAR - 10.0.0.1
+  MAPPED_HEX_PUBLIC_DNS: '::ffff:808:808', //NOSONAR - 8.8.8.8
+  MAPPED_HEX_LOCALHOST_UPPER: '::FFFF:7f00:1' //NOSONAR - 127.0.0.1
 } as const
 
 // Test wildcards for IPv4

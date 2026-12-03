@@ -113,12 +113,12 @@ describe('validatePath with allowedPaths', () => {
     ])
   })
 
-  describe('absolute allowedPaths: [/srv/data, /tmp]', () => {
-    runCases(['/srv/data', '/tmp'], [
+  describe('absolute allowedPaths: [/srv/data, /opt/share]', () => {
+    runCases(['/srv/data', '/opt/share'], [
       { path: '/srv/data', expected: { ok: '/srv/data' } },
       { path: '/srv/data/', expected: { ok: '/srv/data' } },
       { path: '/srv/data/a/b.txt', expected: { ok: '/srv/data/a/b.txt' } },
-      { path: '/tmp/x', expected: { ok: '/tmp/x' } },
+      { path: '/opt/share/x', expected: { ok: '/opt/share/x' } },
       { path: '/srv/database', expected: { error: 'PATH_FORBIDDEN' } },
       { path: '/srv/data/../secret', expected: { error: 'PATH_FORBIDDEN' } },
       { path: '/srv', expected: { error: 'PATH_FORBIDDEN' } },

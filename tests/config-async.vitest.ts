@@ -17,6 +17,7 @@ import {
   TEST_SECRET_LONG,
   TEST_SESSION_SECRET,
   TEST_IPS,
+  TEST_SUBNETS,
   TEST_CUSTOM_PORTS
 } from './test-constants.js'
 import type * as LoggerModule from '../app/logger.js'
@@ -453,7 +454,7 @@ describe('Config Module - Async Tests', () => {
     it('keeps valid entries and drops invalid ones with a warning', async () => {
       const configManager = requireConfigManager(testEnv)
       configManager.writeConfig({
-        ssh: { basicAuthAllowedHosts: ['host-a.example', 'host-b.example:2222', '10.0.0.0/8', 'bad:port'] }
+        ssh: { basicAuthAllowedHosts: ['host-a.example', 'host-b.example:2222', TEST_SUBNETS.PRIVATE_10, 'bad:port'] }
       })
 
       const config = await loadConfigAsync()
