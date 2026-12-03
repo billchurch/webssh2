@@ -806,6 +806,95 @@ commit `ace7248f`, which counts pending automatic pongs and terminates the
 socket past the limit. 8.23.1 (2026-11-27) is still inside the quarantine; the
 override pins the release the advisory names as fixed.
 
+## December 2026 Dependabot moderates (qs, vitest, minimatch, glob)
+
+Assessed 2026-12-03. Six MODERATE Dependabot alerts were open on `main`
+(30-day patch target). All six are fixed; none is left for dismissal. Every
+fix version is older than the 7-day quarantine, so no exception was needed.
+The lockfile was refreshed with `npm install --before=2026-11-26`, so
+transitive packages resolve to releases outside the quarantine too:
+`path-scurry` stays at 3.0.0 (2026-10-27), not 3.0.1 to 3.0.3 (2026-11-28 and
+2026-11-29). After the change, `npm audit` reports 0 vulnerabilities.
+
+Each release was checked before adoption:
+
+- **qs 6.16.1** (2026-10-14) was published by `ljharb`, who also published 6.16.0,
+  with an npm registry signature. The diff from
+  6.16.0 touches only `lib/` (`parse.js`, `stringify.js`, `utils.js`), the
+  tests, `dist/qs.js`, the docs and devDependencies in `package.json`. It
+  adds no runtime dependencies and no lifecycle scripts.
+- **vitest / @vitest/mocker / @vitest/coverage-v8 4.1.12** (2026-10-15) were
+  published by GitHub Actions trusted publishing from `vitest-dev/vitest`,
+  with SLSA provenance. The `@vitest/mocker` diff touches only `dist/` and
+  the lockstep `@vitest/*` versions in `package.json`. The 4.1.12 release
+  also moves `chai` from 6.2.2 to 6.3.0 (2026-09-30), which is inside
+  `@vitest/expect`'s `^6.2.2` range.
+- **minimatch 11.0.8** (2026-11-11) and **glob 14.0.6** (2026-11-12) were
+  published by GitHub Actions trusted publishing from `isaacs/minimatch` and
+  `isaacs/node-glob` (sole maintainer `isaacs`), with SLSA provenance. Neither
+  adds a lifecycle script. minimatch 11 replaces regular-expression matching
+  with a new dependency, `@isaacs/nonrecursive-glob-match` 1.1.0 (2026-11-05,
+  `isaacs`, no dependencies). glob 14 moves to `minimatch ^11` and
+  `path-scurry ^3`.
+
+Neither minimatch nor glob has a fix on the major version that our
+dependencies ask for (`^10` and `^13`), so both are exact `overrides` outside
+their parents' ranges. They stay only because the toolchain works unchanged on
+them. `lint` (including the client workspace's eslint and `html-validate`),
+`lint:sonar`, `typecheck` and `test` pass. The `lint` and `lint:sonar`
+warnings are identical to `main`. `html-validate` still finds
+`client/client/src/index.html` and fails on a deliberately broken probe page.
+Drop each override once its parents accept the fixed major.
+
+### GHSA-6pq8-jhm2-2vcw (qs.stringify comma-format DoS)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: `qs.stringify` with `arrayFormat: 'comma'` throws an uncaught `TypeError` on array elements with a non-callable own `toString` |
+| Affected versions | 6.7.0 – 6.16.0 (MODERATE) |
+| Our exposure | **Production**: `express` / `body-parser` → `qs@6.16.0`, pinned by our own `overrides` (which `body-parser`'s `^6.16.1` had outgrown) |
+| Status | **Remediated 2026-12-03**: `overrides` bumped to `qs@6.16.1` |
+
+Not exploitable here: express and body-parser only parse with qs, and
+webssh2 never calls `qs.stringify`. Patched anyway because qs is on the
+production path.
+
+### GHSA-qxg6-89mg-rqv8, GHSA-xp26-3454-mjgp (Vitest mock registration code injection, Windows redirect bypass)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Code injection via unauthenticated manual mock registration; Windows backslash traversal that bypasses the redirect allowlist fixed in GHSA-82fw-gwwq-j7x9 |
+| Affected versions | `@vitest/mocker` 2.1.0-beta.7 to < 4.1.12, and 4.1.11 for the bypass (MODERATE) |
+| Our exposure | Dev toolchain only: `vitest@4.1.11` → `@vitest/mocker@4.1.11`. Not in the runtime image |
+| Status | **Remediated 2026-12-03**: `vitest` and `@vitest/coverage-v8` pinned to 4.1.12 together |
+
+Tests run only in CI (on Linux) and on developer machines, never against untrusted mock requests, so
+practical exposure was nil.
+
+### GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249 (minimatch escape() mismatch, globparts amplification DoS)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | `minimatch.escape()` output matches more or less than the literal input; DoS through globparts amplification |
+| Affected versions | 7.4.0 – 11.0.7 and 7.0.0 to < 11.0.1 (MODERATE) |
+| Our exposure | Dev toolchain only: `eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree`, `eslint-plugin-sonarjs` and `glob` → `minimatch@10.2.6` (one hoisted copy, shared with the client workspace). Not in the runtime image |
+| Status | **Remediated 2026-12-03**: new `overrides` pin `minimatch@11.0.8` |
+
+Practical exposure was nil: the patterns are the repo's own lint globs and
+ignore lists, not untrusted input.
+
+### GHSA-qxr8-q827-836c (glob ignore patterns lack the braceExpandMax limit)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: `ignore` patterns skip the `braceExpandMax` limit applied to the main pattern |
+| Affected versions | 13.0.5 – 14.0.5 (MODERATE) |
+| Our exposure | Dev toolchain only: the client workspace's `html-validate` → `glob@13.0.7`. Not in the runtime image |
+| Status | **Remediated 2026-12-03**: new `overrides` pin `glob@14.0.6` |
+
+Practical exposure was nil: `html-validate` gets only the repo's own pattern
+and no untrusted ignore patterns.
+
 ---
 
 ## Bundled-npm findings in the runtime image (Trivy, 2026-08-18)
