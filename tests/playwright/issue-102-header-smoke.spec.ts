@@ -2,7 +2,7 @@
  * Smoke tests for issue #102 — removal of unsafe headerStyle / Tailwind-class
  * injection paths.
  *
- * Spec: webssh2_client/DOCS/superpowers/specs/2026-05-21-issue-102-headerstyle-removal-design.md
+ * Issue: https://github.com/billchurch/webssh2_client/issues/102
  *
  * These smokes verify the boundary between the server (drops `headerStyle` and
  * `header.color` from extraction, preserves prior overrides on legacy-only
