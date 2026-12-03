@@ -3,18 +3,16 @@
 // false rather than stop startup (opt-in rule, ADR 0002; issue #649).
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type * as LoggerModule from '../../app/logger.js'
-import type * as ConfigLoaderModule from '../../app/config/config-loader.js'
 import { loadEnhancedConfig } from '../../app/config.js'
 import type { Config, ConfigValidationError } from '../../app/types/config.js'
 import type { Result } from '../../app/types/result.js'
-import { logTerminalConfigWarning } from '../../app/logger.js'
-import { readConfigFile, type ConfigFileResolution } from '../../app/config/config-loader.js'
+import * as logger from '../../app/logger.js'
+import * as configLoader from '../../app/config/config-loader.js'
 import { SHIFT_ENTER_NEWLINE_SETTING as SETTING } from '../../app/config/terminal-option-parser.js'
 import { TEST_SESSION_SECRET } from '../test-constants.js'
 
 vi.mock('../../app/logger.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof LoggerModule>()
+  const actual = await importOriginal<typeof logger>()
   return {
     ...actual,
     logTerminalConfigWarning: vi.fn()
@@ -22,7 +20,7 @@ vi.mock('../../app/logger.js', async (importOriginal) => {
 })
 
 vi.mock('../../app/config/config-loader.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof ConfigLoaderModule>()
+  const actual = await importOriginal<typeof configLoader>()
   return {
     ...actual,
     readConfigFile: vi.fn()
@@ -31,18 +29,18 @@ vi.mock('../../app/config/config-loader.js', async (importOriginal) => {
 
 const ENV_VAR = 'WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE'
 
-const noFileResolution: ConfigFileResolution = {
+const noFileResolution: configLoader.ConfigFileResolution = {
   location: 'currentWorkingDirectory',
   exists: false,
 }
 
-const fileResolution: ConfigFileResolution = {
+const fileResolution: configLoader.ConfigFileResolution = {
   location: 'currentWorkingDirectory',
   exists: true,
 }
 
 function withConfigFile(content: unknown): void {
-  vi.mocked(readConfigFile).mockResolvedValue({ ok: true, value: JSON.stringify(content) })
+  vi.mocked(configLoader.readConfigFile).mockResolvedValue({ ok: true, value: JSON.stringify(content) })
 }
 
 type LoadResult = Result<Config, ConfigValidationError[]>
@@ -71,8 +69,8 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
         if (result.ok) {
           expect(result.value.options.terminal?.shiftEnterNewline).toBe(false)
         }
-        expect(logTerminalConfigWarning).toHaveBeenCalledTimes(1)
-        expect(logTerminalConfigWarning).toHaveBeenCalledWith(
+        expect(logger.logTerminalConfigWarning).toHaveBeenCalledTimes(1)
+        expect(logger.logTerminalConfigWarning).toHaveBeenCalledWith(
           expect.objectContaining({ source: 'config.json', setting: SETTING })
         )
       }
@@ -85,7 +83,7 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
       if (result.ok) {
         expect(result.value.options.terminal?.shiftEnterNewline).toBe(value)
       }
-      expect(logTerminalConfigWarning).not.toHaveBeenCalled()
+      expect(logger.logTerminalConfigWarning).not.toHaveBeenCalled()
     })
 
     it('does not warn when the setting is absent', async () => {
@@ -96,7 +94,7 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
       if (result.ok) {
         expect(result.value.options.terminal?.shiftEnterNewline).toBe(false)
       }
-      expect(logTerminalConfigWarning).not.toHaveBeenCalled()
+      expect(logger.logTerminalConfigWarning).not.toHaveBeenCalled()
     })
 
     it('still rejects an invalid value in another schema field', async () => {
@@ -117,8 +115,8 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
         if (result.ok) {
           expect(result.value.options.terminal?.shiftEnterNewline).toBe(false)
         }
-        expect(logTerminalConfigWarning).toHaveBeenCalledTimes(1)
-        expect(logTerminalConfigWarning).toHaveBeenCalledWith(
+        expect(logger.logTerminalConfigWarning).toHaveBeenCalledTimes(1)
+        expect(logger.logTerminalConfigWarning).toHaveBeenCalledWith(
           expect.objectContaining({ source: ENV_VAR, setting: SETTING })
         )
       }
@@ -136,7 +134,7 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
       if (result.ok) {
         expect(result.value.options.terminal?.shiftEnterNewline).toBe(expected)
       }
-      expect(logTerminalConfigWarning).not.toHaveBeenCalled()
+      expect(logger.logTerminalConfigWarning).not.toHaveBeenCalled()
     })
 
     it('lets an invalid env value override a valid config.json value with false', async () => {
@@ -149,7 +147,7 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
       if (result.ok) {
         expect(result.value.options.terminal?.shiftEnterNewline).toBe(false)
       }
-      expect(logTerminalConfigWarning).toHaveBeenCalledTimes(1)
+      expect(logger.logTerminalConfigWarning).toHaveBeenCalledTimes(1)
     })
   })
 })
