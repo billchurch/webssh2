@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   evaluateAuthMethodPolicy,
   resolveRequestedAuthMethods,
-  isAuthMethodAllowed
+  isAuthMethodAllowed,
+  hasUsableCredential
 } from '../../../app/auth/auth-method-policy.js'
 import { DEFAULT_AUTH_METHODS, AUTH_METHOD_TOKENS } from '../../../app/constants/index.js'
 import { createAuthMethod } from '../../../app/types/branded.js'
@@ -52,5 +53,20 @@ describe('auth-method-policy', () => {
         'keyboard-interactive'
       )
     ).toBe(false)
+  })
+
+  it('counts a password of only spaces as a password (secrets are never trimmed)', () => {
+    expect(resolveRequestedAuthMethods({ password: '   ' })).toEqual(['password'])
+    expect(hasUsableCredential({ password: '   ' })).toBe(true)
+  })
+
+  it.each([
+    ['a password', { password: 'secret' }, true],
+    ['a private key', { privateKey: 'key' }, true],
+    ['an empty password', { password: '' }, false],
+    ['nothing', {}, false],
+    ['keyboard-interactive alone', { requestedKeyboardInteractive: true }, false]
+  ])('hasUsableCredential with %s is %s', (_label, context, expected) => {
+    expect(hasUsableCredential(context)).toBe(expected)
   })
 })

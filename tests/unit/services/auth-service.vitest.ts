@@ -4,23 +4,22 @@
 
 import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest'
 import { AuthServiceImpl } from '../../../app/services/auth/auth-service.js'
-import type { Credentials } from '../../../app/services/interfaces.js'
 import { createSessionId, createTransferId, type SessionId } from '../../../app/types/branded.js'
 import { TransferManager } from '../../../app/services/sftp/transfer-manager.js'
 import { TEST_USERNAME, TEST_PASSWORD, TEST_PASSWORDS, TEST_SSH } from '../../test-constants.js'
-import { createMockStore, createMockDependencies } from '../../test-utils.js'
+import { createMockStore, createMockDependencies, createTestLogin } from '../../test-utils.js'
 
 async function loginWithTestUsername(
   authService: AuthServiceImpl,
   password: string,
   host: string
 ): Promise<SessionId> {
-  const result = await authService.authenticate({
+  const result = await authService.authenticate(createTestLogin({
     username: TEST_USERNAME,
     password,
     host,
     port: TEST_SSH.PORT
-  })
+  }))
   if (!result.ok) {
     throw result.error
   }
@@ -51,12 +50,12 @@ describe('AuthService', () => {
 
   describe('authenticate', () => {
     it('should authenticate valid credentials', async () => {
-      const credentials: Credentials = {
+      const credentials = createTestLogin({
         username: TEST_USERNAME,
         password: TEST_PASSWORD,
         host: TEST_SSH.HOST,
         port: TEST_SSH.PORT
-      }
+      })
 
       const result = await authService.authenticate(credentials)
 
@@ -73,49 +72,13 @@ describe('AuthService', () => {
       expect(mockStore.dispatch).toHaveBeenCalled()
     })
 
-    it('should reject invalid credentials', async () => {
-      const credentials: Credentials = {
-        username: '',
-        password: TEST_PASSWORD,
-        host: TEST_SSH.HOST,
-        port: TEST_SSH.PORT
-      }
-
-      const result = await authService.authenticate(credentials)
-
-      expect(result.ok).toBe(false)
-      if (!result.ok) {
-        expect(result.error).toBeDefined()
-        expect(result.error.message).toContain('Invalid credentials')
-      }
-
-      // Store should not be updated
-      expect(mockStore.createSession).not.toHaveBeenCalled()
-    })
-
-    it('should handle missing password and privateKey', async () => {
-      const credentials: Credentials = {
-        username: TEST_USERNAME,
-        host: TEST_SSH.HOST,
-        port: TEST_SSH.PORT
-      }
-
-      const result = await authService.authenticate(credentials)
-
-      expect(result.ok).toBe(false)
-      if (!result.ok) {
-        expect(result.error).toBeDefined()
-        expect(result.error.message).toContain('No authentication method')
-      }
-    })
-
     it('should issue a fresh session for each login', async () => {
-      const credentials: Credentials = {
+      const credentials = createTestLogin({
         username: TEST_USERNAME,
         password: TEST_PASSWORD,
         host: TEST_SSH.HOST,
         port: TEST_SSH.PORT
-      }
+      })
 
       const result1 = await authService.authenticate(credentials)
       const result2 = await authService.authenticate(credentials)
@@ -129,12 +92,12 @@ describe('AuthService', () => {
     })
 
     it('should handle privateKey authentication', async () => {
-      const credentials: Credentials = {
+      const credentials = createTestLogin({
         username: TEST_USERNAME,
         privateKey: '-----BEGIN RSA PRIVATE KEY-----\ntest-key\n-----END RSA PRIVATE KEY-----',
         host: TEST_SSH.HOST,
         port: TEST_SSH.PORT
-      }
+      })
 
       const result = await authService.authenticate(credentials)
 
@@ -221,12 +184,12 @@ describe('AuthService', () => {
   describe('validateSession', () => {
     it('should validate authenticated session', async () => {
       // First authenticate to populate cache
-      const credentials: Credentials = {
+      const credentials = createTestLogin({
         username: TEST_USERNAME,
         password: TEST_PASSWORD,
         host: TEST_SSH.HOST,
         port: TEST_SSH.PORT
-      }
+      })
       
       const mockState = {
         auth: {
@@ -367,12 +330,12 @@ describe('AuthService', () => {
 
   describe('session timeout', () => {
     it('should invalidate expired sessions', async () => {
-      const credentials: Credentials = {
+      const credentials = createTestLogin({
         username: TEST_USERNAME,
         password: TEST_PASSWORD,
         host: TEST_SSH.HOST,
         port: TEST_SSH.PORT
-      }
+      })
 
       // Authenticate
       const result = await authService.authenticate(credentials)

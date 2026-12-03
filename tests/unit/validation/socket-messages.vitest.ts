@@ -12,8 +12,13 @@ import {
 import { TEST_SSH, CONTROL_ACTIONS } from '../../test-constants.js'
 
 describe('Socket Message Validation', () => {
+  // Field rules (port, host, term, credentials) are tested table-driven in
+  // ssh-target.vitest.ts; these cover the socket payload around them
   describe('validateAuthMessage', () => {
-    it('should validate complete credentials with all fields', () => {
+    const CONFIG_PORT = 2222
+    const cfg = { ssh: { port: CONFIG_PORT, term: TEST_SSH.TERMINAL.TYPE } }
+
+    it('should parse complete credentials into a login', () => {
       const result = validateAuthMessage({
         username: TEST_SSH.USERNAME,
         password: TEST_SSH.PASSWORD,
@@ -21,67 +26,59 @@ describe('Socket Message Validation', () => {
         port: TEST_SSH.PORT,
         privateKey: TEST_SSH.PRIVATE_KEY,
         passphrase: TEST_SSH.PASSPHRASE,
-        term: TEST_SSH.TERMINAL.TYPE,
+        term: 'vt100',
         cols: TEST_SSH.TERMINAL.DEFAULT_COLS,
         rows: TEST_SSH.TERMINAL.DEFAULT_ROWS
-      })
+      }, cfg)
 
       expect(result.ok).toBe(true)
       if (result.ok) {
-        expect(result.value.username).toBe(TEST_SSH.USERNAME)
-        expect(result.value.password).toBe(TEST_SSH.PASSWORD)
-        expect(result.value.host).toBe(TEST_SSH.HOST)
-        expect(result.value.port).toBe(TEST_SSH.PORT)
-        expect(result.value.privateKey).toBe(TEST_SSH.PRIVATE_KEY)
-        expect(result.value.passphrase).toBe(TEST_SSH.PASSPHRASE)
-        expect(result.value.term).toBe(TEST_SSH.TERMINAL.TYPE)
+        const { target, credentials } = result.value.login
+        expect(credentials.username).toBe(TEST_SSH.USERNAME)
+        expect(credentials.password).toBe(TEST_SSH.PASSWORD)
+        expect(credentials.privateKey).toBe(TEST_SSH.PRIVATE_KEY)
+        expect(credentials.passphrase).toBe(TEST_SSH.PASSPHRASE)
+        expect(target.host).toBe(TEST_SSH.HOST)
+        expect(target.port).toBe(TEST_SSH.PORT)
+        expect(target.term).toBe('vt100')
         expect(result.value.cols).toBe(TEST_SSH.TERMINAL.DEFAULT_COLS)
         expect(result.value.rows).toBe(TEST_SSH.TERMINAL.DEFAULT_ROWS)
       }
     })
 
-    it('should validate minimal required credentials', () => {
+    it('should use config.ssh.port and config.ssh.term when the payload has none', () => {
       const result = validateAuthMessage({
         username: TEST_SSH.USERNAME,
         host: TEST_SSH.HOST
-      })
+      }, cfg)
 
       expect(result.ok).toBe(true)
       if (result.ok) {
-        expect(result.value.username).toBe(TEST_SSH.USERNAME)
-        expect(result.value.host).toBe(TEST_SSH.HOST)
-        expect(result.value.port).toBe(TEST_SSH.PORT) // default port
-        expect(result.value.password).toBeUndefined()
-        expect(result.value.privateKey).toBeUndefined()
+        expect(result.value.login.target.port).toBe(CONFIG_PORT)
+        expect(result.value.login.target.term).toBe(TEST_SSH.TERMINAL.TYPE)
+        expect(result.value.login.credentials.password).toBeUndefined()
       }
     })
 
-    it('should trim whitespace from string fields', () => {
+    it('should trim the username and host', () => {
       const result = validateAuthMessage({
         username: `  ${TEST_SSH.USERNAME}  `,
         host: `  ${TEST_SSH.HOST}  `
-      })
+      }, cfg)
 
       expect(result.ok).toBe(true)
       if (result.ok) {
-        expect(result.value.username).toBe(TEST_SSH.USERNAME)
-        expect(result.value.host).toBe(TEST_SSH.HOST)
+        expect(result.value.login.credentials.username).toBe(TEST_SSH.USERNAME)
+        expect(result.value.login.target.host).toBe(TEST_SSH.HOST)
       }
     })
 
-    it('should reject null or undefined data', () => {
-      const resultNull = validateAuthMessage(null)
-      const resultUndefined = validateAuthMessage(undefined)
-
-      expect(resultNull.ok).toBe(false)
-      expect(resultUndefined.ok).toBe(false)
-      if (!resultNull.ok) {
-        expect(resultNull.error.message).toContain('must be an object')
-      }
-    })
-
-    it('should reject non-object data', () => {
-      const result = validateAuthMessage('invalid')
+    it.each([
+      ['null', null],
+      ['undefined', undefined],
+      ['a string', 'invalid']
+    ])('should reject %s data', (_label, data) => {
+      const result = validateAuthMessage(data, cfg)
 
       expect(result.ok).toBe(false)
       if (!result.ok) {
@@ -89,68 +86,20 @@ describe('Socket Message Validation', () => {
       }
     })
 
-    it('should reject missing username', () => {
-      const result = validateAuthMessage({
-        host: TEST_SSH.HOST
-      })
+    it.each([
+      ['a missing username', { host: TEST_SSH.HOST }, 'Invalid credentials'],
+      ['a blank username', { username: '   ', host: TEST_SSH.HOST }, 'Invalid credentials'],
+      ['a missing host', { username: TEST_SSH.USERNAME }, 'Invalid host'],
+      ['a word port', { username: TEST_SSH.USERNAME, host: TEST_SSH.HOST, port: TEST_SSH.INVALID_VALUES.STRING_PORT }, 'Invalid port'],
+      ['a negative port', { username: TEST_SSH.USERNAME, host: TEST_SSH.HOST, port: TEST_SSH.INVALID_VALUES.PORT_NEGATIVE }, 'Invalid port'],
+      ['a port too high', { username: TEST_SSH.USERNAME, host: TEST_SSH.HOST, port: TEST_SSH.INVALID_VALUES.PORT_TOO_HIGH }, 'Invalid port']
+    ])('should reject %s', (_label, data, message) => {
+      const result = validateAuthMessage(data, cfg)
 
       expect(result.ok).toBe(false)
       if (!result.ok) {
-        expect(result.error.message).toContain('Username is required')
+        expect(result.error.message).toBe(message)
       }
-    })
-
-    it('should reject empty username', () => {
-      const result = validateAuthMessage({
-        username: '   ',
-        host: TEST_SSH.HOST
-      })
-
-      expect(result.ok).toBe(false)
-      if (!result.ok) {
-        expect(result.error.message).toContain('Username is required')
-      }
-    })
-
-    it('should reject missing host', () => {
-      const result = validateAuthMessage({
-        username: TEST_SSH.USERNAME
-      })
-
-      expect(result.ok).toBe(false)
-      if (!result.ok) {
-        expect(result.error.message).toContain('Host is required')
-      }
-    })
-
-    it('should reject invalid port', () => {
-      const result = validateAuthMessage({
-        username: TEST_SSH.USERNAME,
-        host: TEST_SSH.HOST,
-        port: TEST_SSH.INVALID_VALUES.STRING_PORT
-      })
-
-      expect(result.ok).toBe(false)
-      if (!result.ok) {
-        expect(result.error.message).toContain('Invalid port')
-      }
-    })
-
-    it('should reject port out of range', () => {
-      const resultNegative = validateAuthMessage({
-        username: TEST_SSH.USERNAME,
-        host: TEST_SSH.HOST,
-        port: TEST_SSH.INVALID_VALUES.PORT_NEGATIVE
-      })
-
-      const resultTooHigh = validateAuthMessage({
-        username: TEST_SSH.USERNAME,
-        host: TEST_SSH.HOST,
-        port: TEST_SSH.INVALID_VALUES.PORT_TOO_HIGH
-      })
-
-      expect(resultNegative.ok).toBe(false)
-      expect(resultTooHigh.ok).toBe(false)
     })
 
     it('should reject invalid cols value', () => {
@@ -158,7 +107,7 @@ describe('Socket Message Validation', () => {
         username: TEST_SSH.USERNAME,
         host: TEST_SSH.HOST,
         cols: TEST_SSH.INVALID_VALUES.COLS_TOO_HIGH // too high
-      })
+      }, cfg)
 
       expect(result.ok).toBe(false)
       if (!result.ok) {
@@ -171,7 +120,7 @@ describe('Socket Message Validation', () => {
         username: TEST_SSH.USERNAME,
         host: TEST_SSH.HOST,
         rows: TEST_SSH.INVALID_VALUES.ROWS_TOO_LOW // too low
-      })
+      }, cfg)
 
       expect(result.ok).toBe(false)
       if (!result.ok) {

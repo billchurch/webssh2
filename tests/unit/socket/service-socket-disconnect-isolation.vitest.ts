@@ -22,6 +22,8 @@ import {
   type AdapterContext
 } from '../../../app/socket/adapters/service-socket-shared.js'
 import { ServiceSocketAuthentication } from '../../../app/socket/adapters/service-socket-authentication.js'
+import type { AuthenticateRequest } from '../../../app/validation/socket/types.js'
+import type { SshLogin } from '../../../app/validation/ssh-target.js'
 import { ServiceSocketControl } from '../../../app/socket/adapters/service-socket-control.js'
 import { ServiceSocketSftp } from '../../../app/socket/adapters/service-socket-sftp.js'
 import { ServiceSocketPrompt } from '../../../app/socket/adapters/service-socket-prompt.js'
@@ -36,21 +38,21 @@ import {
   createMockDependencies,
   createMockServices,
   createMockSocketConfig,
-  createStructuredLoggerStub
+  createStructuredLoggerStub,
+  createTestLogin
 } from '../../test-utils.js'
 import { TEST_PASSWORD, TEST_PASSWORDS, TEST_SSH, TEST_USERNAME } from '../../test-constants.js'
 
 type TestSocket = Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>
 
 const stubPipeline = (): UnifiedAuthPipeline => {
-  let stored: Record<string, unknown> | null = null
+  let stored: SshLogin | null = null
   const pipeline: Partial<UnifiedAuthPipeline> = {
     getAuthMethod: vi.fn((): AuthMethod => 'manual'),
     isAuthenticated: vi.fn(() => false),
     requiresAuthRequest: vi.fn(() => false),
-    setManualCredentials: vi.fn((creds: Record<string, unknown>) => {
-      stored = creds
-      return true
+    setManualCredentials: vi.fn((login: SshLogin) => {
+      stored = login
     }),
     getCredentials: vi.fn(() => stored)
   }
@@ -127,11 +129,17 @@ const createSocket = (id: string): TestSocket => {
 const receive = (socket: TestSocket, event: string, ...args: unknown[]): Promise<unknown> =>
   (socket as unknown as { receive: (e: string, ...a: unknown[]) => Promise<unknown> }).receive(event, ...args)
 
+// The raw `authenticate` payload a client sends
 const credentialsFor = (password: string): AuthCredentials => ({
   username: TEST_USERNAME,
   host: TEST_SSH.HOST,
   port: TEST_SSH.PORT,
   password
+})
+
+// The same login, parsed as the socket entry point does
+const requestFor = (password: string): AuthenticateRequest => ({
+  login: createTestLogin(credentialsFor(password))
 })
 
 const startUpload = (transfers: TransferManager, transferId: TransferId, sessionId: SessionId): void => {
@@ -186,8 +194,8 @@ describe('same-username sockets on disconnect', () => {
     const first = createSocketParts('socket-a', services)
     const second = createSocketParts('socket-b', services)
 
-    await first.auth.handleAuthentication(credentialsFor(TEST_PASSWORD))
-    await second.auth.handleAuthentication(credentialsFor(TEST_PASSWORDS.secret))
+    await first.auth.handleAuthentication(requestFor(TEST_PASSWORD))
+    await second.auth.handleAuthentication(requestFor(TEST_PASSWORDS.secret))
     const firstId = requireSessionId(first.context)
     const secondId = requireSessionId(second.context)
     expect(secondId).not.toBe(firstId)

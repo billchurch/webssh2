@@ -9,7 +9,7 @@ import {
   extractConfigCredentials,
   hasConfigCredentials
 } from '../../../app/middleware/auth-processor.js'
-import { convertToAuthCredentials } from '../../../app/utils/credential-extractor.js'
+import { parseStoredLogin } from '../../../app/auth/providers/stored-login.js'
 import { createDefaultConfig } from '../../../app/config/config-processor.js'
 import type { Config } from '../../../app/types/config.js'
 import {
@@ -41,6 +41,20 @@ function createTestConfig(options: ConfigOptions = {}): Config {
   config.ssh.host = options.host ?? TEST_SSH.HOST
   config.ssh.port = options.port ?? TEST_SSH.PORT
   return config
+}
+
+/**
+ * What BasicAuthProvider.getCredentials() does: parse the stored session
+ * credentials, flattened here for the assertions
+ */
+function storedLogin(
+  stored: Record<string, unknown>,
+  config: Config = createTestConfig()
+): Record<string, unknown> | null {
+  const login = parseStoredLogin(stored, config)
+  return login === null
+    ? null
+    : { ...login.credentials, host: login.target.host, port: login.target.port }
 }
 
 function processAuthAndCreateSession(config: Config): {
@@ -83,13 +97,13 @@ describe('Private Key Authentication - Issue #441', () => {
     })
   })
 
-  describe('Bug #2: convertToAuthCredentials validates successfully', () => {
+  describe('Bug #2: stored session credentials parse successfully', () => {
     it('should convert session credentials with privateKey to AuthCredentials', () => {
       const config = createTestConfig()
       const { sshCreds } = processAuthAndCreateSession(config)
 
       // This is what BasicAuthProvider.getCredentials() does
-      const credentials = convertToAuthCredentials(sshCreds)
+      const credentials = storedLogin(sshCreds)
 
       expect(credentials).not.toBeNull()
       expect(credentials?.username).toBe(TEST_USERNAME)
@@ -106,21 +120,21 @@ describe('Private Key Authentication - Issue #441', () => {
         // Missing host - should fail
       }
 
-      const credentials = convertToAuthCredentials(sessionCreds)
+      const credentials = storedLogin(sessionCreds)
       expect(credentials).toBeNull()
     })
 
-    it('should default to port 22 when port is missing from session credentials', () => {
+    it('should default to config.ssh.port when port is missing from session credentials', () => {
       const sessionCreds = {
         username: TEST_USERNAME,
         privateKey: TEST_SSH_PRIVATE_KEY_VALID,
         host: TEST_SSH.HOST
-        // Missing port - defaults to 22
+        // Missing port - defaults to config.ssh.port
       }
 
-      const credentials = convertToAuthCredentials(sessionCreds)
+      const credentials = storedLogin(sessionCreds, createTestConfig({ port: TEST_PORTS.sshServerUnit }))
       expect(credentials).not.toBeNull()
-      expect(credentials?.port).toBe(22)
+      expect(credentials?.port).toBe(TEST_PORTS.sshServerUnit)
     })
   })
 
@@ -179,8 +193,8 @@ describe('Private Key Authentication - Issue #441', () => {
       expect(sshCreds.port).toBe(TEST_SSH.PORT)
       expect(sshCreds.privateKey).toBe(TEST_SSH_PRIVATE_KEY_VALID)
 
-      // Step 4: Convert credentials (simulates BasicAuthProvider)
-      const credentials = convertToAuthCredentials(sshCreds)
+      // Step 4: Parse the stored credentials (simulates BasicAuthProvider)
+      const credentials = storedLogin(sshCreds)
       expect(credentials).not.toBeNull()
       expect(credentials?.privateKey).toBe(TEST_SSH_PRIVATE_KEY_VALID)
     })
@@ -192,7 +206,7 @@ describe('Private Key Authentication - Issue #441', () => {
       expect(sshCreds.privateKey).toBe(TEST_SSH_PRIVATE_KEY_VALID)
       expect(sshCreds.passphrase).toBe(TEST_PASSPHRASE)
 
-      const credentials = convertToAuthCredentials(sshCreds)
+      const credentials = storedLogin(sshCreds)
       expect(credentials?.passphrase).toBe(TEST_PASSPHRASE)
     })
 
@@ -227,7 +241,7 @@ describe('Private Key Authentication - Issue #441', () => {
         // No password or privateKey
       }
 
-      const credentials = convertToAuthCredentials(sessionCreds)
+      const credentials = storedLogin(sessionCreds)
       expect(credentials).toBeNull()
     })
 
@@ -240,14 +254,14 @@ describe('Private Key Authentication - Issue #441', () => {
 
       expect(sshCreds.port).toBe(TEST_PORTS.sshServerUnit)
 
-      const credentials = convertToAuthCredentials(sshCreds)
+      const credentials = storedLogin(sshCreds, config)
       expect(credentials?.port).toBe(TEST_PORTS.sshServerUnit)
     })
   })
 
   describe('Regression tests for Issue #441', () => {
     it('should not return null when session has complete credentials with privateKey', () => {
-      // This was the original bug - convertToAuthCredentials returned null
+      // This was the original bug - the stored credentials parsed to null
       const sessionCreds = {
         username: 'keyuser',
         host: TEST_IPS.PRIVATE_192_2_1,
@@ -255,7 +269,7 @@ describe('Private Key Authentication - Issue #441', () => {
         privateKey: TEST_SSH_PRIVATE_KEY_VALID
       }
 
-      const credentials = convertToAuthCredentials(sessionCreds)
+      const credentials = storedLogin(sessionCreds)
 
       // Bug was: credentials === null
       // Fix: credentials should be valid

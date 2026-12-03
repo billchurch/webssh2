@@ -22,34 +22,44 @@ const baseCredentials = {
 
 const repeat = (length: number): string => 'a'.repeat(length)
 
+const cfg = { ssh: { port: TEST_SSH.PORT, term: TEST_SSH.TERMINAL.TYPE } }
+
 describe('validateAuthMessage bounds', () => {
   it.each([
-    ['username', VALIDATION_LIMITS.MAX_USERNAME_LENGTH],
-    ['host', VALIDATION_LIMITS.MAX_HOSTNAME_LENGTH],
-    ['password', VALIDATION_LIMITS.MAX_PASSWORD_LENGTH],
-    ['privateKey', VALIDATION_LIMITS.MAX_PRIVATE_KEY_LENGTH],
-    ['passphrase', VALIDATION_LIMITS.MAX_PASSPHRASE_LENGTH],
-    ['term', VALIDATION_LIMITS.MAX_TERMINAL_TYPE_LENGTH]
-  ])('accepts %s at the limit and rejects it above', (field, limit) => {
-    expect(validateAuthMessage({ ...baseCredentials, [field]: repeat(limit) }).ok).toBe(true)
+    ['username', VALIDATION_LIMITS.MAX_USERNAME_LENGTH, 'Invalid credentials'],
+    ['host', VALIDATION_LIMITS.MAX_HOSTNAME_LENGTH, 'Invalid host'],
+    ['password', VALIDATION_LIMITS.MAX_PASSWORD_LENGTH, 'Invalid credentials'],
+    ['privateKey', VALIDATION_LIMITS.MAX_PRIVATE_KEY_LENGTH, 'Invalid credentials'],
+    ['passphrase', VALIDATION_LIMITS.MAX_PASSPHRASE_LENGTH, 'Invalid credentials']
+  ])('accepts %s at the limit and rejects it above', (field, limit, message) => {
+    expect(validateAuthMessage({ ...baseCredentials, [field]: repeat(limit) }, cfg).ok).toBe(true)
 
-    const result = validateAuthMessage({ ...baseCredentials, [field]: repeat(limit + 1) })
+    const result = validateAuthMessage({ ...baseCredentials, [field]: repeat(limit + 1) }, cfg)
     expect(result.ok).toBe(false)
     if (!result.ok) {
-      expect(result.error.message).toBe(`${field} exceeds maximum length of ${limit}`)
+      expect(result.error.message).toBe(message)
     }
+  })
+
+  it('replaces a term above the limit with config.ssh.term instead of rejecting', () => {
+    const limit = VALIDATION_LIMITS.MAX_TERMINAL_TYPE_LENGTH
+    const atLimit = validateAuthMessage({ ...baseCredentials, term: repeat(limit) }, cfg)
+    const aboveLimit = validateAuthMessage({ ...baseCredentials, term: repeat(limit + 1) }, cfg)
+
+    expect(atLimit.ok && atLimit.value.login.target.term).toBe(repeat(limit))
+    expect(aboveLimit.ok && aboveLimit.value.login.target.term).toBe(TEST_SSH.TERMINAL.TYPE)
   })
 
   it.each(['username', 'host'])('counts whitespace padding in %s against the limit', (field) => {
     const padded = `${' '.repeat(500_000)}${TEST_USERNAME}`
-    const result = validateAuthMessage({ ...baseCredentials, [field]: padded })
+    const result = validateAuthMessage({ ...baseCredentials, [field]: padded }, cfg)
 
     expect(result.ok).toBe(false)
   })
 
   it('does not echo an invalid port value', () => {
     const port = repeat(10_000)
-    const result = validateAuthMessage({ ...baseCredentials, port })
+    const result = validateAuthMessage({ ...baseCredentials, port }, cfg)
 
     expect(result.ok).toBe(false)
     if (!result.ok) {
@@ -58,35 +68,48 @@ describe('validateAuthMessage bounds', () => {
   })
 
   it('keeps forwardAllKeyboardInteractivePrompts only when it is true', () => {
-    const forwarded = validateAuthMessage({ ...baseCredentials, forwardAllKeyboardInteractivePrompts: true })
-    const ignored = validateAuthMessage({ ...baseCredentials, forwardAllKeyboardInteractivePrompts: 'yes' })
+    const forwarded = validateAuthMessage({ ...baseCredentials, forwardAllKeyboardInteractivePrompts: true }, cfg)
+    const ignored = validateAuthMessage({ ...baseCredentials, forwardAllKeyboardInteractivePrompts: 'yes' }, cfg)
 
     expect(forwarded.ok && forwarded.value.forwardAllKeyboardInteractivePrompts).toBe(true)
     expect(ignored.ok && ignored.value.forwardAllKeyboardInteractivePrompts).toBeUndefined()
   })
 
   it('drops fields the server does not use', () => {
-    const result = validateAuthMessage({ ...baseCredentials, password: TEST_PASSWORD, extra: { nested: true } })
+    const result = validateAuthMessage({ ...baseCredentials, password: TEST_PASSWORD, extra: { nested: true } }, cfg)
 
     expect(result.ok).toBe(true)
     if (result.ok) {
-      expect(result.value).toEqual({ ...baseCredentials, password: TEST_PASSWORD })
+      expect(result.value).toEqual({
+        login: {
+          target: { host: TEST_SSH.HOST, port: TEST_SSH.PORT, term: TEST_SSH.TERMINAL.TYPE },
+          credentials: { username: TEST_USERNAME, password: TEST_PASSWORD }
+        }
+      })
     }
   })
 })
 
 describe('validateAuthenticateMessage', () => {
-  it('returns credentials for a credential payload', () => {
-    const result = validateAuthenticateMessage({ ...baseCredentials, password: TEST_PASSWORD })
+  it('returns a parsed login for a credential payload', () => {
+    const result = validateAuthenticateMessage({ ...baseCredentials, password: TEST_PASSWORD }, cfg)
 
     expect(result).toEqual({
       ok: true,
-      value: { kind: 'credentials', credentials: { ...baseCredentials, password: TEST_PASSWORD } }
+      value: {
+        kind: 'credentials',
+        request: {
+          login: {
+            target: { host: TEST_SSH.HOST, port: TEST_SSH.PORT, term: TEST_SSH.TERMINAL.TYPE },
+            credentials: { username: TEST_USERNAME, password: TEST_PASSWORD }
+          }
+        }
+      }
     })
   })
 
   it('returns keyboard-interactive responses', () => {
-    const result = validateAuthenticateMessage({ responses: [TEST_USERNAME, TEST_PASSWORD] })
+    const result = validateAuthenticateMessage({ responses: [TEST_USERNAME, TEST_PASSWORD] }, cfg)
 
     expect(result).toEqual({
       ok: true,
@@ -95,7 +118,7 @@ describe('validateAuthenticateMessage', () => {
   })
 
   it('treats a payload with responses as keyboard-interactive even with credential fields', () => {
-    const result = validateAuthenticateMessage({ ...baseCredentials, responses: [TEST_USERNAME, TEST_PASSWORD] })
+    const result = validateAuthenticateMessage({ ...baseCredentials, responses: [TEST_USERNAME, TEST_PASSWORD] }, cfg)
 
     expect(result.ok && result.value.kind).toBe('keyboard-interactive')
   })
@@ -111,7 +134,7 @@ describe('validateAuthenticateMessage', () => {
     ['an oversized response', { responses: [repeat(VALIDATION_LIMITS.MAX_PASSWORD_LENGTH + 1)] }],
     ['an empty object', {}]
   ])('rejects %s', (_label, payload) => {
-    expect(validateAuthenticateMessage(payload).ok).toBe(false)
+    expect(validateAuthenticateMessage(payload, cfg).ok).toBe(false)
   })
 })
 

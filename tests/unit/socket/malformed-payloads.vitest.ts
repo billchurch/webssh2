@@ -76,8 +76,6 @@ const INVALID_AUTH_PAYLOADS: ReadonlyArray<[string, unknown]> = [
   ...NON_OBJECT_PAYLOADS,
   ['a string', 'credentials'],
   ['non-string username', { username: 1, host: TEST_SSH.HOST }],
-  ['missing host', { username: TEST_USERNAME }],
-  ['invalid port', { username: TEST_USERNAME, host: TEST_SSH.HOST, port: 'abc' }],
   ['oversized username', { username: LONG_STRING, host: TEST_SSH.HOST }],
   ['whitespace-padded username', { username: `${' '.repeat(500_000)}${TEST_USERNAME}`, host: TEST_SSH.HOST }],
   ['oversized private key', { username: TEST_USERNAME, host: TEST_SSH.HOST, privateKey: LONG_STRING }],
@@ -146,6 +144,21 @@ describe('malformed Socket.IO payloads', () => {
       expect((failures[0]?.payload as { message: string }).message).toBe('Invalid credentials')
       expect(services.auth.authenticate).not.toHaveBeenCalled()
       expect(unhandled).toHaveLength(0)
+    })
+
+    it.each([
+      ['missing host', { username: TEST_USERNAME }, 'Invalid host'],
+      ['invalid port', { username: TEST_USERNAME, host: TEST_SSH.HOST, port: 'abc' }, 'Invalid port']
+    ])('authenticate with %s names the target field without calling auth', async (_label, payload, message) => {
+      const events = connectUnauthenticated()
+
+      emitRaw(mockSocket, 'authenticate', payload)
+      await waitForAsync(3)
+
+      const failures = failedAuthResults(events)
+      expect(failures).toHaveLength(1)
+      expect((failures[0]?.payload as { message: string }).message).toBe(message)
+      expect(services.auth.authenticate).not.toHaveBeenCalled()
     })
 
     for (const [event, payloads] of Object.entries(INVALID_PAYLOADS)) {
