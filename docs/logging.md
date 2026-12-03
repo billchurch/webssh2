@@ -63,7 +63,8 @@ The `connection_failure` event differs from `auth_failure`:
 The `connection_failure` event includes an `errorType` field with one of:
 
 - `algorithm`: Server and client have no compatible algorithms
-- `network`: Network unreachable, connection refused, DNS failure
+- `network`: Network unreachable, connection refused, host not found (`ENOTFOUND`)
+- `dns`: Other DNS lookup failures (`getaddrinfo EAI_AGAIN`, `EAI_NONAME`, ...)
 - `timeout`: Connection or handshake timed out
 - `unknown`: Other unexpected failures
 
