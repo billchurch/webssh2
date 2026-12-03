@@ -39,7 +39,8 @@ import {
 import { ok, err } from '../../utils/result.js'
 import { SFTP_DEFAULTS, SFTP_ERROR_CODES, SFTP_ERROR_MESSAGES } from '../../constants/sftp.js'
 import {
-  validateOperationPreconditions,
+  validateOperationPath,
+  getDownloadPath,
   startUploadTransfer,
   validateAndStartDownload,
   validateUploadPreFlight,
@@ -47,9 +48,10 @@ import {
   buildCompleteResponse
 } from './file-service-shared.js'
 import {
-  escapeShellPath,
   buildListCommand,
   buildStatCommand,
+  buildReadFileCommand,
+  buildWriteFileCommand,
   buildHomeCommand,
   resolveHomePath,
   parseDirectoryListing,
@@ -236,8 +238,7 @@ export class ShellFileService implements FileService {
     }
 
     // Open a cat > file stream via exec
-    const escapedPath = escapeShellPath(resolvedPath)
-    const catCommand = `cat > ${escapedPath}`
+    const catCommand = buildWriteFileCommand(resolvedPath)
 
     return new Promise((resolve) => {
       const timeout = setTimeout(() => {
@@ -425,10 +426,16 @@ export class ShellFileService implements FileService {
   async streamDownloadChunks(
     connectionId: ConnectionId,
     transferId: TransferId,
-    remotePath: string,
     _fileSize: number,
     callbacks: DownloadStreamCallbacks
   ): Promise<void> {
+    const remotePathResult = getDownloadPath(this.transferManager, transferId)
+    if (!remotePathResult.ok) {
+      callbacks.onError(remotePathResult.error)
+      return
+    }
+    const remotePath = remotePathResult.value
+
     const session = this.sessions.get(connectionId)
     if (session === undefined) {
       callbacks.onError({
@@ -453,8 +460,7 @@ export class ShellFileService implements FileService {
     const downloadState: DownloadState = { cancelled: false }
     this.downloadStates.set(transferId, downloadState)
 
-    const escapedPath = escapeShellPath(remotePath)
-    const catCommand = `cat ${escapedPath}`
+    const catCommand = buildReadFileCommand(remotePath)
 
     return new Promise((resolve) => {
       client.exec(catCommand, (execErr: Error | undefined, stream: ClientChannel) => {
@@ -601,22 +607,27 @@ export class ShellFileService implements FileService {
     checkExtension: boolean
     transferId?: TransferId
   }): Promise<Result<{ client: SSH2Client; resolvedPath: string }, SftpServiceError>> {
-    // Validate enabled + path
-    const preflight = validateOperationPreconditions(
-      this.config, options.path, options.checkExtension, options.transferId
-    )
+    const client = this.deps.getSSHClient(options.connectionId)
+    const noConnection: SftpServiceError = {
+      code: 'SFTP_NO_CONNECTION',
+      message: SFTP_ERROR_MESSAGES[SFTP_ERROR_CODES.NO_CONNECTION],
+      transferId: options.transferId
+    }
+
+    // Validate enabled + path (against the home directory when allowedPaths needs it)
+    const preflight = await validateOperationPath(this.config, options, () => {
+      if (client === undefined) {
+        return Promise.resolve(err(noConnection))
+      }
+      this.ensureSession(options.connectionId, options.sessionId)
+      return this.resolveTildePath(options.connectionId, client, '~')
+    })
     if (!preflight.ok) {
       return preflight
     }
 
-    // Get SSH client
-    const client = this.deps.getSSHClient(options.connectionId)
     if (client === undefined) {
-      return err({
-        code: 'SFTP_NO_CONNECTION',
-        message: SFTP_ERROR_MESSAGES[SFTP_ERROR_CODES.NO_CONNECTION],
-        transferId: options.transferId
-      })
+      return err(noConnection)
     }
 
     // Ensure session exists

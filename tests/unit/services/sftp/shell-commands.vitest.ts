@@ -11,6 +11,8 @@ import {
   escapeShellPath,
   buildListCommand,
   buildStatCommand,
+  buildReadFileCommand,
+  buildWriteFileCommand,
   buildHomeCommand,
   resolveHomePath,
   parseDirectoryListing,
@@ -62,15 +64,15 @@ describe('shell-commands', () => {
   // ==========================================================================
   describe('buildListCommand', () => {
     it('builds ls -la command without hidden files', () => {
-      expect(buildListCommand('/home/user', false)).toBe("ls -la '/home/user'")
+      expect(buildListCommand('/home/user', false)).toBe("ls -la -- '/home/user'")
     })
 
     it('builds ls -laA command with hidden files', () => {
-      expect(buildListCommand('/home/user', true)).toBe("ls -laA '/home/user'")
+      expect(buildListCommand('/home/user', true)).toBe("ls -laA -- '/home/user'")
     })
 
     it('escapes paths with special characters', () => {
-      expect(buildListCommand("/home/user's dir", false)).toBe(String.raw`ls -la '/home/user'\''s dir'`)
+      expect(buildListCommand("/home/user's dir", false)).toBe(String.raw`ls -la -- '/home/user'\''s dir'`)
     })
   })
 
@@ -79,11 +81,39 @@ describe('shell-commands', () => {
   // ==========================================================================
   describe('buildStatCommand', () => {
     it('builds ls -lad command', () => {
-      expect(buildStatCommand('/home/user/file.txt')).toBe("ls -lad '/home/user/file.txt'")
+      expect(buildStatCommand('/home/user/file.txt')).toBe("ls -lad -- '/home/user/file.txt'")
     })
 
     it('escapes paths', () => {
-      expect(buildStatCommand('/tmp/my file.txt')).toBe("ls -lad '/tmp/my file.txt'") //NOSONAR
+      expect(buildStatCommand('/tmp/my file.txt')).toBe("ls -lad -- '/tmp/my file.txt'") //NOSONAR
+    })
+  })
+
+  // ==========================================================================
+  // buildReadFileCommand / buildWriteFileCommand
+  // ==========================================================================
+  describe('file transfer commands', () => {
+    it('builds a cat command for downloads', () => {
+      expect(buildReadFileCommand('/tmp/a b.txt')).toBe("cat -- '/tmp/a b.txt'") //NOSONAR
+    })
+
+    it('builds a cat redirection for uploads', () => {
+      expect(buildWriteFileCommand('/tmp/a b.txt')).toBe("cat > '/tmp/a b.txt'") //NOSONAR
+    })
+  })
+
+  // ==========================================================================
+  // Paths that look like options
+  // ==========================================================================
+  describe('paths starting with -', () => {
+    it.each([
+      ['list', buildListCommand('-R', false), "ls -la -- '-R'"],
+      ['list hidden', buildListCommand('--help', true), "ls -laA -- '--help'"],
+      ['stat', buildStatCommand('-R'), "ls -lad -- '-R'"],
+      ['download', buildReadFileCommand('-n'), "cat -- '-n'"],
+      ['upload', buildWriteFileCommand('-n'), "cat > '-n'"]
+    ])('%s ends option parsing before the path', (_name, command, expected) => {
+      expect(command).toBe(expected)
     })
   })
 

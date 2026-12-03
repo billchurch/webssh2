@@ -40,7 +40,8 @@ import {
   type TransferError
 } from './transfer-manager.js'
 import {
-  validateOperationPreconditions,
+  validateOperationPath,
+  getDownloadPath,
   startUploadTransfer,
   validateAndStartDownload,
   validateUploadPreFlight,
@@ -209,6 +210,15 @@ export class SftpService implements FileService {
   }
 
   /**
+   * The remote home directory, which is the SFTP session's working directory
+   * (the same lookup expandTildePath uses)
+   */
+  private async lookupHomeDir(session: SftpSession): Promise<Result<string, SftpServiceError>> {
+    const homeResult = await this.sessionManager.realpath(session, '.')
+    return homeResult.ok ? homeResult : err(mapSessionError(homeResult.error))
+  }
+
+  /**
    * Common setup for SFTP operations: validates enabled, path, session, and resolves tilde
    *
    * This consolidates the duplicated validation/setup logic across all SFTP operations.
@@ -216,10 +226,11 @@ export class SftpService implements FileService {
   private async setupOperation(
     options: OperationSetupOptions
   ): Promise<Result<OperationContext, SftpServiceError>> {
-    // Validate enabled + path
-    const preflight = validateOperationPreconditions(
-      this.config, options.path, options.checkExtension, options.transferId
-    )
+    // Validate enabled + path (against the home directory when allowedPaths needs it)
+    const preflight = await validateOperationPath(this.config, options, async () => {
+      const session = await this.ensureSession(options.connectionId, options.sessionId)
+      return session.ok ? this.lookupHomeDir(session.value) : session
+    })
     if (!preflight.ok) {
       return preflight
     }
@@ -703,15 +714,22 @@ export class SftpService implements FileService {
    * Stream download chunks to client
    *
    * Uses createReadStream for efficient pipelined reads with internal buffering.
-   * Must be called after startDownload() succeeds.
+   * Must be called after startDownload() succeeds; reads the path that
+   * startDownload validated and recorded for the transfer.
    */
   async streamDownloadChunks(
     connectionId: ConnectionId,
     transferId: TransferId,
-    remotePath: string,
     fileSize: number,
     callbacks: DownloadStreamCallbacks
   ): Promise<void> {
+    const remotePathResult = getDownloadPath(this.transferManager, transferId)
+    if (!remotePathResult.ok) {
+      callbacks.onError(remotePathResult.error)
+      return
+    }
+    const remotePath = remotePathResult.value
+
     // Get session
     const session = this.sessionManager.getSession(connectionId)
     if (session === undefined) {

@@ -506,7 +506,6 @@ export class ServiceSocketSftp {
       sftp.streamDownloadChunks(
         ids.connectionId,
         transferId,
-        request.remotePath,
         result.value.fileSize,
         downloadCallbacks
       ).catch((error: unknown) => {

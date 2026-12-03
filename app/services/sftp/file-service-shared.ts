@@ -15,6 +15,7 @@ import type { Result } from '../../types/result.js'
 import type { SftpServiceError, UploadStartRequest } from './sftp-service.js'
 import type { TransferError, StartTransferParams, ManagedTransfer } from './transfer-manager.js'
 import { validateFileName, validatePath, type PathValidationOptions } from './path-validator.js'
+import { needsHomeDir } from './path-confinement.js'
 import { getMimeType, SFTP_ERROR_CODES, SFTP_ERROR_MESSAGES } from '../../constants/sftp.js'
 import { ok, err } from '../../utils/result.js'
 
@@ -37,26 +38,29 @@ export function mapPathErrorCode(code: string): SftpErrorCode {
  */
 export function getPathValidationOptions(
   config: SftpConfig,
-  checkExtension: boolean
+  checkExtension: boolean,
+  homeDir?: string
 ): PathValidationOptions {
   return {
     allowedPaths: config.allowedPaths,
     blockedExtensions: config.blockedExtensions,
-    checkExtension
+    checkExtension,
+    homeDir
   }
 }
 
 /**
  * Validate operation preconditions: enabled check + path validation.
- * Shared by SftpService and ShellFileService setupOperation methods.
  *
- * On success returns the validated/normalized path string.
+ * On success returns the validated/normalized path string. With allowedPaths
+ * set, that is the absolute path the operation must use.
  */
 export function validateOperationPreconditions(
   config: SftpConfig,
   path: string,
   checkExtension: boolean,
-  transferId?: TransferId
+  transferId?: TransferId,
+  homeDir?: string
 ): Result<string, SftpServiceError> {
   if (!config.enabled) {
     return err({
@@ -66,7 +70,7 @@ export function validateOperationPreconditions(
     })
   }
 
-  const pathResult = validatePath(path, getPathValidationOptions(config, checkExtension))
+  const pathResult = validatePath(path, getPathValidationOptions(config, checkExtension, homeDir))
   if (!pathResult.ok) {
     return err({
       code: mapPathErrorCode(pathResult.error.code),
@@ -77,6 +81,44 @@ export function validateOperationPreconditions(
   }
 
   return ok(pathResult.value)
+}
+
+/**
+ * The path fields an operation validates
+ */
+export interface OperationPathRequest {
+  readonly path: string
+  /** Whether to check file extension against blocked list */
+  readonly checkExtension: boolean
+  readonly transferId?: TransferId | undefined
+}
+
+/**
+ * Validate an operation's path, looking up the remote home directory first
+ * when allowedPaths needs it to resolve `~` or a relative path. Shared by
+ * SftpService and ShellFileService setupOperation methods.
+ *
+ * On success returns the path the operation must use.
+ */
+export async function validateOperationPath(
+  config: SftpConfig,
+  request: OperationPathRequest,
+  lookupHomeDir: () => Promise<Result<string, SftpServiceError>>
+): Promise<Result<string, SftpServiceError>> {
+  if (!config.enabled || !needsHomeDir(request.path, config.allowedPaths)) {
+    return validateOperationPreconditions(
+      config, request.path, request.checkExtension, request.transferId
+    )
+  }
+
+  const homeDir = await lookupHomeDir()
+  if (!homeDir.ok) {
+    return err({ ...homeDir.error, transferId: request.transferId })
+  }
+
+  return validateOperationPreconditions(
+    config, request.path, request.checkExtension, request.transferId, homeDir.value
+  )
 }
 
 /**
@@ -142,6 +184,25 @@ export function mapChunkUpdateError(
 interface TransferManagerOps {
   startTransfer(params: StartTransferParams): Result<ManagedTransfer, TransferError>
   activateTransfer(transferId: TransferId): Result<ManagedTransfer, TransferError>
+}
+
+/**
+ * The remote path startDownload validated and recorded for a download.
+ * Streaming reads this path, never one supplied again by the client.
+ */
+export function getDownloadPath(
+  transferManager: { getTransfer(transferId: TransferId): ManagedTransfer | undefined },
+  transferId: TransferId
+): Result<string, SftpServiceError> {
+  const transfer = transferManager.getTransfer(transferId)
+  if (transfer?.direction !== 'download') {
+    return err({
+      code: 'SFTP_INVALID_REQUEST',
+      message: 'Download not started',
+      transferId
+    })
+  }
+  return ok(transfer.remotePath)
 }
 
 /**

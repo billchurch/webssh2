@@ -16,6 +16,7 @@ import {
 } from '../../../../app/services/sftp/path-validator.js'
 import { SFTP_LIMITS } from '../../../../app/constants/sftp.js'
 import type { Err } from '../../../../app/types/result.js'
+import { TEST_USERNAME } from '../../../test-constants.js'
 
 /**
  * Helper to assert error result and extract error
@@ -128,9 +129,9 @@ describe('path-validator', () => {
       })
 
       it('handles home directory with allowed ~ path', () => {
-        const homeOptions = createOptions({ allowedPaths: ['~', '/tmp'] })
+        const homeOptions = createOptions({ allowedPaths: ['~', '/tmp'], homeDir: `/home/${TEST_USERNAME}` })
         const result = validatePath('~/documents/file.txt', homeOptions)
-        expect(result.ok).toBe(true)
+        expect(result).toEqual({ ok: true, value: `/home/${TEST_USERNAME}/documents/file.txt` })
       })
     })
 

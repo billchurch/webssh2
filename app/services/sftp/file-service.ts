@@ -101,11 +101,10 @@ export interface FileService {
     request: DownloadStartRequest
   ): Promise<Result<SftpDownloadReadyResponse, SftpServiceError>>
 
-  /** Stream download chunks to client */
+  /** Stream download chunks to client from the path startDownload validated */
   streamDownloadChunks(
     connectionId: ConnectionId,
     transferId: TransferId,
-    remotePath: string,
     fileSize: number,
     callbacks: DownloadStreamCallbacks
   ): Promise<void>

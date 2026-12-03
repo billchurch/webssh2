@@ -35,7 +35,7 @@ export function escapeShellPath(path: string): string {
  */
 export function buildListCommand(path: string, showHidden: boolean): string {
   const flags = showHidden ? '-laA' : '-la'
-  return `ls ${flags} ${escapeShellPath(path)}`
+  return `ls ${flags} -- ${escapeShellPath(path)}`
 }
 
 /**
@@ -47,7 +47,33 @@ export function buildListCommand(path: string, showHidden: boolean): string {
  * @returns Shell command string
  */
 export function buildStatCommand(path: string): string {
-  return `ls -lad ${escapeShellPath(path)}`
+  return `ls -lad -- ${escapeShellPath(path)}`
+}
+
+/**
+ * Build a `cat` command that streams a file to stdout (download).
+ *
+ * Every builder puts `--` before the path so a path starting with `-`
+ * is never read as an option.
+ *
+ * @param path - Path to read (will be shell-escaped)
+ * @returns Shell command string
+ */
+export function buildReadFileCommand(path: string): string {
+  return `cat -- ${escapeShellPath(path)}`
+}
+
+/**
+ * Build a `cat >` command that writes stdin to a file (upload).
+ *
+ * The path is a redirection target, not an argument, so a leading `-`
+ * cannot become an option here and no `--` is needed.
+ *
+ * @param path - Path to write (will be shell-escaped)
+ * @returns Shell command string
+ */
+export function buildWriteFileCommand(path: string): string {
+  return `cat > ${escapeShellPath(path)}`
 }
 
 /**

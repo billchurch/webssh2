@@ -618,7 +618,7 @@ The SFTP feature provides a web-based file browser for uploading and downloading
 
 - `ssh.sftp.maxConcurrentTransfers` (number, default: `2`): Maximum number of simultaneous file transfers per session.
 
-- `ssh.sftp.allowedPaths` (array of strings | null, default: `null`): Restrict SFTP access to specific directories. When `null`, all paths accessible by the SSH user are allowed. The tilde (`~`) is expanded to the user's home directory.
+- `ssh.sftp.allowedPaths` (array of strings | null, default: `null`): Restrict SFTP access to specific directories. When `null`, all paths accessible by the SSH user are allowed. The tilde (`~`) and relative paths are resolved against the user's home directory, and every requested path is resolved and normalised the same way before it is checked: it must be one of the allowed directories or inside one. `~user` forms and backslashes are refused when this is set. The file browser opens at `~`, so with `["~/uploads"]` users go to `~/uploads` themselves. Paths are compared as text: a symbolic link inside an allowed directory can lead outside it, so keep links you do not trust out of allowed directories. `~` entries depend on the home directory as the server reports it (the SSH working directory on the `sftp` backend, `$HOME` on the `shell` backend), so absolute entries are the stricter choice.
 
 - `ssh.sftp.blockedExtensions` (array of strings, default: `[]`): File extensions to block from uploads and downloads (e.g., `[".exe", ".sh"]`).
 

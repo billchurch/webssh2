@@ -14,6 +14,7 @@ import { posix as pathPosix } from 'node:path'
 import { ok, err } from '../../utils/result.js'
 import type { Result } from '../../types/result.js'
 import { SFTP_LIMITS } from '../../constants/sftp.js'
+import { hasAllowedPaths, resolveConfinedPath } from './path-confinement.js'
 
 /**
  * Path validation error
@@ -34,6 +35,12 @@ export interface PathValidationOptions {
   readonly blockedExtensions: readonly string[]
   /** Whether to check extensions (skip for directory operations) */
   readonly checkExtension?: boolean
+  /**
+   * The remote user's absolute home directory. With allowedPaths set, `~`
+   * and relative paths (requested or allowed) resolve against it; a path
+   * that needs it while it is unknown is refused.
+   */
+  readonly homeDir?: string | undefined
 }
 
 /**
@@ -42,18 +49,48 @@ export interface PathValidationOptions {
  * This is a pure function that performs security checks on paths:
  * 1. Null byte check (prevents path injection)
  * 2. Path length check
- * 3. Path normalization (resolves ../ and ./)
- * 4. Allowed paths check (if configured)
+ * 3. Without allowedPaths: normalization (resolves ../ and ./), keeping a
+ *    leading `~` for the caller to expand
+ * 4. With allowedPaths: resolution to the absolute path the operation will
+ *    use (`~` and relative paths against `homeDir`), which must equal or sit
+ *    under an allowed path resolved the same way
  * 5. Extension blocking (if configured and checkExtension is true)
  *
  * @param requestedPath - The path to validate
  * @param options - Validation options
- * @returns Result with normalized path or validation error
+ * @returns Result with the path the operation should use, or validation error
  */
 export function validatePath(
   requestedPath: string,
   options: PathValidationOptions
 ): Result<string, PathValidationError> {
+  const basicCheck = checkBasicLimits(requestedPath)
+  if (!basicCheck.ok) {
+    return basicCheck
+  }
+
+  const result = hasAllowedPaths(options.allowedPaths)
+    ? resolveConfinedPath(requestedPath, options.allowedPaths, options.homeDir)
+    : resolveUnconfinedPath(requestedPath)
+  if (!result.ok) {
+    return result
+  }
+
+  // Check extension if requested
+  if (options.checkExtension === true) {
+    const extensionCheck = checkBlockedExtension(result.value, options.blockedExtensions)
+    if (!extensionCheck.ok) {
+      return err(extensionCheck.error)
+    }
+  }
+
+  return result
+}
+
+/**
+ * Reject null bytes and over-long paths
+ */
+function checkBasicLimits(requestedPath: string): Result<string, PathValidationError> {
   // Check for null bytes (common injection attack)
   if (requestedPath.includes('\0')) {
     return err({
@@ -72,27 +109,20 @@ export function validatePath(
     })
   }
 
+  return ok(requestedPath)
+}
+
+/**
+ * Without allowedPaths: normalise and refuse a leading `..`. A leading `~`
+ * is kept for the caller to expand.
+ */
+function resolveUnconfinedPath(requestedPath: string): Result<string, PathValidationError> {
   // Normalize the path using POSIX rules (remote paths are typically Unix-style)
   const normalized = normalizePath(requestedPath)
 
-  // Check for path traversal attempts
   const traversalCheck = checkPathTraversal(normalized, requestedPath)
   if (!traversalCheck.ok) {
     return err(traversalCheck.error)
-  }
-
-  // Check against allowed paths
-  const allowedCheck = checkAllowedPaths(normalized, options.allowedPaths)
-  if (!allowedCheck.ok) {
-    return err(allowedCheck.error)
-  }
-
-  // Check extension if requested
-  if (options.checkExtension === true) {
-    const extensionCheck = checkBlockedExtension(normalized, options.blockedExtensions)
-    if (!extensionCheck.ok) {
-      return err(extensionCheck.error)
-    }
   }
 
   return ok(normalized)
@@ -162,48 +192,6 @@ function checkPathTraversal(
   }
 
   return ok(undefined)
-}
-
-/**
- * Check if path is within allowed directories
- */
-function checkAllowedPaths(
-  normalizedPath: string,
-  allowedPaths: readonly string[] | null
-): Result<void, PathValidationError> {
-  // If no allowed paths configured, allow all
-  if (allowedPaths === null || allowedPaths.length === 0) {
-    return ok(undefined)
-  }
-
-  // Special case: home directory is typically allowed if any path with ~ is allowed
-  if (normalizedPath === '~' || normalizedPath.startsWith('~/')) {
-    const hasHomePathAllowed = allowedPaths.some(p => p === '~' || p.startsWith('~/'))
-    if (hasHomePathAllowed) {
-      return ok(undefined)
-    }
-  }
-
-  // Check if path starts with any allowed path
-  for (const allowedPath of allowedPaths) {
-    const normalizedAllowed = normalizePath(allowedPath)
-
-    // Exact match
-    if (normalizedPath === normalizedAllowed) {
-      return ok(undefined)
-    }
-
-    // Subpath match (path is under allowed directory)
-    if (normalizedPath.startsWith(`${normalizedAllowed}/`)) {
-      return ok(undefined)
-    }
-  }
-
-  return err({
-    code: 'PATH_FORBIDDEN',
-    message: 'Path not in allowed directories',
-    path: normalizedPath
-  })
 }
 
 /**
