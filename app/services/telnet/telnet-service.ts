@@ -1,5 +1,5 @@
 /**
- * TelnetServiceImpl - Full ProtocolService implementation for telnet.
+ * TelnetServiceImpl - Full TelnetProtocolService implementation for telnet.
  *
  * Assembles TelnetNegotiator (IAC handling), TelnetAuthenticator
  * (expect-style login), and TelnetConnectionPool into a unified
@@ -12,7 +12,7 @@
  */
 
 import type {
-  ProtocolService,
+  TelnetProtocolService,
   ProtocolConnection,
   TelnetConnectionConfig,
   ShellOptions,
@@ -95,7 +95,7 @@ class ShellDuplex extends Duplex {
 
 // ── TelnetServiceImpl ──────────────────────────────────────────────────
 
-export class TelnetServiceImpl implements ProtocolService {
+export class TelnetServiceImpl implements TelnetProtocolService {
   private readonly pool = new TelnetConnectionPool()
   private readonly meta = new Map<ConnectionId, ConnectionMeta>()
 

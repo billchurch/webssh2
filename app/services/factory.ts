@@ -11,7 +11,7 @@ import type {
   SSHConnection,
   Terminal,
   Session,
-  ProtocolService
+  TelnetProtocolService
 } from './interfaces.js'
 import { AuthServiceImpl } from './auth/auth-service.js'
 import { SSHServiceImpl } from './ssh/ssh-service.js'
@@ -122,7 +122,7 @@ export function createServices(
     : createSftpService(sftpConfig, sftpDeps)
 
   // Create telnet service if enabled
-  let telnet: ProtocolService | undefined
+  let telnet: TelnetProtocolService | undefined
   if (deps.config.telnet?.enabled === true) {
     telnet = new TelnetServiceImpl(deps)
   }

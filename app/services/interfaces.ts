@@ -362,9 +362,10 @@ export interface TelnetConnectionConfig {
 }
 
 /**
- * Protocol service interface (common subset for SSH and Telnet)
+ * Telnet protocol service interface. Only telnet implements it; SSH uses
+ * SSHService (see ADR 0003).
  */
-export interface ProtocolService {
+export interface TelnetProtocolService {
   connect(config: TelnetConnectionConfig): Promise<Result<ProtocolConnection>>
   shell(connectionId: ConnectionId, options: ShellOptions): Promise<Result<Duplex>>
   resize(connectionId: ConnectionId, rows: number, cols: number): Result<void>
@@ -382,7 +383,7 @@ export interface Services {
   session: SessionService
   sftp?: FileService
   hostKey?: HostKeyService
-  telnet?: ProtocolService
+  telnet?: TelnetProtocolService
 }
 
 /**

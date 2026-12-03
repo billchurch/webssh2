@@ -10,8 +10,9 @@ in-house rather than taken from an npm library: that keeps out a dependency
 and keeps full control. Like PuTTY, it offers TERMINAL-TYPE and NAWS itself.
 
 SSH and telnet share only the browser client, which picks the mode from a
-`protocol` field. `ProtocolService` is implemented only by telnet (see the
-follow-up issue, [#650](https://github.com/billchurch/webssh2/issues/650)).
+`protocol` field. The protocol service interface is the telnet-only
+`TelnetProtocolService`
+([#650](https://github.com/billchurch/webssh2/issues/650)).
 
 **Considered options:** a telnet npm library; a separate client app;
 NEW-ENVIRON for TERM.
