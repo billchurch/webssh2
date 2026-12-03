@@ -107,6 +107,16 @@
             transform: translateY(-2px);
             box-shadow: 0 4px 8px rgba(0,0,0,0.1);
         }
+
+        @media (prefers-reduced-motion: reduce) {
+            .server-card {
+                transition: none;
+            }
+
+            .server-card:hover {
+                transform: none;
+            }
+        }
         
         .server-card h3 {
             margin: 0 0 10px 0;
