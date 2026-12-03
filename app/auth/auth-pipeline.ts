@@ -3,7 +3,7 @@
 
 import type { IncomingMessage } from 'node:http'
 import { createNamespacedDebug } from '../logger.js'
-import { isValidCredentials, type Credentials } from '../validation/index.js'
+import type { SshLogin } from '../validation/ssh-target.js'
 import { maskSensitive } from '../utils/data-masker.js'
 import type { Config } from '../types/config.js'
 import type { AuthSession } from './auth-utils.js'
@@ -61,14 +61,14 @@ export class UnifiedAuthPipeline {
     // Check for Basic Auth first (session-based)
     if (this.req.session?.usedBasicAuth === true && this.req.session.sshCredentials != null) {
       debug('Detected Basic Auth provider')
-      this.provider = new BasicAuthProvider(this.req)
+      this.provider = new BasicAuthProvider(this.req, this.config)
       return
     }
 
     // Check for POST Auth (session-based)
     if (this.req.session?.authMethod === 'POST' && this.req.session.sshCredentials != null) {
       debug('Detected POST Auth provider')
-      this.provider = new PostAuthProvider(this.req)
+      this.provider = new PostAuthProvider(this.req, this.config)
       return
     }
 
@@ -109,24 +109,19 @@ export class UnifiedAuthPipeline {
   /**
    * Get credentials from current provider
    */
-  getCredentials(): Credentials | null {
+  getCredentials(): SshLogin | null {
     return this.provider?.getCredentials() ?? null
   }
 
   /**
-   * Set credentials for manual auth and force switch to manual provider
+   * Set a parsed login for manual auth and force switch to manual provider
    */
-  setManualCredentials(creds: Record<string, unknown>): boolean {
-    if (isValidCredentials(creds)) {
-      // Force switch to manual auth provider
-      debug('Switching to manual auth provider for new credentials')
-      const manualProvider = new ManualAuthProvider()
-      manualProvider.setCredentials(creds)
-      this.provider = manualProvider
-      debug('Manual credentials set: %O', maskSensitive(creds))
-      return true
-    }
-    return false
+  setManualCredentials(login: SshLogin): void {
+    debug('Switching to manual auth provider for new credentials')
+    const manualProvider = new ManualAuthProvider()
+    manualProvider.setCredentials(login)
+    this.provider = manualProvider
+    debug('Manual credentials set: %O', maskSensitive(login))
   }
 
   /**

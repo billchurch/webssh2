@@ -29,21 +29,10 @@ const createDimensionFieldDescriptor = <Name extends string>(
   label
 })
 
-export type AuthOptionalStringField = 'password' | 'privateKey' | 'passphrase' | 'term'
 export type DimensionField = 'cols' | 'rows'
 
-export const USERNAME_FIELD = createFieldDescriptor('username', VALIDATION_LIMITS.MAX_USERNAME_LENGTH)
-export const HOST_FIELD = createFieldDescriptor('host', VALIDATION_LIMITS.MAX_HOSTNAME_LENGTH)
+export const HOST_FIELD = createFieldDescriptor('host')
 export const PORT_FIELD = createFieldDescriptor('port')
-export const PASSWORD_FIELD = createFieldDescriptor('password', VALIDATION_LIMITS.MAX_PASSWORD_LENGTH)
-export const PRIVATE_KEY_FIELD = createFieldDescriptor(
-  'privateKey',
-  VALIDATION_LIMITS.MAX_PRIVATE_KEY_LENGTH
-)
-export const PASSPHRASE_FIELD = createFieldDescriptor(
-  'passphrase',
-  VALIDATION_LIMITS.MAX_PASSPHRASE_LENGTH
-)
 export const TERM_FIELD = createFieldDescriptor('term', VALIDATION_LIMITS.MAX_TERMINAL_TYPE_LENGTH)
 export const FORWARD_ALL_PROMPTS_FIELD = createFieldDescriptor('forwardAllKeyboardInteractivePrompts')
 export const RESPONSES_FIELD = createFieldDescriptor('responses')
@@ -53,13 +42,6 @@ export const TIMEOUT_FIELD = createFieldDescriptor('timeoutMs')
 
 export const COLS_FIELD = createDimensionFieldDescriptor('cols', 'Columns')
 export const ROWS_FIELD = createDimensionFieldDescriptor('rows', 'Rows')
-
-export const AUTH_OPTIONAL_FIELDS: ReadonlyArray<FieldDescriptor<AuthOptionalStringField>> = [
-  PASSWORD_FIELD,
-  PRIVATE_KEY_FIELD,
-  PASSPHRASE_FIELD,
-  TERM_FIELD
-]
 
 export const AUTH_DIMENSION_FIELDS: ReadonlyArray<DimensionFieldDescriptor<DimensionField>> = [
   COLS_FIELD,

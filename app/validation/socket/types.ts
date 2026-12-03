@@ -1,14 +1,11 @@
-export interface AuthCredentials {
-  username: string
-  password?: string
-  privateKey?: string
-  passphrase?: string
-  host: string
-  port: number
-  term?: string
-  cols?: number
-  rows?: number
-  forwardAllKeyboardInteractivePrompts?: boolean
+import type { SshLogin } from '../ssh-target.js'
+
+/** A parsed `authenticate` credential payload */
+export interface AuthenticateRequest {
+  readonly login: SshLogin
+  readonly cols?: number
+  readonly rows?: number
+  readonly forwardAllKeyboardInteractivePrompts?: boolean
 }
 
 export interface TerminalConfig {
@@ -39,5 +36,5 @@ export interface ExecCommand {
 }
 
 export type AuthenticateMessage =
-  | { kind: 'credentials'; credentials: AuthCredentials }
+  | { kind: 'credentials'; request: AuthenticateRequest }
   | { kind: 'keyboard-interactive'; responses: string[] }

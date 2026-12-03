@@ -5,22 +5,13 @@ import type { Config } from '../types/config.js'
 import type { Result } from '../types/result.js'
 import { ok, err } from '../utils/index.js'
 import escape from 'validator/lib/escape.js'
-
-/**
- * SSH Credentials structure
- */
-export interface SshCredentials {
-  username: string
-  password?: string
-  privateKey?: string
-  passphrase?: string
-}
+import { parseCredentials, type Credentials } from '../validation/ssh-target.js'
 
 /**
  * Authentication result with credentials and metadata
  */
 export interface AuthResult {
-  credentials: SshCredentials
+  credentials: Credentials
   usedBasicAuth: boolean
   source: 'config' | 'basicAuth'
 }
@@ -49,34 +40,25 @@ export function hasConfigCredentials(config: Config): boolean {
 }
 
 /**
- * Extract credentials from configuration
+ * Parse the server-configured credentials (`user.*`), where they enter the
+ * server from the config.
  * Pure function - no side effects
- * 
+ *
  * @param config - Application configuration
  * @returns SSH credentials from config or null
  */
-export function extractConfigCredentials(config: Config): SshCredentials | null {
+export function extractConfigCredentials(config: Config): Credentials | null {
   if (!hasConfigCredentials(config)) {
     return null
   }
-  
-  const creds: SshCredentials = {
-    username: config.user.name ?? ''
-  }
-  
-  if (config.user.password != null && config.user.password !== '') {
-    creds.password = config.user.password
-  }
-  
-  if (config.user.privateKey != null && config.user.privateKey !== '') {
-    creds.privateKey = config.user.privateKey
-  }
-  
-  if (config.user.passphrase != null && config.user.passphrase !== '') {
-    creds.passphrase = config.user.passphrase
-  }
-  
-  return creds
+
+  const parsed = parseCredentials({
+    username: config.user.name,
+    password: config.user.password,
+    privateKey: config.user.privateKey,
+    passphrase: config.user.passphrase
+  })
+  return parsed.ok ? parsed.value : null
 }
 
 /**
@@ -124,19 +106,21 @@ export function isConfigCredentialSource(credentials: unknown): boolean {
 }
 
 /**
- * Process basic auth credentials
+ * Parse Basic Auth credentials, where they enter the server from the
+ * Authorization header.
  * Pure function - no side effects
- * 
+ *
  * @param credentials - Basic auth credentials
- * @returns Processed SSH credentials
+ * @returns Parsed SSH credentials, or null when they are malformed
  */
 export function processBasicAuthCredentials(
   credentials: BasicAuthCredentials
-): SshCredentials {
-  return {
+): Credentials | null {
+  const parsed = parseCredentials({
     username: escape(credentials.name ?? ''),
-    password: credentials.pass ?? ''
-  }
+    password: credentials.pass
+  })
+  return parsed.ok ? parsed.value : null
 }
 
 /**
@@ -154,6 +138,12 @@ export function processAuthentication(
   // Basic Auth takes precedence over config credentials
   if (basicAuth != null) {
     const processedCreds = processBasicAuthCredentials(basicAuth)
+    if (processedCreds === null) {
+      return err({
+        code: 401,
+        message: 'Authentication required'
+      })
+    }
     return ok({
       credentials: processedCreds,
       usedBasicAuth: true,
@@ -203,15 +193,15 @@ export function createSessionData(
 
   const creds = sessionData['sshCredentials'] as Record<string, unknown>
 
-  if (authResult.credentials.password != null && authResult.credentials.password !== '') {
+  if (authResult.credentials.password !== undefined) {
     creds['password'] = authResult.credentials.password
   }
 
-  if (authResult.credentials.privateKey != null && authResult.credentials.privateKey !== '') {
+  if (authResult.credentials.privateKey !== undefined) {
     creds['privateKey'] = authResult.credentials.privateKey
   }
 
-  if (authResult.credentials.passphrase != null && authResult.credentials.passphrase !== '') {
+  if (authResult.credentials.passphrase !== undefined) {
     creds['passphrase'] = authResult.credentials.passphrase
   }
 

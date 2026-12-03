@@ -14,7 +14,7 @@ import {
 export type { HeaderOverride, HeaderValues, SourceType } from './header-processor.js'
 
 import { extractReadyTimeout, type SshCredentials } from './credential-processor.js'
-export type { SshCredentials, ConnectionParams, ValidatedConnection } from './credential-processor.js'
+export type { SshCredentials } from './credential-processor.js'
 
 import { extractEnvironmentVars, extractRecordingParams } from './session-processor.js'
 export type { RecordingParams } from './session-processor.js'
@@ -41,14 +41,6 @@ export interface AuthSession {
   /** Prevents auto-reconnect with cached failed credentials after auth failure */
   authFailed?: boolean
   [k: string]: unknown
-}
-
-export interface AuthCredentials {
-  host: string
-  port: number
-  username?: string
-  password?: string
-  term?: string | null
 }
 
 /**

@@ -1,127 +1,60 @@
 import type { Result } from '../../types/result.js'
 import { VALIDATION_LIMITS } from '../../constants/index.js'
-import type { AuthCredentials, AuthenticateMessage } from './types.js'
-import {
-  ensureRecord,
-  validateStringField,
-  validatePort,
-  collectOptionalStrings,
-  collectOptionalDimensions
-} from './helpers.js'
+import type { AuthenticateMessage, AuthenticateRequest } from './types.js'
+import { ensureRecord, collectOptionalDimensions } from './helpers.js'
 import { safeGet } from '../../utils/safe-property-access.js'
 import {
-  USERNAME_FIELD,
   HOST_FIELD,
   PORT_FIELD,
+  TERM_FIELD,
   FORWARD_ALL_PROMPTS_FIELD,
   RESPONSES_FIELD,
-  AUTH_OPTIONAL_FIELDS,
   AUTH_DIMENSION_FIELDS
 } from './fields.js'
+import {
+  parseCredentials,
+  parseSshTarget,
+  type ParseSshTargetOptions,
+  type SshTargetDefaults
+} from '../ssh-target.js'
 
-interface RequiredAuthFields {
-  username: string
-  host: string
-}
-
-const validateRequiredAuthFields = (
-  creds: Record<string, unknown>
-): Result<RequiredAuthFields> => {
-  const usernameResult = validateStringField(creds, USERNAME_FIELD, {
-    required: true,
-    errorMessage: 'Username is required and must be a non-empty string',
-    trim: true
-  })
-  if (!usernameResult.ok) {
-    return { ok: false, error: usernameResult.error }
-  }
-
-  const hostResult = validateStringField(creds, HOST_FIELD, {
-    required: true,
-    errorMessage: 'Host is required and must be a non-empty string',
-    trim: true
-  })
-  if (!hostResult.ok) {
-    return { ok: false, error: hostResult.error }
-  }
-
-  return {
-    ok: true,
-    value: {
-      username: usernameResult.value as string,
-      host: hostResult.value as string
-    }
-  }
-}
-
-const resolveAuthPort = (creds: Record<string, unknown>): Result<number> => {
-  const portSource = safeGet(creds, PORT_FIELD.key)
-  if (portSource == null) {
-    return { ok: true, value: 22 }
-  }
-
-  return validatePort(portSource)
-}
-
-const buildAuthCredentials = (
-  required: RequiredAuthFields,
-  port: number,
-  optionalStrings: Partial<Record<'password' | 'privateKey' | 'passphrase' | 'term', string>>,
-  optionalDimensions: Partial<Record<'cols' | 'rows', number>>
-): AuthCredentials => {
-  const credentials: AuthCredentials = {
-    username: required.username,
-    host: required.host,
-    port
-  }
-
-  if (optionalStrings.password !== undefined) {
-    credentials.password = optionalStrings.password
-  }
-  if (optionalStrings.privateKey !== undefined) {
-    credentials.privateKey = optionalStrings.privateKey
-  }
-  if (optionalStrings.passphrase !== undefined) {
-    credentials.passphrase = optionalStrings.passphrase
-  }
-  if (optionalStrings.term !== undefined) {
-    credentials.term = optionalStrings.term
-  }
-
-  if (optionalDimensions.cols !== undefined) {
-    credentials.cols = optionalDimensions.cols
-  }
-  if (optionalDimensions.rows !== undefined) {
-    credentials.rows = optionalDimensions.rows
-  }
-
-  return credentials
-}
-
-export const validateAuthMessage = (data: unknown): Result<AuthCredentials> => {
+/**
+ * Parse an `authenticate` credential payload: the socket's entry point for a
+ * login. The payload keeps the v1 socket contract's AuthCredentials format; it
+ * is parsed here into Credentials and an SshTarget, with a missing port taking
+ * config.ssh.port. Failures are a ValidationError (field `host`, `port` or
+ * `credentials`) or, for the terminal size, a plain Error.
+ */
+export const validateAuthMessage = (
+  data: unknown,
+  cfg: SshTargetDefaults,
+  options: ParseSshTargetOptions = {}
+): Result<AuthenticateRequest> => {
   const recordResult = ensureRecord(data, 'Authentication data must be an object')
   if (!recordResult.ok) {
     return recordResult
   }
-
   const creds = recordResult.value
 
-  const requiredResult = validateRequiredAuthFields(creds)
-  if (!requiredResult.ok) {
-    return requiredResult
+  const credentials = parseCredentials(creds)
+  if (!credentials.ok) {
+    return credentials
   }
 
-  const portResult = resolveAuthPort(creds)
-  if (!portResult.ok) {
-    return portResult
+  const target = parseSshTarget(
+    {
+      host: safeGet(creds, HOST_FIELD.key),
+      port: safeGet(creds, PORT_FIELD.key),
+      term: safeGet(creds, TERM_FIELD.key)
+    },
+    cfg,
+    options
+  )
+  if (!target.ok) {
+    return target
   }
 
-  const optionalStringsResult = collectOptionalStrings(creds, AUTH_OPTIONAL_FIELDS)
-  if (!optionalStringsResult.ok) {
-    return optionalStringsResult
-  }
-
-  const optionalDimensionsResult = collectOptionalDimensions(
+  const dimensions = collectOptionalDimensions(
     creds,
     AUTH_DIMENSION_FIELDS,
     {
@@ -129,22 +62,20 @@ export const validateAuthMessage = (data: unknown): Result<AuthCredentials> => {
       max: VALIDATION_LIMITS.MAX_TERMINAL_DIMENSION
     }
   )
-  if (!optionalDimensionsResult.ok) {
-    return optionalDimensionsResult
+  if (!dimensions.ok) {
+    return dimensions
   }
 
-  const credentials = buildAuthCredentials(
-    requiredResult.value,
-    portResult.value,
-    optionalStringsResult.value,
-    optionalDimensionsResult.value
-  )
-
-  if (safeGet(creds, FORWARD_ALL_PROMPTS_FIELD.key) === true) {
-    credentials.forwardAllKeyboardInteractivePrompts = true
+  return {
+    ok: true,
+    value: {
+      login: { target: target.value, credentials: credentials.value },
+      ...dimensions.value,
+      ...(safeGet(creds, FORWARD_ALL_PROMPTS_FIELD.key) === true
+        ? { forwardAllKeyboardInteractivePrompts: true }
+        : {})
+    }
   }
-
-  return { ok: true, value: credentials }
 }
 
 const RESPONSES_ERROR_MESSAGE =
@@ -170,7 +101,11 @@ const validateKeyboardInteractiveResponses = (value: unknown): Result<string[]> 
  * Validate the payload of the `authenticate` socket event, which carries
  * either a credential object or keyboard-interactive `{ responses }`.
  */
-export const validateAuthenticateMessage = (data: unknown): Result<AuthenticateMessage> => {
+export const validateAuthenticateMessage = (
+  data: unknown,
+  cfg: SshTargetDefaults,
+  options: ParseSshTargetOptions = {}
+): Result<AuthenticateMessage> => {
   const recordResult = ensureRecord(data, 'Authentication data must be an object')
   if (!recordResult.ok) {
     return recordResult
@@ -184,8 +119,8 @@ export const validateAuthenticateMessage = (data: unknown): Result<AuthenticateM
       : responsesResult
   }
 
-  const credentialsResult = validateAuthMessage(recordResult.value)
-  return credentialsResult.ok
-    ? { ok: true, value: { kind: 'credentials', credentials: credentialsResult.value } }
-    : credentialsResult
+  const requestResult = validateAuthMessage(recordResult.value, cfg, options)
+  return requestResult.ok
+    ? { ok: true, value: { kind: 'credentials', request: requestResult.value } }
+    : requestResult
 }

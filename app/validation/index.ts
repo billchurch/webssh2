@@ -17,29 +17,28 @@
 // ============================================================================
 
 /**
- * Validate and normalize SSH connection parameters.
- * - validateHost: Validate SSH host
- * - validatePort: Validate SSH port
- * - validateTerm: Validate terminal type
+ * Private key helpers.
  * - validatePrivateKey: Validate private key format
  * - isEncryptedKey: Check if private key is encrypted
  */
-export {
-  validateHost,
-  validatePort,
-  validateTerm,
-  validatePrivateKey,
-  isEncryptedKey
-} from './ssh.js'
+export { validatePrivateKey, isEncryptedKey } from './ssh.js'
 
 // ============================================================================
-// Credential Validation Utilities
+// SSH Target and Credential Parsing
 // ============================================================================
 
 /**
- * Validate SSH credentials structure and completeness.
+ * Parse SSH targets and credentials once, at the entry points, into types
+ * only these parsers can make (docs/adr/0013).
  */
-export { isValidCredentials, type Credentials } from './credentials.js'
+export {
+  parseSshTarget,
+  parseCredentials,
+  ValidationError,
+  type SshTarget,
+  type Credentials,
+  type SshLogin
+} from './ssh-target.js'
 
 // ============================================================================
 // Environment Variable Validation
@@ -66,7 +65,7 @@ export {
   validateResizeMessage,
   validateExecMessage,
   validateControlMessage,
-  type AuthCredentials,
+  type AuthenticateRequest,
   type TerminalConfig,
   type ResizeParams,
   type ExecCommand

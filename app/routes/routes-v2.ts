@@ -9,7 +9,6 @@ import { createAuthMiddleware, createPostOriginGuards } from '../middleware/inde
 import { processAuthParameters, type AuthSession } from '../auth/auth-utils.js'
 import { HTTP } from '../constants/index.js'
 import type { Config } from '../types/config.js'
-import { createSafeKey, safeGet } from '../utils/safe-property-access.js'
 import { evaluateAuthMethodPolicy } from '../auth/auth-method-policy.js'
 import {
   CONFIG_CREDENTIALS_TARGET_ERROR,
@@ -19,17 +18,16 @@ import {
 
 // Import pure handlers
 import {
-  validateSshRouteCredentials,
+  parseSessionCredentials,
+  parseGetRouteTarget,
   processPostAuthRequest,
   createAuthSessionUpdates,
   processReauthRequest,
   processClearCredentialsRequest,
-  validateConnectionParameters,
   hasOnlyConfiguredTargetFields,
-  sanitizeCredentialsForLogging,
-  type SshRouteRequest,
-  type SshConnectionParams
+  sanitizeCredentialsForLogging
 } from './handlers/ssh-handler.js'
+import type { SshTarget } from '../validation/ssh-target.js'
 import { createSshConfigResponse } from './handlers/ssh-config-handler.js'
 import { registerCspReportRoute } from './handlers/csp-report-handler.js'
 
@@ -49,44 +47,14 @@ type ExpressRequest = Request & {
   sessionID: string
 }
 
-type ConnectionParamsInput = Partial<{
-  host: string
-  port: string
-  term: string
-}>
-
-const queryKeys = {
-  port: createSafeKey('port'),
-  sshterm: createSafeKey('sshterm')
-} as const
-
-function buildConnectionParams(
-  query: SshRouteRequest['query'],
-  hostOverride?: string
-): ConnectionParamsInput {
-  const host = typeof hostOverride === 'string' && hostOverride !== '' ? hostOverride : undefined
-  const portValue = safeGet(query, queryKeys.port)
-  const termValue = safeGet(query, queryKeys.sshterm)
-  const port = typeof portValue === 'string' && portValue !== '' ? portValue : undefined
-  const term = typeof termValue === 'string' && termValue !== '' ? termValue : undefined
-
-  const params: ConnectionParamsInput = {}
-  if (host != null) {
-    params.host = host
-  }
-  if (port != null) {
-    params.port = port
-  }
-  if (term != null) {
-    params.term = term
-  }
-
-  return params
+/** Log an invalid sshterm that was replaced by config.ssh.term */
+const logInvalidTerm = (): void => {
+  debug('Ignoring invalid sshterm, using config.ssh.term')
 }
 
 function updateSessionCredentials(
   session: AuthSession & Record<string, unknown>,
-  connection: SshConnectionParams
+  connection: SshTarget
 ): void {
   const existing = session.sshCredentials
   if (existing == null) {
@@ -97,7 +65,7 @@ function updateSessionCredentials(
     ...existing,
     host: connection.host,
     port: connection.port,
-    ...(typeof connection.term === 'string' ? { term: connection.term } : {})
+    term: connection.term
   }
   debug('Updated session credentials with host/port/term from URL')
 }
@@ -116,7 +84,7 @@ async function handleSshGetRoute(
   const expressReq = req as unknown as ExpressRequest
   const routeRequest = extractRouteRequest(expressReq)
 
-  const credentialResult = validateSshRouteCredentials(routeRequest.session.sshCredentials)
+  const credentialResult = parseSessionCredentials(routeRequest.session.sshCredentials)
   if (!credentialResult.ok) {
     applyRouteResponse({
       status: HTTP.UNAUTHORIZED,
@@ -140,13 +108,15 @@ async function handleSshGetRoute(
     return
   }
 
-  const connectionResult = validateConnectionParameters(
-    buildConnectionParams(routeRequest.query, hostOverride),
-    config
+  const connectionResult = parseGetRouteTarget(
+    routeRequest.query,
+    hostOverride,
+    config,
+    { onInvalidTerm: logInvalidTerm }
   )
   if (!connectionResult.ok) {
     applyRouteResponse({
-      status: 400,
+      status: HTTP.BAD_REQUEST,
       data: { error: connectionResult.error.message }
     }, res)
     return
@@ -218,18 +188,33 @@ async function handlePostAuthRoute(
     bodyWithHost = { ...baseBody, host: hostOverride }
   }
 
+  // Credentials filled in from config by the SSO middleware are pinned to
+  // ssh.host/ssh.port. Every host and port field the request carries must name
+  // that target, checked before parsing so no field can point them elsewhere.
+  const usesConfigCredentials = res.locals['webssh2ConfigCredentials'] === true
+  if (
+    usesConfigCredentials &&
+    !hasOnlyConfiguredTargetFields(config, baseBody, routeRequest.query, hostOverride)
+  ) {
+    debug('Blocking POST auth: server-configured credentials requested for a non-configured target')
+    applyRouteResponse({
+      status: HTTP.FORBIDDEN,
+      data: { error: CONFIG_CREDENTIALS_TARGET_ERROR }
+    }, res)
+    return
+  }
+
   // Process POST authentication request
   const authResult = processPostAuthRequest(
     bodyWithHost,
     routeRequest.query,
-    config
+    config,
+    { onInvalidTerm: logInvalidTerm }
   )
 
-  if (authResult.ok) {
-    // Continue with session updates
-  } else {
+  if (!authResult.ok) {
     applyRouteResponse({
-      status: 400,
+      status: HTTP.BAD_REQUEST,
       data: { error: authResult.error.message }
     }, res)
     return
@@ -249,14 +234,9 @@ async function handlePostAuthRoute(
     return
   }
 
-  // Credentials filled in from config by the SSO middleware are pinned to ssh.host/ssh.port
-  const usesConfigCredentials = res.locals['webssh2ConfigCredentials'] === true
   if (
     usesConfigCredentials &&
-    (
-      !isConfiguredSshTarget(config, authResult.value.connection.host, authResult.value.connection.port) ||
-      !hasOnlyConfiguredTargetFields(config, baseBody, routeRequest.query, hostOverride)
-    )
+    !isConfiguredSshTarget(config, authResult.value.connection.host, authResult.value.connection.port)
   ) {
     debug('Blocking POST auth: server-configured credentials requested for a non-configured target')
     applyRouteResponse({

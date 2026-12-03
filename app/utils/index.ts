@@ -10,7 +10,6 @@
  * - Object manipulation utilities
  * - Data masking utilities
  * - HTML transformation utilities
- * - Credential building utilities
  * - Config building utilities
  * - Config validation utilities
  * - Safe property access utilities
@@ -69,22 +68,6 @@ export {
   injectConfig,
   serializeConfig
 } from './html-transformer.js'
-
-// ============================================================================
-// Credential Building Utilities
-// ============================================================================
-
-/**
- * Extract and validate SSH credentials from various sources.
- */
-export {
-  extractAuthCredentials,
-  extractOptionalTerminalSettings,
-  validateRequiredFields,
-  convertToAuthCredentials,
-  CredentialError,
-  type TerminalSettings
-} from './credential-extractor.js'
 
 // ============================================================================
 // Config Validation Utilities
