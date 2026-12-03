@@ -6,8 +6,11 @@ import {
   parseSshTarget,
   parseCredentials,
   ValidationError,
+  type RawSshTarget,
+  type SshTarget,
   type SshTargetDefaults
 } from '../../../app/validation/ssh-target.js'
+import type { Result } from '../../../app/types/result.js'
 import { VALIDATION_LIMITS } from '../../../app/constants/validation.js'
 import {
   TEST_SSH,
@@ -21,7 +24,7 @@ const CONFIG_PORT = 2222
 const CONFIG_TERM = 'xterm-256color'
 const cfg: SshTargetDefaults = { ssh: { port: CONFIG_PORT, term: CONFIG_TERM } }
 
-const target = (raw: { host?: unknown; port?: unknown; term?: unknown }) =>
+const target = (raw: RawSshTarget): Result<SshTarget, ValidationError> =>
   parseSshTarget({ host: TEST_SSH.HOST, ...raw }, cfg)
 
 const expectFailure = (

@@ -13,6 +13,7 @@ import { createDefaultConfig } from '../../../app/config/config-processor.js'
 import socketHandler from '../../../app/socket-v2.js'
 import { SOCKET_EVENTS } from '../../../app/constants/socket-events.js'
 import type { Config } from '../../../app/types/config.js'
+import type { Services } from '../../../app/services/interfaces.js'
 import {
   createMockIO,
   createMockSocket,
@@ -55,10 +56,40 @@ function makeApp(session: TestSession): Application {
 const stored = (session: TestSession): Record<string, unknown> | undefined =>
   session['sshCredentials'] as Record<string, unknown> | undefined
 
-describe('GET /ssh/host/:host', () => {
-  const get = (path: string, session: TestSession = {}) =>
-    request(makeApp(session)).get(path).auth(TEST_USERNAME, TEST_PASSWORD)
+const get = (path: string, session: TestSession = {}): request.Test =>
+  request(makeApp(session)).get(path).auth(TEST_USERNAME, TEST_PASSWORD)
 
+const post = (body: Record<string, unknown>, session: TestSession = {}): request.Test =>
+  request(makeApp(session))
+    .post('/ssh')
+    .send({ username: TEST_USERNAME, password: TEST_PASSWORD, host: TEST_SSH.HOST, ...body })
+
+interface SocketAuthOutcome {
+  services: Services
+  result: { success: boolean; message?: string }
+}
+
+const authenticate = async (payload: Record<string, unknown>): Promise<SocketAuthOutcome> => {
+  const io = createMockIO()
+  const socket = createMockSocket('entry-point-socket')
+  const services = createMockServices({ authSucceeds: true, sshConnectSucceeds: true }) as Services
+  const config = { ...createMockConfig(), ssh: { ...createMockConfig().ssh, port: CONFIG_PORT } }
+  socketHandler(io as never, config as never, services)
+  const onConnection = io.on.mock.calls[0]?.[1] as (socket: unknown) => void
+  onConnection(socket)
+  const events = trackEmittedEvents(socket)
+
+  EventEmitter.prototype.emit.call(socket, SOCKET_EVENTS.AUTH, payload)
+  await waitForAsync(3)
+
+  const results = events.filter(e => {
+    const body = e.payload as { action?: string } | undefined
+    return e.event === SOCKET_EVENTS.AUTHENTICATION && body?.action === 'auth_result'
+  })
+  return { services, result: results.at(-1)?.payload as SocketAuthOutcome['result'] }
+}
+
+describe('GET /ssh/host/:host', () => {
   it.each([
     ['22abc'],
     ['22.5'],
@@ -103,11 +134,6 @@ describe('GET /ssh/host/:host', () => {
 })
 
 describe('POST /ssh', () => {
-  const post = (body: Record<string, unknown>, session: TestSession = {}) =>
-    request(makeApp(session))
-      .post('/ssh')
-      .send({ username: TEST_USERNAME, password: TEST_PASSWORD, host: TEST_SSH.HOST, ...body })
-
   it.each([
     [0],
     [70000],
@@ -151,26 +177,6 @@ describe('POST /ssh', () => {
 })
 
 describe('socket authenticate', () => {
-  const authenticate = async (payload: Record<string, unknown>) => {
-    const io = createMockIO()
-    const socket = createMockSocket('entry-point-socket')
-    const services = createMockServices({ authSucceeds: true, sshConnectSucceeds: true })
-    const config = { ...createMockConfig(), ssh: { ...createMockConfig().ssh, port: CONFIG_PORT } }
-    socketHandler(io as never, config as never, services as never)
-    const onConnection = io.on.mock.calls[0]?.[1] as (socket: unknown) => void
-    onConnection(socket)
-    const events = trackEmittedEvents(socket)
-
-    EventEmitter.prototype.emit.call(socket, SOCKET_EVENTS.AUTH, payload)
-    await waitForAsync(3)
-
-    const results = events.filter(e => {
-      const body = e.payload as { action?: string } | undefined
-      return e.event === SOCKET_EVENTS.AUTHENTICATION && body?.action === 'auth_result'
-    })
-    return { services, result: results.at(-1)?.payload as { success: boolean; message?: string } }
-  }
-
   it('uses config.ssh.port when the payload has no port', async () => {
     const { services, result } = await authenticate({
       username: TEST_USERNAME,
