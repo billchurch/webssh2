@@ -76,7 +76,7 @@ export class DefaultLogger implements Logger {
 /**
  * Extended service dependencies including store
  */
-export interface ExtendedServiceDependencies extends ServiceDependencies {
+interface ExtendedServiceDependencies extends ServiceDependencies {
   store: SessionStore
 }
 
@@ -90,7 +90,9 @@ export interface CreateServicesOverrides {
 
 /**
  * What createServices returns: the services, the session store they share,
- * and dispose(), which releases the store's sessions, listeners and history
+ * and dispose(). dispose() clears the store's sessions, listeners and action
+ * history. The old container's reset only dropped its own registrations;
+ * nothing in production calls either.
  */
 export interface ServicesHandle {
   services: Services
@@ -103,16 +105,15 @@ export interface ServicesHandle {
  */
 export function createServices(
   config: Config,
-  overrides: CreateServicesOverrides = {}
+  deps: CreateServicesOverrides = {}
 ): ServicesHandle {
-  const store = overrides.store ?? createSessionStore(config)
-  const deps: ExtendedServiceDependencies = {
+  const store = deps.store ?? createSessionStore(config)
+  const services = buildServices({
     config,
-    logger: overrides.logger ?? createLogger(config),
+    logger: deps.logger ?? createLogger(config),
     store,
     createStructuredLogger: (options) => createServiceStructuredLogger(config, options)
-  }
-  const services = buildServices(deps)
+  })
   return {
     services,
     store,
