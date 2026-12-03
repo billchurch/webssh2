@@ -1,3 +1,12 @@
 {
-  "mcpServers": {}
+  "mcpServers": {
+    "playwright": {
+      "type": "stdio",
+      "command": "playwright-mcp",
+      "args": [
+        "--allowed-origins",
+        "http://127.0.0.1:*;http://localhost:*"
+      ]
+    }
+  }
 }
