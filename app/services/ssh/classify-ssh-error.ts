@@ -1,5 +1,4 @@
 import type { ConnectionErrorPayload } from '../../types/contracts/v1/socket.js'
-import { normalizeSSHErrorMessage } from './error-normalizer.js'
 
 /**
  * Category of an SSH connection error, as shown in the client's error modal.
@@ -88,16 +87,45 @@ function readString(value: unknown, key: string): string | undefined {
   }
 }
 
+const UNKNOWN_ERROR_TEXT = 'Unknown SSH error'
+
+/** "AggregateError [ECONNREFUSED]: ..." gives ECONNREFUSED; "TypeError: ..." gives TypeError */
+function textFromStack(stack: string | undefined): string | undefined {
+  if (stack === undefined) {
+    return undefined
+  }
+  const code = /^\w+\s\[(\w+)\]/.exec(stack)?.[1]
+  if (code !== undefined) {
+    return code
+  }
+  const name = /^(\w+)/.exec(stack)?.[1]
+  return name === 'Error' ? undefined : name
+}
+
+/**
+ * Non-empty text for an Error. ssh2 can emit errors with an empty message
+ * but a useful code (ECONNREFUSED), so fall back to the code, the stack's
+ * leading type and code, then the error's name.
+ */
+function textFromError(error: Error): string {
+  if (error.message !== '') {
+    return error.message
+  }
+  const fallback = readString(error, 'code') ?? textFromStack(error.stack)
+  if (fallback !== undefined) {
+    return fallback
+  }
+  return error.name !== '' && error.name !== 'Error' ? error.name : 'Connection failed'
+}
+
 function extractMessage(error: unknown): string {
   if (error instanceof Error) {
-    return normalizeSSHErrorMessage(error)
+    return textFromError(error)
   }
   if (typeof error === 'string' && error !== '') {
     return error
   }
-  return (
-    readString(error, 'message') ?? readString(error, 'code') ?? normalizeSSHErrorMessage(error)
-  )
+  return readString(error, 'message') ?? readString(error, 'code') ?? UNKNOWN_ERROR_TEXT
 }
 
 function findDnsCode(code: string | undefined, message: string): string | undefined {
