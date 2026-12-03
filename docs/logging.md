@@ -159,7 +159,7 @@ Environment variables (all prefixed `WEBSSH2_LOGGING_`):
 - `SYSLOG_BUFFER_SIZE`, `SYSLOG_FLUSH_INTERVAL_MS`: client-side buffering controls.
 - `SYSLOG_INCLUDE_JSON`: append the JSON payload after the structured data block when `true`.
 
-Configuration is parsed through the existing env-mapper, validated via zod schemas, and surfaced through the DI container.
+Configuration is parsed through the existing env-mapper, validated via zod schemas, and passed to the services by `createServices`.
 
 ### Runtime Controls (Phase 2)
 
