@@ -75,8 +75,8 @@ See [host-key-protocol.md](../host-key-protocol.md) for full payload schemas and
 
 ## Where These Are Used
 
-- Routing and connection setup: `app/routes-v2.ts`, `app/connection/connectionHandler.ts`
-- Middleware and security: `app/middleware.ts`, `app/security-headers.ts`
+- Routing and connection setup: `app/routes/routes-v2.ts`, `app/connectionHandler.ts`
+- Middleware and security: `app/middleware/`, `app/security-headers.ts`
 - SSH behavior and env handling: `app/services/ssh/ssh-service.ts`
 - Socket behavior: `app/socket-v2.ts`, `app/socket/adapters/service-socket-adapter.ts`
 - Host key verification: `app/services/host-key/host-key-verifier.ts`

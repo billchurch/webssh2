@@ -111,7 +111,7 @@ Renamed and expanded options:
 
 - The server now applies a secure set of HTTP response headers by default via `app/security-headers.ts`.
 - A Content Security Policy (CSP) is included and tightened for xterm.js. `script-src` no longer allows `'unsafe-inline'` (removed in Phase 2 via JSON config-block injection); `style-src` retains `'unsafe-inline'` for xterm.js inline styles.
-- These headers are applied before session middleware in `app/middleware.ts`.
+- These headers are applied before session middleware in `app/middleware/index.ts`.
 
 Notes:
 
