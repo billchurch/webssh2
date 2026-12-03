@@ -1,9 +1,10 @@
+import type { ConnectionErrorPayload } from '../../types/contracts/v1/socket.js'
 import { normalizeSSHErrorMessage } from './error-normalizer.js'
 
 /**
  * Category of an SSH connection error, as shown in the client's error modal.
  */
-export type SshErrorType = 'auth' | 'algorithm' | 'timeout' | 'network' | 'dns' | 'unknown'
+export type SshErrorType = ConnectionErrorPayload['errorType']
 
 export interface SshErrorClassification {
   readonly type: SshErrorType
@@ -20,6 +21,8 @@ interface ErrorFields {
   readonly code: string | undefined
   readonly level: string | undefined
   readonly hostname: string | undefined
+  /** The DNS failure code from `code` or the message, if the error is one */
+  readonly dnsCode: string | undefined
 }
 
 function titleFor(type: SshErrorType): string {
@@ -51,7 +54,7 @@ const MESSAGE_RULES: ReadonlyArray<{ type: SshErrorType; needles: readonly strin
   { type: 'auth', needles: ['authentication', 'auth', 'password', 'permission denied'] },
   { type: 'algorithm', needles: ['algorithm', 'handshake', 'no matching'] },
   { type: 'timeout', needles: ['timeout', 'timed out'] },
-  { type: 'network', needles: ['econnrefused', 'enotfound', 'connect', 'network', 'unreachable'] }
+  { type: 'network', needles: ['econnrefused', 'enotfound', 'connect', 'network', 'unreachable'] },
 ]
 
 const DNS_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EAI_FAIL', 'EAI_NODATA'])
@@ -61,13 +64,14 @@ const NETWORK_CODES = new Set([
   'EHOSTUNREACH',
   'EHOSTDOWN',
   'ENETUNREACH',
-  'EPIPE'
+  'EPIPE',
 ])
 const TIMEOUT_CODES = new Set(['ETIMEDOUT'])
 const TIMEOUT_LEVELS = new Set(['client-timeout'])
 const AUTH_LEVELS = new Set(['client-authentication'])
 
 const DNS_MESSAGE_PATTERN = /getaddrinfo (E[A-Z_]+)/
+const DNS_CODE_WORD = /^E[A-Z_]+$/
 const UNSAFE_HOST_CHARS = /[^\w.:[\]-]/g
 const MAX_HOSTNAME_LENGTH = 253
 
@@ -91,30 +95,34 @@ function extractMessage(error: unknown): string {
   if (typeof error === 'string' && error !== '') {
     return error
   }
-  return readString(error, 'message') ?? readString(error, 'code') ?? normalizeSSHErrorMessage(error)
+  return (
+    readString(error, 'message') ?? readString(error, 'code') ?? normalizeSSHErrorMessage(error)
+  )
+}
+
+function findDnsCode(code: string | undefined, message: string): string | undefined {
+  if (code !== undefined && DNS_CODES.has(code)) {
+    return code
+  }
+  const fromMessage = DNS_MESSAGE_PATTERN.exec(message)?.[1]
+  return fromMessage !== undefined && DNS_CODES.has(fromMessage) ? fromMessage : undefined
 }
 
 function extractFields(error: unknown): ErrorFields {
+  const message = extractMessage(error)
+  const code = readString(error, 'code')
   return {
-    message: extractMessage(error),
-    code: readString(error, 'code'),
+    message,
+    code,
     level: readString(error, 'level'),
-    hostname: readString(error, 'hostname')
+    hostname: readString(error, 'hostname'),
+    dnsCode: findDnsCode(code, message),
   }
 }
 
 function classifyByMessage(message: string): SshErrorType | undefined {
   const lower = message.toLowerCase()
   return MESSAGE_RULES.find((rule) => rule.needles.some((needle) => lower.includes(needle)))?.type
-}
-
-function dnsCode(fields: ErrorFields): string | undefined {
-  if (fields.code !== undefined && DNS_CODES.has(fields.code)) {
-    return fields.code
-  }
-  const match = DNS_MESSAGE_PATTERN.exec(fields.message)
-  const code = match?.[1]
-  return code !== undefined && DNS_CODES.has(code) ? code : undefined
 }
 
 /**
@@ -126,10 +134,11 @@ function classifyByFields(fields: ErrorFields): SshErrorType {
   if (level !== undefined && AUTH_LEVELS.has(level)) {
     return 'auth'
   }
-  if (dnsCode(fields) !== undefined) {
+  if (fields.dnsCode !== undefined) {
     return 'dns'
   }
-  if ((code !== undefined && TIMEOUT_CODES.has(code)) || (level !== undefined && TIMEOUT_LEVELS.has(level))) {
+  const timedOut = code !== undefined && TIMEOUT_CODES.has(code)
+  if (timedOut || (level !== undefined && TIMEOUT_LEVELS.has(level))) {
     return 'timeout'
   }
   if (code !== undefined && NETWORK_CODES.has(code)) {
@@ -143,25 +152,26 @@ function sanitizeHost(raw: string): string | undefined {
   return host === '' ? undefined : host
 }
 
-/** The word after `getaddrinfo <CODE> ` in Node's DNS error messages */
-function hostAfterDnsCode(message: string): string | undefined {
-  const match = DNS_MESSAGE_PATTERN.exec(message)
-  if (match === null) {
+/**
+ * The host in a Node DNS error message: the word after `getaddrinfo`,
+ * skipping the error code when one follows (`getaddrinfo ENOTFOUND host`).
+ */
+function hostFromDnsMessage(message: string): string | undefined {
+  const words = message.split(/\s+/)
+  const start = words.indexOf('getaddrinfo')
+  if (start === -1) {
     return undefined
   }
-  const rest = message.slice(match.index + match[0].length)
-  if (!rest.startsWith(' ')) {
-    return undefined
-  }
-  const word = rest.trimStart().split(/\s/, 1)[0]
-  return word === undefined || word === '' ? undefined : word
+  const next = words.at(start + 1)
+  const host = next !== undefined && DNS_CODE_WORD.test(next) ? words.at(start + 2) : next
+  return host === undefined || host === '' ? undefined : host
 }
 
 function extractDnsHost(fields: ErrorFields): string | undefined {
-  if (dnsCode(fields) === undefined) {
+  if (fields.dnsCode === undefined) {
     return undefined
   }
-  const raw = fields.hostname ?? hostAfterDnsCode(fields.message)
+  const raw = fields.hostname ?? hostFromDnsMessage(fields.message)
   return raw === undefined ? undefined : sanitizeHost(raw)
 }
 
