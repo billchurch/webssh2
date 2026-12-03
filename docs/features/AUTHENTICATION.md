@@ -27,6 +27,9 @@ WebSSH2 supports multiple authentication methods depending on the route used. Th
   - Quick connections to specific hosts
   - Immediate SSH credential validation
   - Standard HTTP authentication flow
+- **Allowed targets:** Basic Auth credentials auto-connect only to the targets
+  `ssh.basicAuthAllowedHosts` allows; see
+  [Which targets auto-connect](#which-targets-auto-connect)
 - **Migration:** Use HTTP POST Authentication for new implementations
 
 ### 3. HTTP POST Authentication (`/ssh`) - **RECOMMENDED**
@@ -60,6 +63,46 @@ This allows SSO systems to:
 ## HTTP Basic Auth Behavior (Critical Information)
 
 WebSSH2 validates SSH credentials **immediately** upon receiving HTTP Basic Auth credentials. This ensures only valid SSH credentials proceed to the terminal interface.
+
+### Which targets auto-connect
+
+Browsers resend cached Basic Auth credentials on every request, including a
+navigation that a link on another site starts. So WebSSH2 uses them for an
+automatic login only when the target (host and port) of `/ssh/host/:host` is
+allowed:
+
+- `ssh.basicAuthAllowedHosts` set: the target matches an entry.
+- Unset or empty, and `ssh.host` set: the target is `ssh.host` on `ssh.port`.
+- Unset or empty, no `ssh.host`, and only `ssh.allowedSubnets` set: any
+  target (the subnet check still runs when connecting).
+
+For any other target the page still opens, with the host prefilled, and shows
+the login form; the browser's Basic Auth credentials are not used. A list
+whose entries are all invalid allows **no** target.
+
+Set the list in `config.json`:
+
+```json
+{
+  "ssh": {
+    "basicAuthAllowedHosts": ["server1.example.com", "server2.example.com:2222"]
+  }
+}
+```
+
+or with the environment variable (comma-separated or a JSON array):
+
+```bash
+WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS="server1.example.com,server2.example.com:2222"
+```
+
+The entry formats, matching rules and warnings are in
+[Basic Auth Allowed Hosts](../configuration/CONFIG-JSON.md#basic-auth-allowed-hosts-sshbasicauthallowedhosts).
+
+> **Upgrading to 6.2.1:** Basic Auth deep links to hosts other than
+> `ssh.host` no longer auto-connect unless they are listed. To keep them,
+> add their targets to `ssh.basicAuthAllowedHosts`
+> (`WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS`).
 
 ### Expected Behavior Patterns
 
