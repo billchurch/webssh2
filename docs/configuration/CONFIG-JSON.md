@@ -504,7 +504,9 @@ See [ENVIRONMENT-VARIABLES.md](./ENVIRONMENT-VARIABLES.md) for details.
   ([#497](https://github.com/billchurch/webssh2/issues/497)). Users can
   override this per browser in the client's Terminal Settings. Interim
   shim until xterm.js ships Kitty keyboard protocol support in a stable
-  release.
+  release. A non-boolean value logs a `terminal_config_invalid`
+  warning and falls back to `false`; startup continues
+  ([#649](https://github.com/billchurch/webssh2/issues/649)).
 
 ### SSH Environment Variable Allowlist
 
