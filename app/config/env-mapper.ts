@@ -17,6 +17,10 @@ import {
 } from '../services/theming/theme-loader.js'
 import { parseTransports } from './transport-parser.js'
 import { parseTrustProxyEnv } from './trust-proxy.js'
+import {
+  parseShiftEnterNewlineEnv,
+  SHIFT_ENTER_NEWLINE_SETTING
+} from './terminal-option-parser.js'
 
 /**
  * Optional callbacks invoked while mapping theming env vars. Lets the caller
@@ -26,6 +30,7 @@ import { parseTrustProxyEnv } from './trust-proxy.js'
 export interface EnvMapperHooks {
   readonly onThemingWarning?: (warning: ThemeValidationWarning) => void
   readonly onTransportWarning?: (warning: string) => void
+  readonly onTerminalWarning?: (warning: string) => void
 }
 
 export interface EnvVarMap { 
@@ -80,8 +85,6 @@ export const ENV_VAR_MAPPING: Record<string, EnvVarMap> = {
   WEBSSH2_OPTIONS_ALLOW_RECONNECT: { path: 'options.allowReconnect', type: 'boolean' },
   WEBSSH2_OPTIONS_ALLOW_REPLAY: { path: 'options.allowReplay', type: 'boolean' },
   WEBSSH2_OPTIONS_REPLAY_CRLF: { path: 'options.replayCRLF', type: 'boolean' },
-  // Shift+Enter → ESC+CR remap (billchurch/webssh2#497)
-  WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE: { path: 'options.terminal.shiftEnterNewline', type: 'boolean' },
   WEBSSH2_SESSION_SECRET: { path: 'session.secret', type: 'string' },
   WEBSSH2_SESSION_NAME: { path: 'session.name', type: 'string' },
   WEBSSH2_SSO_ENABLED: { path: 'sso.enabled', type: 'boolean' },
@@ -423,6 +426,31 @@ function resolveTransportEnv(env: Record<string, string | undefined>): Transport
   return { entries: [['options.transport', parsed.transports]], warning: undefined }
 }
 
+const SHIFT_ENTER_NEWLINE_ENV = 'WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE'
+
+/** The shiftEnterNewline assignment plus the warning raised while resolving it */
+interface TerminalResolution {
+  readonly entries: readonly ConfigEntry[]
+  readonly warning: string | undefined
+}
+
+/**
+ * Resolve WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE (Shift+Enter → ESC+CR remap,
+ * #497) strictly. It is parsed here rather than via ENV_VAR_MAPPING so a
+ * non-boolean value falls back to false with a warning instead of failing
+ * schema validation (#649).
+ * @pure
+ */
+function resolveTerminalEnv(env: Record<string, string | undefined>): TerminalResolution {
+  const raw = readEnvString(env, SHIFT_ENTER_NEWLINE_ENV)
+  if (raw === undefined) {
+    return { entries: [], warning: undefined }
+  }
+
+  const parsed = parseShiftEnterNewlineEnv(raw)
+  return { entries: [[SHIFT_ENTER_NEWLINE_SETTING, parsed.value]], warning: parsed.warning }
+}
+
 /**
  * Resolve WEBSSH2_HTTP_TRUST_PROXY. Its value can be a boolean, a hop count
  * or an address list, so it is parsed here rather than via ENV_VAR_MAPPING.
@@ -452,6 +480,7 @@ export function mapEnvironmentVariables(
 ): Record<string, unknown> {
   const theming = resolveThemingEnv(env)
   const transport = resolveTransportEnv(env)
+  const terminal = resolveTerminalEnv(env)
   // Order matters: the preset supplies base algorithm values, and the
   // individual variables applied after it overwrite the ones they name.
   const entries = [
@@ -459,7 +488,8 @@ export function mapEnvironmentVariables(
     ...collectMappedEntries(env),
     ...collectTrustProxyEntries(env),
     ...theming.entries,
-    ...transport.entries
+    ...transport.entries,
+    ...terminal.entries
   ]
 
   const config: Record<string, unknown> = {}
@@ -473,6 +503,10 @@ export function mapEnvironmentVariables(
 
   if (transport.warning !== undefined) {
     hooks?.onTransportWarning?.(transport.warning)
+  }
+
+  if (terminal.warning !== undefined) {
+    hooks?.onTerminalWarning?.(terminal.warning)
   }
 
   return config

@@ -7,6 +7,7 @@ import {
   createNamespacedDebug,
   logThemingConfigWarning,
   logTransportConfigWarning,
+  logTerminalConfigWarning,
   logDeprecatedEnvVarWarning,
   logGeneratedSessionSecretWarning
 } from './logger.js'
@@ -14,6 +15,10 @@ import { ConfigError } from './errors.js'
 import type { Config, ConfigValidationError } from './types/config.js'
 import { mapEnvironmentVariables } from './config/env-mapper.js'
 import { parseTransports } from './config/transport-parser.js'
+import {
+  parseShiftEnterNewlineFile,
+  SHIFT_ENTER_NEWLINE_SETTING
+} from './config/terminal-option-parser.js'
 import {
   readConfigFile,
   resolveConfigFile,
@@ -66,6 +71,43 @@ function normalizeFileConfigTransport(
   }
 }
 
+/**
+ * Normalize the config.json `options.terminal.shiftEnterNewline` field. The
+ * setting is opt-in, so a non-boolean value falls back to false with a
+ * warning rather than failing config load (ADR 0002, #649). Other
+ * `options.terminal` content is left for the schema to judge.
+ * @pure
+ */
+function normalizeFileConfigTerminal(
+  fileConfig: Partial<Config>
+): { readonly config: Partial<Config>; readonly warning: string | undefined } {
+  const rawOptions = fileConfig.options as Record<string, unknown> | undefined
+  const rawTerminal = rawOptions?.['terminal']
+  if (
+    rawOptions === undefined ||
+    typeof rawTerminal !== 'object' ||
+    rawTerminal === null ||
+    !('shiftEnterNewline' in rawTerminal)
+  ) {
+    return { config: fileConfig, warning: undefined }
+  }
+
+  const terminal = rawTerminal as Record<string, unknown>
+  const parsed = parseShiftEnterNewlineFile(terminal['shiftEnterNewline'])
+  if (parsed.warning === undefined) {
+    return { config: fileConfig, warning: undefined }
+  }
+
+  const nextOptions: Record<string, unknown> = {
+    ...rawOptions,
+    terminal: { ...terminal, shiftEnterNewline: parsed.value }
+  }
+  return {
+    config: { ...fileConfig, options: nextOptions as unknown as Config['options'] },
+    warning: parsed.warning
+  }
+}
+
 async function loadFileConfig(
   resolution: ConfigFileResolution,
   resolvedPath: string | undefined
@@ -102,7 +144,17 @@ async function loadFileConfig(
     logTransportConfigWarning({ source: 'config.json', reason: transportWarning })
   }
 
-  return ok(normalizedConfig)
+  const { config: terminalConfig, warning: terminalWarning } =
+    normalizeFileConfigTerminal(normalizedConfig)
+  if (terminalWarning !== undefined) {
+    logTerminalConfigWarning({
+      source: 'config.json',
+      setting: SHIFT_ENTER_NEWLINE_SETTING,
+      reason: terminalWarning
+    })
+  }
+
+  return ok(terminalConfig)
 }
 
 /**
@@ -211,6 +263,13 @@ export async function loadEnhancedConfig(
       },
       onTransportWarning: (warning) => {
         logTransportConfigWarning({ source: 'WEBSSH2_OPTIONS_TRANSPORT', reason: warning })
+      },
+      onTerminalWarning: (warning) => {
+        logTerminalConfigWarning({
+          source: 'WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE',
+          setting: SHIFT_ENTER_NEWLINE_SETTING,
+          reason: warning
+        })
       }
     })
   )

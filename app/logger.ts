@@ -107,6 +107,31 @@ export function logTransportConfigWarning(warning: TransportConfigWarning): void
   }
 }
 
+export interface TerminalConfigWarning {
+  readonly source: string
+  readonly setting: string
+  readonly reason: string
+}
+
+export function logTerminalConfigWarning(warning: TerminalConfigWarning): void {
+  const result = defaultStructuredLogger.warn({
+    event: 'terminal_config_invalid',
+    message: 'Terminal configuration value invalid; using default',
+    context: {
+      status: 'failure',
+      reason: warning.reason
+    },
+    data: {
+      source: warning.source,
+      setting: warning.setting
+    }
+  })
+
+  if (!result.ok) {
+    console.warn('Failed to emit terminal config warning log:', result.error)
+  }
+}
+
 export function logSecurityPostureWarning(warning: SecurityPostureWarning): void {
   const result = defaultStructuredLogger.warn({
     event: 'security_posture',
