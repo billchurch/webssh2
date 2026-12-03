@@ -1,4 +1,4 @@
-// SolidJS entry point for webssh2_client
+// SolidJS entry point for the WebSSH2 browser client
 import { render } from 'solid-js/web'
 import createDebug from 'debug'
 import App from './app'

@@ -255,7 +255,7 @@ test.describe('V2 E2E: TERM, size, and replay credentials', () => {
       { timeout: TIMEOUTS.MEDIUM_WAIT },
     )
     // The client debounces the resize socket emission (RESIZE_DEBOUNCE_DELAY,
-    // 150ms in webssh2_client) before notifying the server, and there is no
+    // 150ms in the client) before notifying the server, and there is no
     // client-visible DOM signal for "server applied the new PTY size". Rather
     // than sleeping out the debounce, re-run `stty size` until the server
     // reports a size that differs from the pre-resize one. Iterations that see
