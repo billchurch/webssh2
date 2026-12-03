@@ -27,377 +27,199 @@ interface Case {
   readonly host?: string
 }
 
+/** One table row: name, input, expected type, then message and host when they need saying */
+type Row = readonly [
+  name: string,
+  input: unknown,
+  type: SshErrorType,
+  message?: string,
+  host?: string,
+]
+
+/** The input's own message: the expected message unless a row names another */
+const ownMessage = (input: unknown): string => {
+  if (typeof input === 'string') {
+    return input
+  }
+  if (input instanceof Error) {
+    return input.message
+  }
+  const fields = input as { message?: string }
+  return fields.message ?? ''
+}
+
+const toCase = (group: string, [name, input, type, message, host]: Row): Case => {
+  const base = { name: `${group}: ${name}`, input, type, message: message ?? ownMessage(input) }
+  return host === undefined ? base : { ...base, host }
+}
+
 const LONG_HOST = 'a'.repeat(300)
 const HOST = TEST_SSH.HOST
 const NO_HOST = INVALID_TEST_VALUES.NON_EXISTENT_HOST
 const REFUSED = `connect ECONNREFUSED ${TEST_SSH.IP_ADDRESS}:${TEST_SSH.PORT}`
 const TIMED_OUT = `connect ETIMEDOUT ${TEST_SOCKET_CONSTANTS.TARGET_HOST}:${TEST_SSH.PORT}`
+const UNKNOWN = 'Unknown SSH error'
 
-/**
- * Rows marked "live" are what the modal showed before this classifier existed
- * and must not change. Rows marked "#655" come from the classifiers removed
- * in #655 (ssh-validator analyzeConnectionError, error-handler categorizeError
- * and extractErrorMessage). "refined" rows were `unknown` on the live path.
- */
+/** ssh2 and net errors as the socket adapter receives them; the modal must not change */
+const LIVE: readonly Row[] = [
+  [
+    'all auth methods failed',
+    withFields('All configured authentication methods failed', { level: 'client-authentication' }),
+    'auth',
+  ],
+  ['permission denied', new Error('Permission denied (publickey,password)'), 'auth'],
+  ['password', new Error('Bad password'), 'auth'],
+  ['no matching', new Error('Handshake failed: no matching key exchange algorithm'), 'algorithm'],
+  [
+    'handshake timeout stays algorithm',
+    withFields('Timed out while waiting for handshake', { level: 'client-timeout' }),
+    'algorithm',
+  ],
+  ['ready timeout', new Error('Connection timeout'), 'timeout'],
+  ['timed out', new Error('Operation timed out'), 'timeout'],
+  ['refused', withFields(REFUSED, { code: 'ECONNREFUSED' }), 'network'],
+  ['refused, empty message', withFields('', { code: 'ECONNREFUSED' }), 'network', 'ECONNREFUSED'],
+  [
+    'ENOTFOUND stays network',
+    withFields(`getaddrinfo ENOTFOUND ${HOST}`, { code: 'ENOTFOUND', hostname: HOST }),
+    'network',
+    undefined,
+    HOST,
+  ],
+  ['connect ETIMEDOUT stays network', withFields(TIMED_OUT, { code: 'ETIMEDOUT' }), 'network'],
+  ['unreachable', new Error('Network unreachable'), 'network'],
+  ['connection lost', new Error('Connection lost'), 'network'],
+  [
+    'AggregateError stack',
+    Object.assign(new Error(''), { stack: 'AggregateError [ECONNREFUSED]: connect' }),
+    'network',
+    'ECONNREFUSED',
+  ],
+  [
+    'empty error',
+    Object.assign(new Error(''), { stack: undefined }),
+    'network',
+    'Connection failed',
+  ],
+  ['unexpected', new Error('Something unexpected happened'), 'unknown'],
+  ['non-error', null, 'unknown', UNKNOWN],
+]
+
+/** `unknown` on the live path, now specific */
+const REFINED: readonly Row[] = [
+  [
+    'EAI_AGAIN is dns',
+    withFields(`getaddrinfo EAI_AGAIN ${NO_HOST}`, { code: 'EAI_AGAIN', hostname: NO_HOST }),
+    'dns',
+    undefined,
+    NO_HOST,
+  ],
+  [
+    'EAI_NONAME from message',
+    new Error(`getaddrinfo EAI_NONAME ${NO_HOST}`),
+    'dns',
+    undefined,
+    NO_HOST,
+  ],
+  ['bare ETIMEDOUT is timeout', withFields('', { code: 'ETIMEDOUT' }), 'timeout', 'ETIMEDOUT'],
+  ['ECONNRESET is network', withFields('read ECONNRESET', { code: 'ECONNRESET' }), 'network'],
+  ['EHOSTUNREACH is network', withFields('', { code: 'EHOSTUNREACH' }), 'network', 'EHOSTUNREACH'],
+  ['auth level', withFields('Rejected', { level: 'client-authentication' }), 'auth'],
+  ['timeout level', withFields('Gave up', { level: 'client-timeout' }), 'timeout'],
+]
+
+/** #655's ssh-validator analyzeConnectionError and enhanceErrorMessage (host part) */
+const SAVED_VALIDATOR: readonly Row[] = [
+  [
+    'ENOTFOUND code',
+    { code: 'ENOTFOUND', message: `getaddrinfo ENOTFOUND ${HOST}` },
+    'network',
+    undefined,
+    HOST,
+  ],
+  [
+    'ENOTFOUND message only',
+    { message: `getaddrinfo ENOTFOUND ${NO_HOST}` },
+    'network',
+    undefined,
+    NO_HOST,
+  ],
+  ['ECONNREFUSED', { code: 'ECONNREFUSED', message: REFUSED }, 'network'],
+  [
+    'connect ETIMEDOUT keeps the live rule',
+    { code: 'ETIMEDOUT', message: 'connect ETIMEDOUT' },
+    'network',
+  ],
+  [
+    'auth level',
+    { level: 'client-authentication', message: 'All configured authentication methods failed' },
+    'auth',
+  ],
+  ['auth message', { message: 'Authentication failed' }, 'auth'],
+  ['unexpected', { message: 'Something unexpected happened' }, 'unknown'],
+  [
+    'script in host is stripped',
+    { code: 'ENOTFOUND', message: 'getaddrinfo ENOTFOUND host<script>alert(1)</script>' },
+    'network',
+    undefined,
+    'hostscriptalert1script',
+  ],
+  ['no host in message', { code: 'ENOTFOUND', message: 'getaddrinfo' }, 'dns'],
+  [
+    'host without a code word',
+    { code: 'ENOTFOUND', message: 'getaddrinfo server.local' },
+    'dns',
+    undefined,
+    'server.local',
+  ],
+  [
+    'no code field',
+    { message: 'getaddrinfo ENOTFOUND database-host' },
+    'network',
+    undefined,
+    'database-host',
+  ],
+  [
+    'host capped at 253',
+    { code: 'ENOTFOUND', message: `getaddrinfo ENOTFOUND ${LONG_HOST}` },
+    'network',
+    undefined,
+    'a'.repeat(253),
+  ],
+  ['ECONNREFUSED unchanged', { code: 'ECONNREFUSED', message: 'Connection refused' }, 'network'],
+  ['ETIMEDOUT unchanged', { code: 'ETIMEDOUT', message: 'Operation timed out' }, 'timeout'],
+  ['auth unchanged', { message: 'Authentication failed' }, 'auth'],
+]
+
+/** #655's error-handler categorizeError and extractErrorMessage */
+const SAVED_HANDLER: readonly Row[] = [
+  ['permission denied', { message: 'Permission denied' }, 'auth'],
+  ['auth level only', { level: 'client-authentication' }, 'auth', UNKNOWN],
+  ['AUTH_FAILED code', { code: 'AUTH_FAILED' }, 'auth', 'AUTH_FAILED'],
+  ['ECONNREFUSED code', { code: 'ECONNREFUSED' }, 'network', 'ECONNREFUSED'],
+  ['ENOTFOUND code', { code: 'ENOTFOUND' }, 'network', 'ENOTFOUND'],
+  ['connection refused', { message: 'Connection refused' }, 'network'],
+  ['network unreachable', { message: 'Network unreachable' }, 'network'],
+  ['ETIMEDOUT code', { code: 'ETIMEDOUT' }, 'timeout', 'ETIMEDOUT'],
+  ['operation timed out', { message: 'Operation timed out' }, 'timeout'],
+  ['request timeout', { message: 'Request timeout' }, 'timeout'],
+  ['SSH connection failed', { message: 'SSH connection failed' }, 'network'],
+  ['went wrong', { message: 'Something went wrong' }, 'unknown'],
+  ['Error', new Error('Connection failed'), 'network'],
+  ['string', 'Simple error', 'unknown'],
+  ['string timeout', 'Connection timeout', 'timeout'],
+  ['object with code', { message: 'Auth failed', code: 'AUTH_ERR' }, 'auth'],
+  ['null', null, 'unknown', UNKNOWN],
+  ['undefined', undefined, 'unknown', UNKNOWN],
+  ['empty object', {}, 'unknown', UNKNOWN],
+  ['unrelated object', { foo: 'bar' }, 'unknown', UNKNOWN],
+]
+
 const CASES: readonly Case[] = [
-  // live: ssh2 / net errors as the socket adapter receives them
-  {
-    name: 'live: all auth methods failed',
-    input: withFields('All configured authentication methods failed', {
-      level: 'client-authentication',
-    }),
-    type: 'auth',
-    message: 'All configured authentication methods failed',
-  },
-  {
-    name: 'live: permission denied',
-    input: new Error('Permission denied (publickey,password)'),
-    type: 'auth',
-    message: 'Permission denied (publickey,password)',
-  },
-  {
-    name: 'live: password',
-    input: new Error('Bad password'),
-    type: 'auth',
-    message: 'Bad password',
-  },
-  {
-    name: 'live: no matching algorithm',
-    input: new Error('Handshake failed: no matching key exchange algorithm'),
-    type: 'algorithm',
-    message: 'Handshake failed: no matching key exchange algorithm',
-  },
-  {
-    name: 'live: handshake timeout stays algorithm',
-    input: withFields('Timed out while waiting for handshake', { level: 'client-timeout' }),
-    type: 'algorithm',
-    message: 'Timed out while waiting for handshake',
-  },
-  {
-    name: 'live: ready timeout',
-    input: new Error('Connection timeout'),
-    type: 'timeout',
-    message: 'Connection timeout',
-  },
-  {
-    name: 'live: timed out',
-    input: new Error('Operation timed out'),
-    type: 'timeout',
-    message: 'Operation timed out',
-  },
-  {
-    name: 'live: refused',
-    input: withFields(REFUSED, { code: 'ECONNREFUSED' }),
-    type: 'network',
-    message: REFUSED,
-  },
-  {
-    name: 'live: refused, empty message',
-    input: withFields('', { code: 'ECONNREFUSED' }),
-    type: 'network',
-    message: 'ECONNREFUSED',
-  },
-  {
-    name: 'live: ENOTFOUND stays network',
-    input: withFields(`getaddrinfo ENOTFOUND ${HOST}`, { code: 'ENOTFOUND', hostname: HOST }),
-    type: 'network',
-    message: `getaddrinfo ENOTFOUND ${HOST}`,
-    host: HOST,
-  },
-  {
-    name: 'live: ETIMEDOUT with "connect" stays network',
-    input: withFields(TIMED_OUT, { code: 'ETIMEDOUT' }),
-    type: 'network',
-    message: TIMED_OUT,
-  },
-  {
-    name: 'live: unreachable',
-    input: new Error('Network unreachable'),
-    type: 'network',
-    message: 'Network unreachable',
-  },
-  {
-    name: 'live: connection lost',
-    input: new Error('Connection lost'),
-    type: 'network',
-    message: 'Connection lost',
-  },
-  {
-    name: 'live: AggregateError stack',
-    input: Object.assign(new Error(''), { stack: 'AggregateError [ECONNREFUSED]: connect' }),
-    type: 'network',
-    message: 'ECONNREFUSED',
-  },
-  {
-    name: 'live: empty error',
-    input: Object.assign(new Error(''), { stack: undefined }),
-    type: 'network',
-    message: 'Connection failed',
-  },
-  {
-    name: 'live: unexpected',
-    input: new Error('Something unexpected happened'),
-    type: 'unknown',
-    message: 'Something unexpected happened',
-  },
-  { name: 'live: non-error', input: null, type: 'unknown', message: 'Unknown SSH error' },
-
-  // refined: `unknown` on the live path, now specific
-  {
-    name: 'refined: EAI_AGAIN is dns',
-    input: withFields(`getaddrinfo EAI_AGAIN ${NO_HOST}`, { code: 'EAI_AGAIN', hostname: NO_HOST }),
-    type: 'dns',
-    message: `getaddrinfo EAI_AGAIN ${NO_HOST}`,
-    host: NO_HOST,
-  },
-  {
-    name: 'refined: EAI_NONAME from message',
-    input: new Error(`getaddrinfo EAI_NONAME ${NO_HOST}`),
-    type: 'dns',
-    message: `getaddrinfo EAI_NONAME ${NO_HOST}`,
-    host: NO_HOST,
-  },
-  {
-    name: 'refined: bare ETIMEDOUT is timeout',
-    input: withFields('', { code: 'ETIMEDOUT' }),
-    type: 'timeout',
-    message: 'ETIMEDOUT',
-  },
-  {
-    name: 'refined: ECONNRESET is network',
-    input: withFields('read ECONNRESET', { code: 'ECONNRESET' }),
-    type: 'network',
-    message: 'read ECONNRESET',
-  },
-  {
-    name: 'refined: EHOSTUNREACH is network',
-    input: withFields('', { code: 'EHOSTUNREACH' }),
-    type: 'network',
-    message: 'EHOSTUNREACH',
-  },
-  {
-    name: 'refined: client-authentication level is auth',
-    input: withFields('Rejected', { level: 'client-authentication' }),
-    type: 'auth',
-    message: 'Rejected',
-  },
-  {
-    name: 'refined: client-timeout level is timeout',
-    input: withFields('Gave up', { level: 'client-timeout' }),
-    type: 'timeout',
-    message: 'Gave up',
-  },
-
-  // #655: analyzeConnectionError
-  {
-    name: '#655 analyze: ENOTFOUND code',
-    input: { code: 'ENOTFOUND', message: `getaddrinfo ENOTFOUND ${HOST}` },
-    type: 'network',
-    message: `getaddrinfo ENOTFOUND ${HOST}`,
-    host: HOST,
-  },
-  {
-    name: '#655 analyze: ENOTFOUND message only',
-    input: { message: `getaddrinfo ENOTFOUND ${NO_HOST}` },
-    type: 'network',
-    message: `getaddrinfo ENOTFOUND ${NO_HOST}`,
-    host: NO_HOST,
-  },
-  {
-    name: '#655 analyze: ECONNREFUSED',
-    input: { code: 'ECONNREFUSED', message: REFUSED },
-    type: 'network',
-    message: REFUSED,
-  },
-  {
-    name: '#655 analyze: auth level',
-    input: {
-      level: 'client-authentication',
-      message: 'All configured authentication methods failed',
-    },
-    type: 'auth',
-    message: 'All configured authentication methods failed',
-  },
-  {
-    name: '#655 analyze: auth message',
-    input: { message: 'Authentication failed' },
-    type: 'auth',
-    message: 'Authentication failed',
-  },
-  {
-    name: '#655 analyze: unexpected',
-    input: { message: 'Something unexpected happened' },
-    type: 'unknown',
-    message: 'Something unexpected happened',
-  },
-
-  // #655: enhanceErrorMessage (host extraction; message text is left alone)
-  {
-    name: '#655 enhance: script in host is stripped',
-    input: { code: 'ENOTFOUND', message: 'getaddrinfo ENOTFOUND host<script>alert(1)</script>' },
-    type: 'network',
-    message: 'getaddrinfo ENOTFOUND host<script>alert(1)</script>',
-    host: 'hostscriptalert1script',
-  },
-  {
-    name: '#655 enhance: no host in message',
-    input: { code: 'ENOTFOUND', message: 'getaddrinfo' },
-    type: 'dns',
-    message: 'getaddrinfo',
-  },
-  {
-    name: '#655 enhance: host capped at 253',
-    input: { code: 'ENOTFOUND', message: `getaddrinfo ENOTFOUND ${LONG_HOST}` },
-    type: 'network',
-    message: `getaddrinfo ENOTFOUND ${LONG_HOST}`,
-    host: 'a'.repeat(253),
-  },
-
-  {
-    name: '#655 analyze: connect ETIMEDOUT keeps the live rule (network)',
-    input: { code: 'ETIMEDOUT', message: 'connect ETIMEDOUT' },
-    type: 'network',
-    message: 'connect ETIMEDOUT',
-  },
-  {
-    name: '#655 enhance: host without a code word',
-    input: { code: 'ENOTFOUND', message: 'getaddrinfo server.local' },
-    type: 'dns',
-    message: 'getaddrinfo server.local',
-    host: 'server.local',
-  },
-  {
-    name: '#655 enhance: no code field',
-    input: { message: 'getaddrinfo ENOTFOUND database-host' },
-    type: 'network',
-    message: 'getaddrinfo ENOTFOUND database-host',
-    host: 'database-host',
-  },
-  {
-    name: '#655 enhance: ECONNREFUSED unchanged',
-    input: { code: 'ECONNREFUSED', message: 'Connection refused' },
-    type: 'network',
-    message: 'Connection refused',
-  },
-  {
-    name: '#655 enhance: ETIMEDOUT unchanged',
-    input: { code: 'ETIMEDOUT', message: 'Operation timed out' },
-    type: 'timeout',
-    message: 'Operation timed out',
-  },
-  {
-    name: '#655 enhance: auth unchanged',
-    input: { message: 'Authentication failed' },
-    type: 'auth',
-    message: 'Authentication failed',
-  },
-
-  // #655: categorizeError and extractErrorMessage
-  {
-    name: '#655 categorize: permission denied',
-    input: { message: 'Permission denied' },
-    type: 'auth',
-    message: 'Permission denied',
-  },
-  {
-    name: '#655 categorize: auth level only',
-    input: { level: 'client-authentication' },
-    type: 'auth',
-    message: 'Unknown SSH error',
-  },
-  {
-    name: '#655 categorize: AUTH_FAILED code',
-    input: { code: 'AUTH_FAILED' },
-    type: 'auth',
-    message: 'AUTH_FAILED',
-  },
-  {
-    name: '#655 categorize: ECONNREFUSED code',
-    input: { code: 'ECONNREFUSED' },
-    type: 'network',
-    message: 'ECONNREFUSED',
-  },
-  {
-    name: '#655 categorize: ENOTFOUND code',
-    input: { code: 'ENOTFOUND' },
-    type: 'network',
-    message: 'ENOTFOUND',
-  },
-  {
-    name: '#655 categorize: connection refused',
-    input: { message: 'Connection refused' },
-    type: 'network',
-    message: 'Connection refused',
-  },
-  {
-    name: '#655 categorize: ETIMEDOUT code',
-    input: { code: 'ETIMEDOUT' },
-    type: 'timeout',
-    message: 'ETIMEDOUT',
-  },
-  {
-    name: '#655 categorize: request timeout',
-    input: { message: 'Request timeout' },
-    type: 'timeout',
-    message: 'Request timeout',
-  },
-  {
-    name: '#655 categorize: SSH connection failed',
-    input: { message: 'SSH connection failed' },
-    type: 'network',
-    message: 'SSH connection failed',
-  },
-  {
-    name: '#655 categorize: went wrong',
-    input: { message: 'Something went wrong' },
-    type: 'unknown',
-    message: 'Something went wrong',
-  },
-  {
-    name: '#655 categorize: network unreachable',
-    input: { message: 'Network unreachable' },
-    type: 'network',
-    message: 'Network unreachable',
-  },
-  {
-    name: '#655 categorize: operation timed out',
-    input: { message: 'Operation timed out' },
-    type: 'timeout',
-    message: 'Operation timed out',
-  },
-  { name: '#655 categorize: null', input: null, type: 'unknown', message: 'Unknown SSH error' },
-  {
-    name: '#655 extract: Error',
-    input: new Error('Connection failed'),
-    type: 'network',
-    message: 'Connection failed',
-  },
-  { name: '#655 extract: string', input: 'Simple error', type: 'unknown', message: 'Simple error' },
-  {
-    name: '#655 extract: string timeout',
-    input: 'Connection timeout',
-    type: 'timeout',
-    message: 'Connection timeout',
-  },
-  {
-    name: '#655 extract: object with code',
-    input: { message: 'Auth failed', code: 'AUTH_ERR' },
-    type: 'auth',
-    message: 'Auth failed',
-  },
-  {
-    name: '#655 extract: undefined',
-    input: undefined,
-    type: 'unknown',
-    message: 'Unknown SSH error',
-  },
-  { name: '#655 extract: empty object', input: {}, type: 'unknown', message: 'Unknown SSH error' },
-  {
-    name: '#655 extract: unrelated object',
-    input: { foo: 'bar' },
-    type: 'unknown',
-    message: 'Unknown SSH error',
-  },
+  ...LIVE.map((row) => toCase('live', row)),
+  ...REFINED.map((row) => toCase('refined', row)),
+  ...SAVED_VALIDATOR.map((row) => toCase('#655 validator', row)),
+  ...SAVED_HANDLER.map((row) => toCase('#655 error-handler', row)),
 ]
 
 describe('classifySshError', () => {
