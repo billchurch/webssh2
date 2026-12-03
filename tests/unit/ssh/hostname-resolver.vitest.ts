@@ -4,10 +4,17 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   resolveHostname,
   isIpInSubnets,
-  validateConnectionWithDns
+  resolveAllowedTarget,
+  unwrapIpv4Mapped,
+  type HostResolver
 } from '../../../app/ssh/hostname-resolver.js'
 import * as dns from 'node:dns/promises'
 import { TEST_IPS, TEST_SUBNETS, TEST_WILDCARDS } from '../../test-constants.js'
+
+const resolverReturning = (...addresses: string[]): HostResolver =>
+  vi.fn((hostname: string) =>
+    Promise.resolve({ ok: true as const, value: { hostname, addresses } })
+  )
 
 // Mock the DNS module
 vi.mock('node:dns/promises', () => ({
@@ -173,78 +180,172 @@ describe('hostname-resolver', () => {
     })
   })
 
-  describe('validateConnectionWithDns', () => {
-    it('should allow all connections when no subnets specified', async () => {
-      const result = await validateConnectionWithDns('example.com')
+  describe('isIpInSubnets with IPv4-mapped IPv6 addresses', () => {
+    it('checks a dotted ::ffff: address as IPv4', () => {
+      expect(isIpInSubnets(`::ffff:${TEST_IPS.PRIVATE_10}`, [TEST_SUBNETS.PRIVATE_10])).toBe(true)
+      expect(isIpInSubnets(`::ffff:${TEST_IPS.PUBLIC_DNS}`, [TEST_SUBNETS.PRIVATE_10])).toBe(false)
+    })
+
+    it('checks a hex ::ffff: address as IPv4', () => {
+      // ::ffff:a00:1 is 10.0.0.1 and ::ffff:808:808 is 8.8.8.8
+      expect(isIpInSubnets('::ffff:a00:1', [TEST_SUBNETS.PRIVATE_10])).toBe(true)
+      expect(isIpInSubnets('::ffff:808:808', [TEST_SUBNETS.PRIVATE_10])).toBe(false)
+    })
+
+    it('does not let an IPv6 rule admit an IPv4 address through its mapped form', () => {
+      expect(isIpInSubnets(`::ffff:${TEST_IPS.PUBLIC_DNS}`, ['::ffff:0:0/96'])).toBe(false)
+    })
+
+    it('parses an embedded IPv4 tail in other IPv6 addresses', () => {
+      // 64:ff9b::/96 (NAT64) with 10.0.0.1 or 8.8.8.8 embedded
+      expect(isIpInSubnets(`64:ff9b::${TEST_IPS.PRIVATE_10}`, ['64:ff9b::a00:0/104'])).toBe(true)
+      expect(isIpInSubnets(`64:ff9b::${TEST_IPS.PUBLIC_DNS}`, ['64:ff9b::a00:0/104'])).toBe(false)
+    })
+
+    it('ignores a zone id when matching', () => {
+      expect(isIpInSubnets('fe80::1%eth0', [TEST_SUBNETS.LINK_LOCAL_V6])).toBe(true)
+    })
+  })
+
+  describe('unwrapIpv4Mapped', () => {
+    it('returns the IPv4 address inside a mapped address', () => {
+      expect(unwrapIpv4Mapped(`::ffff:${TEST_IPS.LOCALHOST}`)).toBe(TEST_IPS.LOCALHOST)
+      expect(unwrapIpv4Mapped('::FFFF:7f00:1')).toBe(TEST_IPS.LOCALHOST)
+    })
+
+    it('leaves other addresses unchanged', () => {
+      expect(unwrapIpv4Mapped(TEST_IPS.PRIVATE_10)).toBe(TEST_IPS.PRIVATE_10)
+      expect(unwrapIpv4Mapped(TEST_IPS.DOCUMENTATION_V6)).toBe(TEST_IPS.DOCUMENTATION_V6)
+      expect(unwrapIpv4Mapped('example.com')).toBe('example.com')
+    })
+  })
+
+  describe('resolveAllowedTarget', () => {
+    it('returns the host unchanged, without resolving, when no subnets are set', async () => {
+      const resolve = resolverReturning(TEST_IPS.PUBLIC_DNS)
+
+      expect(await resolveAllowedTarget('example.com', undefined, resolve)).toEqual({
+        ok: true,
+        value: { allowed: true, connectHost: 'example.com' }
+      })
+      expect(await resolveAllowedTarget('example.com', [], resolve)).toEqual({
+        ok: true,
+        value: { allowed: true, connectHost: 'example.com' }
+      })
+      expect(resolve).not.toHaveBeenCalled()
+    })
+
+    it('returns the resolved address when every answer is allowed', async () => {
+      const resolve = resolverReturning(TEST_IPS.PRIVATE_192_100, TEST_IPS.PRIVATE_192_101)
+
+      const result = await resolveAllowedTarget('example.com', [TEST_SUBNETS.PRIVATE_192], resolve)
 
       expect(result).toEqual({
         ok: true,
-        value: true
+        value: { allowed: true, connectHost: TEST_IPS.PRIVATE_192_100 }
       })
+      expect(resolve).toHaveBeenCalledTimes(1)
     })
 
-    it('should allow all connections when empty subnets array', async () => {
-      const result = await validateConnectionWithDns('example.com', [])
+    it('returns the first allowed address when answers are mixed', async () => {
+      const resolve = resolverReturning(TEST_IPS.PUBLIC_DNS, TEST_IPS.PRIVATE_192_101)
+
+      const result = await resolveAllowedTarget('example.com', [TEST_SUBNETS.PRIVATE_192], resolve)
 
       expect(result).toEqual({
         ok: true,
-        value: true
+        value: { allowed: true, connectHost: TEST_IPS.PRIVATE_192_101 }
       })
     })
 
-    it('should validate IP addresses against subnets', async () => {
-      const subnets = [TEST_SUBNETS.PRIVATE_192]
+    it('refuses when no answer is allowed', async () => {
+      const resolve = resolverReturning(TEST_IPS.PUBLIC_DNS)
 
-      const result1 = await validateConnectionWithDns(TEST_IPS.PRIVATE_192_100, subnets)
-      expect(result1).toEqual({
-        ok: true,
-        value: true
-      })
+      const result = await resolveAllowedTarget('example.com', [TEST_SUBNETS.PRIVATE_192], resolve)
 
-      const result2 = await validateConnectionWithDns(TEST_IPS.PRIVATE_192_2_100, subnets)
-      expect(result2).toEqual({
+      expect(result).toEqual({
         ok: true,
-        value: false
+        value: { allowed: false, addresses: [TEST_IPS.PUBLIC_DNS] }
       })
     })
 
-    it('should resolve hostnames and validate against subnets', async () => {
+    it('returns an IPv4-mapped answer as IPv4', async () => {
+      const resolve = resolverReturning(`::ffff:${TEST_IPS.PRIVATE_192_100}`)
+
+      const result = await resolveAllowedTarget('example.com', [TEST_SUBNETS.PRIVATE_192], resolve)
+
+      expect(result).toEqual({
+        ok: true,
+        value: { allowed: true, connectHost: TEST_IPS.PRIVATE_192_100 }
+      })
+    })
+
+    it('returns an allowed IPv6 answer', async () => {
+      const resolve = resolverReturning(TEST_IPS.DOCUMENTATION_V6_DIFF, TEST_IPS.DOCUMENTATION_V6)
+
+      const result = await resolveAllowedTarget(
+        'example.com',
+        [TEST_SUBNETS.DOCUMENTATION_V6],
+        resolve
+      )
+
+      expect(result).toEqual({
+        ok: true,
+        value: { allowed: true, connectHost: TEST_IPS.DOCUMENTATION_V6 }
+      })
+    })
+
+    it('ignores an answer that is not an IP address', async () => {
+      const resolve = resolverReturning('allowed.example.com', TEST_IPS.PUBLIC_DNS)
+
+      const result = await resolveAllowedTarget(
+        'example.com',
+        ['allowed.example.com', TEST_SUBNETS.PRIVATE_192],
+        resolve
+      )
+
+      expect(result).toEqual({
+        ok: true,
+        value: { allowed: false, addresses: ['allowed.example.com', TEST_IPS.PUBLIC_DNS] }
+      })
+    })
+
+    it('checks IP literals with the default resolver, without a lookup', async () => {
       const mockLookup = vi.mocked(dns.lookup)
-      mockLookup.mockResolvedValue([
-        { address: TEST_IPS.PRIVATE_192, family: 4 }
-      ])
+      mockLookup.mockClear()
 
-      const subnets = [TEST_SUBNETS.PRIVATE_192]
-      const result = await validateConnectionWithDns('example.com', subnets)
+      const allowed = await resolveAllowedTarget(TEST_IPS.PRIVATE_192_100, [TEST_SUBNETS.PRIVATE_192])
+      const refused = await resolveAllowedTarget(TEST_IPS.PRIVATE_192_2_100, [TEST_SUBNETS.PRIVATE_192])
+
+      expect(allowed).toEqual({
+        ok: true,
+        value: { allowed: true, connectHost: TEST_IPS.PRIVATE_192_100 }
+      })
+      expect(refused).toEqual({
+        ok: true,
+        value: { allowed: false, addresses: [TEST_IPS.PRIVATE_192_2_100] }
+      })
+      expect(mockLookup).not.toHaveBeenCalled()
+    })
+
+    it('resolves names with the default resolver', async () => {
+      const mockLookup = vi.mocked(dns.lookup)
+      mockLookup.mockResolvedValue([{ address: TEST_IPS.PRIVATE_192, family: 4 }])
+
+      const result = await resolveAllowedTarget('example.com', [TEST_SUBNETS.PRIVATE_192])
 
       expect(mockLookup).toHaveBeenCalledWith('example.com', { all: true })
       expect(result).toEqual({
         ok: true,
-        value: true
+        value: { allowed: true, connectHost: TEST_IPS.PRIVATE_192 }
       })
     })
 
-    it('should reject hostnames not in allowed subnets', async () => {
-      const mockLookup = vi.mocked(dns.lookup)
-      mockLookup.mockResolvedValue([
-        { address: TEST_IPS.PUBLIC_DNS, family: 4 }
-      ])
-
-      const subnets = [TEST_SUBNETS.PRIVATE_192]
-      const result = await validateConnectionWithDns('google-dns.com', subnets)
-
-      expect(result).toEqual({
-        ok: true,
-        value: false
-      })
-    })
-
-    it('should handle DNS resolution failures', async () => {
+    it('returns the resolution error', async () => {
       const mockLookup = vi.mocked(dns.lookup)
       mockLookup.mockRejectedValue(new Error('ENOTFOUND'))
 
-      const subnets = [TEST_SUBNETS.PRIVATE_192]
-      const result = await validateConnectionWithDns('invalid.example.com', subnets)
+      const result = await resolveAllowedTarget('invalid.example.com', [TEST_SUBNETS.PRIVATE_192])
 
       expect(result).toEqual({
         ok: false,

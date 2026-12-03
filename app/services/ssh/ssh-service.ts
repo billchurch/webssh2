@@ -21,7 +21,7 @@ import { Client as SSH2Client, type ClientChannel, type PseudoTtyOptions, type H
 import type { SessionStore } from '../../state/store.js'
 import debug from 'debug'
 import type { Duplex } from 'node:stream'
-import { validateConnectionWithDns } from '../../ssh/hostname-resolver.js'
+import { resolveAllowedTarget } from '../../ssh/hostname-resolver.js'
 import { ConnectionPool } from './connection-pool.js'
 import {
   createConnectionLogger,
@@ -78,13 +78,16 @@ export class SSHServiceImpl implements SSHService {
    */
   private buildConnectConfig(
     config: SSHConfig,
+    connectHost: string,
     hostVerifier?: HostVerifier
   ): {
     connectConfig: Parameters<SSH2Client['connect']>[0]
     algorithmCapture: AlgorithmCapture | null
   } {
     const connectConfig: Parameters<SSH2Client['connect']>[0] = {
-      host: config.host,
+      // The address allowedSubnets checked (or config.host without
+      // restrictions); config.host stays the identity everywhere else
+      host: connectHost,
       port: config.port,
       username: config.username,
       readyTimeout: config.readyTimeout ?? this.connectionTimeout,
@@ -244,6 +247,7 @@ export class SSHServiceImpl implements SSHService {
     if (!validationResult.ok) {
       return err(validationResult.error)
     }
+    const connectHost = validationResult.value
 
     return new Promise((resolve) => {
       // Shared settled guard: the connect timeout and the ready/error
@@ -261,7 +265,7 @@ export class SSHServiceImpl implements SSHService {
       }
 
       try {
-        logger('Connecting to SSH server:', config.host, config.port)
+        logger('Connecting to SSH server:', config.host, connectHost, config.port)
 
         const client = new SSH2Client()
         const connectionId = createConnectionId(randomUUID())
@@ -310,7 +314,7 @@ export class SSHServiceImpl implements SSHService {
           })
         }
 
-        const { connectConfig, algorithmCapture } = this.buildConnectConfig(config, hostVerifier)
+        const { connectConfig, algorithmCapture } = this.buildConnectConfig(config, connectHost, hostVerifier)
 
         this.setupKeyboardInteractiveHandler(client, config)
         registerConnectionHandlers(
@@ -364,19 +368,22 @@ export class SSHServiceImpl implements SSHService {
   private async validateConnectionAgainstSubnets(
     config: SSHConfig,
     baseInfo: ConnectionLogBase
-  ): Promise<Result<void>> {
+  ): Promise<Result<string>> {
     const allowedSubnets = this.deps.config.ssh.allowedSubnets
     if (allowedSubnets == null || allowedSubnets.length === 0) {
-      return ok(undefined)
+      return ok(config.host)
     }
 
     logger(`Validating connection to ${config.host} against subnet restrictions`)
-    const validationResult = await validateConnectionWithDns(config.host, allowedSubnets)
+    // Resolve once and connect to the checked address: handing the name to
+    // ssh2 would let it resolve again to an address that was never checked
+    const validationResult = await resolveAllowedTarget(config.host, allowedSubnets)
 
     if (validationResult.ok) {
-      if (validationResult.value) {
-        logger(`Host ${config.host} passed subnet validation`)
-        return ok(undefined)
+      if (validationResult.value.allowed) {
+        const { connectHost } = validationResult.value
+        logger(`Host ${config.host} (${connectHost}) passed subnet validation`)
+        return ok(connectHost)
       }
 
       const errorMessage = `Connection to host ${config.host} is not permitted`

@@ -967,6 +967,8 @@ WebSSH2 includes optional telnet support for connecting to legacy devices and sy
 
 - `telnet.allowedSubnets` (string[], default: `[]`): Restrict which hosts can be connected to via telnet. Uses the same CIDR notation format as `ssh.allowedSubnets`. When empty, all hosts are allowed.
 
+> **How names are checked:** with `ssh.allowedSubnets` or `telnet.allowedSubnets` set, a hostname is resolved once and the server connects to an address that passed the check, never to the name again. If the name resolves to both allowed and disallowed addresses, it connects to the first allowed one in the resolver's order; if none is allowed, it refuses. IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) are checked as IPv4, so write IPv4 rules (`10.0.0.0/8`) for them: a `::ffff:` rule no longer matches, and such a host is refused until the rule is rewritten. Host-key verification, logs and the client keep using the name. With the list empty, the name is passed through unchanged.
+
 > **Security:** Empty `ssh.allowedSubnets` / `telnet.allowedSubnets` lists allow connections to ANY host (open proxy / SSRF exposure) and the server logs a startup warning until they are restricted. See [Default security posture](../../SECURITY.md#default-security-posture).
 
 > `lockedHost`/`lockedPort` (set when a page is opened at `/ssh/host/:host`) are a browser convenience, not a security boundary: the server does not enforce them. Server-configured credentials are pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), Basic Auth credentials auto-connect only to the targets `ssh.basicAuthAllowedHosts` allows, and `allowedSubnets` is the access control once it is set (empty, the default, allows any host).

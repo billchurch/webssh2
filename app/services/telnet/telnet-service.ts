@@ -24,7 +24,7 @@ import { Duplex } from 'node:stream'
 import { TelnetConnectionPool, type TelnetConnection } from './telnet-connection-pool.js'
 import { TelnetNegotiator } from './telnet-negotiation.js'
 import { TelnetAuthenticator, type TelnetAuthOptions } from './telnet-auth.js'
-import { validateConnectionWithDns } from '../../ssh/hostname-resolver.js'
+import { resolveAllowedTarget } from '../../ssh/hostname-resolver.js'
 import { randomUUID } from 'node:crypto'
 import { Socket as NetSocket } from 'node:net'
 import debug from 'debug'
@@ -113,6 +113,7 @@ export class TelnetServiceImpl implements TelnetProtocolService {
     if (!subnetResult.ok) {
       return err(subnetResult.error)
     }
+    const connectHost = subnetResult.value
 
     const connectionId = createConnectionId(randomUUID())
 
@@ -139,7 +140,9 @@ export class TelnetServiceImpl implements TelnetProtocolService {
         settle(err(error))
       })
 
-      socket.connect({ host: config.host, port: config.port }, () => {
+      // connectHost is the address allowedSubnets checked; config.host stays
+      // the connection's name
+      socket.connect({ host: connectHost, port: config.port }, () => {
         if (settled) {
           return
         }
@@ -313,21 +316,24 @@ export class TelnetServiceImpl implements TelnetProtocolService {
 
   /**
    * Validate the target host against configured subnet restrictions.
-   * Returns ok if no restrictions or host is within allowed subnets.
+   * Returns the host to connect to: the host itself without restrictions,
+   * otherwise the resolved address that passed, so the socket does not
+   * resolve the name a second time.
    */
-  private async validateSubnets(host: string): Promise<Result<void>> {
+  private async validateSubnets(host: string): Promise<Result<string>> {
     const allowedSubnets = this.deps.config.telnet?.allowedSubnets
     if (allowedSubnets === undefined || allowedSubnets.length === 0) {
-      return ok(undefined)
+      return ok(host)
     }
 
     logger('Validating telnet connection to %s against subnet restrictions', host)
-    const validationResult = await validateConnectionWithDns(host, allowedSubnets)
+    const validationResult = await resolveAllowedTarget(host, allowedSubnets)
 
     if (validationResult.ok) {
-      if (validationResult.value) {
-        logger('Host %s passed telnet subnet validation', host)
-        return ok(undefined)
+      if (validationResult.value.allowed) {
+        const { connectHost } = validationResult.value
+        logger('Host %s (%s) passed telnet subnet validation', host, connectHost)
+        return ok(connectHost)
       }
 
       const errorMessage = `Telnet connection to host ${host} is not permitted by subnet policy`

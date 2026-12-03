@@ -426,8 +426,9 @@ WEBSSH2_SSH_ALLOWED_SUBNETS="203.0.113.0/24,2001:db8:1234::/48"
 #### Important Notes
 
 - When no subnets are specified, all connections are allowed (default behavior)
-- Hostnames are resolved to IP addresses before validation
-- If a hostname resolves to multiple IPs, connection is allowed if any IP matches
+- Hostnames are resolved to IP addresses once, before validation, and the server connects to the address it checked, not to the name. The name is still what host-key verification, logs and the client show
+- If a hostname resolves to multiple IPs, the server connects to the first allowed one in the resolver's order; the disallowed ones are never used. If none is allowed, the connection is refused
+- An IPv4-mapped IPv6 address (`::ffff:10.0.0.1`) is checked, and connected to, as its IPv4 address. Write IPv4 rules for these hosts (`10.0.0.0/8`); a `::ffff:` rule (`::ffff:a00:0/104`) no longer matches them, so such a host is refused until the rule is rewritten
 - Connection is blocked before SSH authentication if host is not in allowed subnets
 
 ### SSH Algorithms
