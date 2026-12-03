@@ -148,7 +148,7 @@ test.describe('HTTP POST Authentication', () => {
 
     expect(response.status()).toBe(400)
     const body = await response.json()
-    expect(body.error).toBe('Missing required field: host')
+    expect(body.error).toBe('Invalid host')
   })
 
   test('should use default port when not specified', async ({ request }) => {
