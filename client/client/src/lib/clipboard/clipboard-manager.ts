@@ -129,6 +129,8 @@ export class ClipboardManager {
 
     try {
       textarea.select()
+      // Deprecated, but kept on purpose: navigator.clipboard needs a secure context, and webssh2
+      // is often served over plain HTTP on a LAN, where execCommand is the only way to copy.
       const success = document.execCommand('copy')
       textarea.remove()
       return success
