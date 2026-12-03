@@ -8,6 +8,8 @@ import { maskSensitive } from '../utils/data-masker.js'
 import type { Config } from '../types/config.js'
 import type { AuthSession } from './auth-utils.js'
 import { isConfigCredentialSource, isConfiguredSshTarget } from '../middleware/auth-processor.js'
+import { isBasicAuthTargetAllowed } from './basic-auth-target.js'
+import { parseStoredLogin } from './providers/stored-login.js'
 import {
   BasicAuthProvider,
   ManualAuthProvider,
@@ -58,6 +60,15 @@ export class UnifiedAuthPipeline {
       return
     }
 
+    // Basic Auth credentials may only auto-connect to an allowed target. The
+    // HTTP route already enforces this; re-checking here covers sessions
+    // stored before an upgrade or a config change.
+    if (this.hasDisallowedBasicAuthTarget()) {
+      debug('Ignoring Basic Auth credentials for a target that is not allowed, using Manual Auth provider')
+      this.provider = new ManualAuthProvider()
+      return
+    }
+
     // Check for Basic Auth first (session-based)
     if (this.req.session?.usedBasicAuth === true && this.req.session.sshCredentials != null) {
       debug('Detected Basic Auth provider')
@@ -83,6 +94,16 @@ export class UnifiedAuthPipeline {
       return false
     }
     return !isConfiguredSshTarget(this.config, creds.host, creds.port)
+  }
+
+  private hasDisallowedBasicAuthTarget(): boolean {
+    const session = this.req.session
+    const creds = session?.sshCredentials
+    if (session?.usedBasicAuth !== true || creds == null || isConfigCredentialSource(creds)) {
+      return false
+    }
+    const login = parseStoredLogin(creds, this.config)
+    return login !== null && !isBasicAuthTargetAllowed(this.config, login.target.host, login.target.port)
   }
 
   /**

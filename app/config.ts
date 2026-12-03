@@ -8,12 +8,14 @@ import {
   logThemingConfigWarning,
   logTransportConfigWarning,
   logTerminalConfigWarning,
+  logBasicAuthHostsConfigWarning,
   logDeprecatedEnvVarWarning,
   logGeneratedSessionSecretWarning
 } from './logger.js'
 import { ConfigError } from './errors.js'
 import type { Config, ConfigValidationError } from './types/config.js'
-import { mapEnvironmentVariables } from './config/env-mapper.js'
+import { BASIC_AUTH_ALLOWED_HOSTS_ENV, mapEnvironmentVariables } from './config/env-mapper.js'
+import { parseBasicAuthAllowedHosts } from './auth/basic-auth-target.js'
 import { parseTransports } from './config/transport-parser.js'
 import {
   parseShiftEnterNewlineFile,
@@ -108,6 +110,33 @@ function normalizeFileConfigTerminal(
   }
 }
 
+/**
+ * Normalize the config.json `ssh.basicAuthAllowedHosts` field: invalid
+ * entries, or a value that is not a list, are dropped with a warning rather
+ * than failing config load (ADR 0002).
+ * @pure
+ */
+function normalizeFileConfigBasicAuthHosts(
+  fileConfig: Partial<Config>
+): { readonly config: Partial<Config>; readonly warnings: readonly string[] } {
+  const rawSsh = fileConfig.ssh as Record<string, unknown> | undefined
+  if (rawSsh === undefined || !('basicAuthAllowedHosts' in rawSsh)) {
+    return { config: fileConfig, warnings: [] }
+  }
+
+  const parsed = parseBasicAuthAllowedHosts(rawSsh['basicAuthAllowedHosts'])
+  const nextSsh: Record<string, unknown> = { ...rawSsh }
+  if (parsed.hosts === undefined) {
+    delete nextSsh['basicAuthAllowedHosts']
+  } else {
+    nextSsh['basicAuthAllowedHosts'] = parsed.hosts
+  }
+  return {
+    config: { ...fileConfig, ssh: nextSsh as unknown as Config['ssh'] },
+    warnings: parsed.warnings
+  }
+}
+
 async function loadFileConfig(
   resolution: ConfigFileResolution,
   resolvedPath: string | undefined
@@ -154,7 +183,13 @@ async function loadFileConfig(
     })
   }
 
-  return ok(terminalConfig)
+  const { config: basicAuthHostsConfig, warnings: basicAuthHostsWarnings } =
+    normalizeFileConfigBasicAuthHosts(terminalConfig)
+  for (const reason of basicAuthHostsWarnings) {
+    logBasicAuthHostsConfigWarning({ source: 'config.json', reason })
+  }
+
+  return ok(basicAuthHostsConfig)
 }
 
 /**
@@ -263,6 +298,9 @@ export async function loadEnhancedConfig(
       },
       onTransportWarning: (warning) => {
         logTransportConfigWarning({ source: 'WEBSSH2_OPTIONS_TRANSPORT', reason: warning })
+      },
+      onBasicAuthHostsWarning: (reason) => {
+        logBasicAuthHostsConfigWarning({ source: BASIC_AUTH_ALLOWED_HOSTS_ENV, reason })
       },
       onTerminalWarning: (warning) => {
         logTerminalConfigWarning({

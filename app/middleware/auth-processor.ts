@@ -84,11 +84,35 @@ export function isConfiguredSshTarget(
   port: number | null | undefined
 ): boolean {
   const configuredHost = config.ssh.host
-  if (configuredHost == null || configuredHost === '' || host == null || host === '') {
+  if (configuredHost == null || configuredHost === '') {
     return false
   }
 
-  return host.toLowerCase() === configuredHost.toLowerCase() && port === config.ssh.port
+  return isSameSshTarget({ host: configuredHost, port: config.ssh.port }, host, port)
+}
+
+/**
+ * Check if a host/port pair names an expected SSH target: the host compared
+ * case-insensitively and exactly otherwise (no trailing-dot, bracket or
+ * address normalisation), the port exactly. The one target matcher for both
+ * the server-configured credentials (#586) and the Basic Auth allowed hosts.
+ * Pure function - no side effects
+ *
+ * @param expected - The allowed host and port
+ * @param host - Requested SSH host
+ * @param port - Requested SSH port
+ * @returns True only when both host and port match
+ */
+export function isSameSshTarget(
+  expected: { readonly host: string; readonly port: number },
+  host: string | null | undefined,
+  port: number | null | undefined
+): boolean {
+  if (expected.host === '' || host == null || host === '') {
+    return false
+  }
+
+  return host.toLowerCase() === expected.host.toLowerCase() && port === expected.port
 }
 
 /**

@@ -6,7 +6,8 @@ import { getConfig, loadConfigAsync, resetConfigForTesting } from '../app/config
 import {
   logDeprecatedEnvVarWarning,
   logGeneratedSessionSecretWarning,
-  logTransportConfigWarning
+  logTransportConfigWarning,
+  logBasicAuthHostsConfigWarning
 } from '../app/logger.js'
 import { ConfigError } from '../app/errors.js'
 import { setupTestEnvironment, type ConfigFileManager } from './test-utils.js'
@@ -29,7 +30,8 @@ vi.mock('../app/logger.js', async (importOriginal) => {
     ...actual,
     logDeprecatedEnvVarWarning: vi.fn(),
     logGeneratedSessionSecretWarning: vi.fn(),
-    logTransportConfigWarning: vi.fn()
+    logTransportConfigWarning: vi.fn(),
+    logBasicAuthHostsConfigWarning: vi.fn()
   }
 })
 
@@ -440,6 +442,57 @@ describe('Config Module - Async Tests', () => {
 
       expect(config.options.transport).toBeUndefined()
       expect(logTransportConfigWarning).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('ssh.basicAuthAllowedHosts (config.json)', () => {
+    beforeEach(() => {
+      vi.clearAllMocks()
+    })
+
+    it('keeps valid entries and drops invalid ones with a warning', async () => {
+      const configManager = requireConfigManager(testEnv)
+      configManager.writeConfig({
+        ssh: { basicAuthAllowedHosts: ['host-a.example', 'host-b.example:2222', '10.0.0.0/8', 'bad:port'] }
+      })
+
+      const config = await loadConfigAsync()
+
+      expect(config.ssh.basicAuthAllowedHosts).toEqual(['host-a.example', 'host-b.example:2222'])
+      expect(logBasicAuthHostsConfigWarning).toHaveBeenCalledTimes(2)
+      expect(logBasicAuthHostsConfigWarning).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'config.json' })
+      )
+    })
+
+    it('allows nothing for a value that is not a list, instead of failing to load', async () => {
+      const configManager = requireConfigManager(testEnv)
+      configManager.writeConfig({ ssh: { basicAuthAllowedHosts: 42 } })
+
+      const config = await loadConfigAsync()
+
+      expect(config.ssh.basicAuthAllowedHosts).toEqual([])
+      expect(logBasicAuthHostsConfigWarning).toHaveBeenCalledTimes(1)
+    })
+
+    it('allows nothing when every entry is invalid', async () => {
+      const configManager = requireConfigManager(testEnv)
+      configManager.writeConfig({ ssh: { basicAuthAllowedHosts: ['*.corp.example'] } })
+
+      const config = await loadConfigAsync()
+
+      expect(config.ssh.basicAuthAllowedHosts).toEqual([])
+      expect(logBasicAuthHostsConfigWarning).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([[{}], [{ ssh: { basicAuthAllowedHosts: [] } }]])('leaves the list unset for %j', async (fileConfig) => {
+      const configManager = requireConfigManager(testEnv)
+      configManager.writeConfig(fileConfig)
+
+      const config = await loadConfigAsync()
+
+      expect(config.ssh.basicAuthAllowedHosts).toBeUndefined()
+      expect(logBasicAuthHostsConfigWarning).not.toHaveBeenCalled()
     })
   })
 })

@@ -4,7 +4,16 @@
  * - If ENABLE_E2E_SSH=1, starts containerized sshd in global setup and stops in teardown
  */
 import { defineConfig, devices } from '@playwright/test'
-import { WEB_PORT, BASE_URL, TIMEOUTS, SSH_PORT, SSH_HOST, USERNAME, PASSWORD } from './tests/playwright/constants.js'
+import {
+  WEB_PORT,
+  BASE_URL,
+  TIMEOUTS,
+  SSH_PORT,
+  SSH_HOST,
+  USERNAME,
+  PASSWORD,
+  NON_EXISTENT_HOST
+} from './tests/playwright/constants.js'
 
 const enableE2E = process.env.ENABLE_E2E_SSH === '1'
 
@@ -41,6 +50,9 @@ export default defineConfig({
       E2E_SSH_PORT: String(SSH_PORT),
       E2E_SSH_USER: USERNAME,
       E2E_SSH_PASS: PASSWORD,
+      // Basic Auth deep links auto-connect only to listed targets; the
+      // non-existent host is listed so its connection-error tests still connect
+      WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: `${SSH_HOST}:${SSH_PORT},${NON_EXISTENT_HOST}:${SSH_PORT}`,
       WEBSSH2_SSH_READY_TIMEOUT: '10000', // Faster timeout for test suite
       WEBSSH2_THEMING_ENABLED: 'true',
       WEBSSH2_THEMING_ALLOW_CUSTOM: 'true',

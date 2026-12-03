@@ -69,6 +69,7 @@ afterEach(async () => {
 const startHarness = async (): Promise<Harness> => {
   const secret: string = TEST_SESSION_SECRET_VALID
   const config = createDefaultConfig(secret)
+  config.ssh.basicAuthAllowedHosts = [TEST_SSH.HOST]
   const store = new EphemeralSessionStore({ cleanupIntervalMs: 0 })
   const sessionMiddleware = createSessionMiddleware(config, store)
 

@@ -39,6 +39,7 @@ interface MockConfig {
     readyTimeout: number
     keepaliveInterval: number
     keepaliveCountMax: number
+    basicAuthAllowedHosts: string[]
     allowedAuthMethods: AuthMethod[]
     algorithms: {
       kex: string[]
@@ -145,6 +146,8 @@ export const createMockConfig = (): MockConfig => ({
     readyTimeout: DEFAULTS.SSH_READY_TIMEOUT_MS,
     keepaliveInterval: DEFAULTS.SSH_KEEPALIVE_INTERVAL_MS,
     keepaliveCountMax: DEFAULTS.SSH_KEEPALIVE_COUNT_MAX,
+    // setupAuthenticatedSocket seeds Basic Auth credentials for this target
+    basicAuthAllowedHosts: [`${MOCK_CREDENTIALS.basic.host}:${MOCK_CREDENTIALS.basic.port}`],
     allowedAuthMethods: DEFAULT_AUTH_METHODS.map(createAuthMethod),
     algorithms: {
       kex: ['ecdh-sha2-nistp256', 'diffie-hellman-group14-sha1'],

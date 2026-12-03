@@ -44,6 +44,8 @@ async function startGateway(port: number, env: Record<string, string>): Promise<
       ...baseEnv,
       WEBSSH2_LISTEN_PORT: String(port),
       WEBSSH2_SESSION_SECRET: TEST_SESSION_SECRET_VALID,
+      // The Basic Auth deep link must be allowed to auto-connect
+      WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: `${TEST_CONFIG.sshHost}:${TEST_CONFIG.sshPort}`,
       ...env,
     },
   })

@@ -524,6 +524,49 @@ Notes:
 - Keys must still match `^[A-Z][A-Z0-9_]*$` and values must not contain `; & | \` $` characters.
 - A safety cap limits forwarding to the first 50 pairs.
 
+### Basic Auth Allowed Hosts (`ssh.basicAuthAllowedHosts`)
+
+A browser resends cached HTTP Basic Auth credentials on every request to
+WebSSH2, including a navigation that a link on another site starts. So
+credentials sent with `GET /ssh/host/:host` are used for an automatic login
+only when the target (host and port) is allowed:
+
+- `ssh.basicAuthAllowedHosts` set: the target matches an entry.
+- Unset or empty, and `ssh.host` set: the target is `ssh.host` on `ssh.port`.
+- Unset or empty, no `ssh.host`, and `ssh.allowedSubnets` set: any target
+  (the subnet check still runs when connecting).
+- Otherwise: no target.
+
+For any other target the page still opens, with the host and port filled in,
+and asks for credentials; the Basic Auth credentials are not stored or used.
+POST logins and server-configured credentials (`user.*`, pinned to
+`ssh.host`/`ssh.port`) are not affected.
+
+- `ssh.basicAuthAllowedHosts` (string[], default: unset): entries are
+  `host`, `host:port`, `[ipv6]`, `[ipv6]:port` or a bare IPv6 address. A bare
+  host means `ssh.port`. Hosts are compared case-insensitively and otherwise
+  exactly: no wildcards, CIDR ranges, trailing-dot or address-form
+  normalisation (`::1` does not match `0:0:0:0:0:0:0:1`); a bracketed IPv6
+  host in the URL (`/ssh/host/[::1]`) matches the address. An invalid entry
+  logs a `basic_auth_hosts_config_invalid` warning and is dropped; startup
+  continues.
+- An empty list (`[]`, or an empty environment variable) counts as unset.
+  A list whose entries are all invalid, or a value that is not a list,
+  allows **no** target (it does not fall back to the unset rules) and logs
+  a warning.
+- Env var: `WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS`, comma-separated or a JSON
+  array.
+
+```json
+{
+  "ssh": {
+    "basicAuthAllowedHosts": ["server1.example.com", "server2.example.com:2222", "[fd00::5]:22"]
+  }
+}
+```
+
+> **Upgrading:** Basic Auth links to `/ssh/host/:host` now auto-connect only to an allowed target. With `ssh.basicAuthAllowedHosts` unset, that is `ssh.host`/`ssh.port` when `ssh.host` is set, or any host when only `ssh.allowedSubnets` is set. Any other target opens the login form with the host prefilled, and the browser's Basic Auth credentials are not used. To restore your deep links, list their targets in `ssh.basicAuthAllowedHosts` (`WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS`), for example `["server1.example.com", "server2.example.com:2222"]`.
+
 ### SSH Stream Backpressure and Output Limits
 
 **New in v2.4.0** - Prevent OOM crashes from high-volume SSH output streams.
@@ -925,7 +968,7 @@ WebSSH2 includes optional telnet support for connecting to legacy devices and sy
 
 > **Security:** Empty `ssh.allowedSubnets` / `telnet.allowedSubnets` lists allow connections to ANY host (open proxy / SSRF exposure) and the server logs a startup warning until they are restricted. See [Default security posture](../../SECURITY.md#default-security-posture).
 
-> `lockedHost`/`lockedPort` (set when a page is opened at `/ssh/host/:host`) are a browser convenience, not a security boundary: the server does not enforce them. Server-configured credentials are pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), and `allowedSubnets` is the access control once it is set (empty, the default, allows any host).
+> `lockedHost`/`lockedPort` (set when a page is opened at `/ssh/host/:host`) are a browser convenience, not a security boundary: the server does not enforce them. Server-configured credentials are pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), Basic Auth credentials auto-connect only to the targets `ssh.basicAuthAllowedHosts` allows, and `allowedSubnets` is the access control once it is set (empty, the default, allows any host).
 
 #### Default Telnet Configuration
 

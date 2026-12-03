@@ -232,6 +232,11 @@ interface ConnectionOptions {
   lockedPort?: number
   /** Protocol type: 'ssh' (default) or 'telnet' */
   protocol?: 'ssh' | 'telnet'
+  /**
+   * false opens the login form instead of connecting on load, for a
+   * /host/ page whose Basic Auth credentials were not kept
+   */
+  autoConnect?: false
 }
 
 export function buildTempConfig(
@@ -241,6 +246,9 @@ export function buildTempConfig(
 ): Partial<Config> {
   const isTelnet = opts?.protocol === 'telnet'
   const tempConfig: Record<string, unknown> = buildSocketConfig(req as Request, isTelnet, cfg)
+  if (opts?.autoConnect === false) {
+    tempConfig['autoConnect'] = false
+  }
   Object.assign(tempConfig, buildConnectionMode(opts))
   // Default term first; a session-supplied ssh fragment overwrites it wholesale.
   Object.assign(tempConfig, buildTermConfig(cfg, isTelnet))

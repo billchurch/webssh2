@@ -172,6 +172,7 @@ These defaults are only used for the configured `WEBSSH2_SSH_HOST` and `WEBSSH2_
 | `WEBSSH2_SSH_KEEPALIVE_INTERVAL` | number | `120000` | Keep-alive interval (ms) |
 | `WEBSSH2_SSH_KEEPALIVE_COUNT_MAX` | number | `10` | Maximum keep-alive count |
 | `WEBSSH2_SSH_ALLOWED_SUBNETS` | array | `[]` | Allowed subnets - IPv4/IPv6 CIDR notation (comma-separated) |
+| `WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS` | array | unset | Targets (`host`, `host:port`, `[ipv6]:port`) that Basic Auth credentials on `/ssh/host/:host` may auto-connect to (comma-separated or JSON). Unset or empty: `ssh.host`/`ssh.port` only, or any host when only `WEBSSH2_SSH_ALLOWED_SUBNETS` is set. Other targets get the login form. Invalid entries are dropped with a warning; if none is valid, no target is allowed. See [Basic Auth Allowed Hosts](./CONFIG-JSON.md#basic-auth-allowed-hosts-sshbasicauthallowedhosts). |
 | `WEBSSH2_SSH_ALWAYS_SEND_KEYBOARD_INTERACTIVE` | boolean | `false` | Always send keyboard-interactive prompts to client |
 | `WEBSSH2_SSH_DISABLE_INTERACTIVE_AUTH` | boolean | `false` | Disable interactive authentication |
 | `WEBSSH2_SSH_ENV_ALLOWLIST` | array | unset | Only these environment variable names are forwarded to SSH (comma-separated or JSON). Enforced for every source (URL `?env=`, POST body). Unset forwards all valid names; an empty value forwards none. When set, caps also apply: max 50 pairs; key length ≤ 32; value length ≤ 512. |

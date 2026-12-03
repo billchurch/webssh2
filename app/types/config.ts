@@ -88,6 +88,14 @@ export interface SSHConfig {
   keepaliveInterval: number
   keepaliveCountMax: number
   allowedSubnets?: string[]
+  /**
+   * Targets (`host` or `host:port`) that HTTP Basic Auth credentials may
+   * auto-connect to. Undefined (unset, the default; config load also maps an
+   * empty or blank list here): ssh.host only, or any target when only
+   * allowedSubnets is set. An array, even an empty one (every entry was
+   * invalid), allows only its entries (app/auth/basic-auth-target.ts)
+   */
+  basicAuthAllowedHosts?: string[]
   alwaysSendKeyboardInteractivePrompts: boolean
   disableInteractiveAuth: boolean
   algorithms: AlgorithmsConfig

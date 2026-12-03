@@ -21,7 +21,7 @@ import type { StructuredLogger, StructuredLoggerOptions } from '../app/logging/s
 import type { StructuredLogInput } from '../app/logging/structured-log.js'
 import type { LogLevel } from '../app/logging/levels.js'
 import type { TestEnvironment, AuthStatus } from './types/index.js'
-import { TEST_USERNAME, TEST_SSH, TEST_SECRET } from './test-constants.js'
+import { TEST_USERNAME, TEST_SSH, TEST_SECRET, MOCK_CREDENTIALS } from './test-constants.js'
 import { DEFAULTS, DEFAULT_AUTH_METHODS } from '../app/constants/index.js'
 import type { Result } from '../app/types/result.js'
 import { ok, err, isErr } from '../app/utils/result.js'
@@ -532,6 +532,8 @@ export function createMockSocketConfig(overrides: Record<string, any> = {}): unk
       keepaliveCountMax: DEFAULTS.SSH_KEEPALIVE_COUNT_MAX,
       disableInteractiveAuth: false,
       alwaysSendKeyboardInteractivePrompts: false,
+      // Socket tests seed Basic Auth sessions for this target
+      basicAuthAllowedHosts: [`${MOCK_CREDENTIALS.basic.host}:${MOCK_CREDENTIALS.basic.port}`],
       algorithms: {
         kex: ['ecdh-sha2-nistp256', 'diffie-hellman-group14-sha1'],
         cipher: ['aes128-ctr', 'aes256-ctr'],

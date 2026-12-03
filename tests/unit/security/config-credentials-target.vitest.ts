@@ -142,9 +142,11 @@ describe('server-configured credentials are pinned to ssh.host/ssh.port', () => 
       expect(sessionCredentials(session)?.['host']).toBeNull()
     })
 
-    it('still lets user-supplied Basic Auth credentials choose the host and port', async () => {
+    it('still lets user-supplied Basic Auth credentials choose an allowed host and port', async () => {
       const session: TestSession = {}
-      const res = await request(makeApp(makeConfig(), session))
+      const config = makeConfig()
+      config.ssh.basicAuthAllowedHosts = ['other.example:2222']
+      const res = await request(makeApp(config, session))
         .get(`/ssh/host/${OTHER_HOST}?port=2222`)
         .auth(TEST_USERNAME, TEST_PASSWORD)
 

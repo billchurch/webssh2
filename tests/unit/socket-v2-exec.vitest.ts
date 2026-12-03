@@ -21,7 +21,8 @@ describe('Socket V2 Exec Handler', () => {
   beforeEach(() => {
     io = createMockIO()
     mockSocket = createMockSocket()
-    mockConfig = createMockSocketConfig()
+    // The exec test seeds Basic Auth credentials for localhost:22
+    mockConfig = createMockSocketConfig({ ssh: { basicAuthAllowedHosts: ['localhost:22'] } })
     mockServices = createMockServices({ authSucceeds: true, sshConnectSucceeds: true, execSucceeds: true })
 
     socketHandler(io, mockConfig, mockServices)

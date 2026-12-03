@@ -71,6 +71,69 @@ function updateSessionCredentials(
 }
 
 /**
+ * Serve the client page for a GET /ssh/host target. A host in the URL locks
+ * the page to that host and port.
+ */
+async function serveSshClient(
+  req: ExpressRequest,
+  res: Response,
+  target: SshTarget,
+  hostOverride: string | undefined,
+  autoConnect?: false
+): Promise<void> {
+  // 'host-locked' means the host/port are fixed from the URL and cannot be changed
+  const isHostLocked = hostOverride !== undefined && hostOverride !== ''
+  const connectionOptions = isHostLocked
+    ? {
+        host: target.host,
+        connectionMode: 'host-locked' as const,
+        lockedHost: target.host,
+        lockedPort: target.port
+      }
+    : {
+        host: target.host,
+        connectionMode: 'full' as const
+      }
+
+  await handleConnection(
+    req,
+    res,
+    autoConnect === undefined ? connectionOptions : { ...connectionOptions, autoConnect }
+  )
+}
+
+/**
+ * Serve the page without credentials, so it opens the login form with the
+ * host prefilled. Used when the auth middleware withheld the request's Basic
+ * Auth credentials because the target is not allowed for them.
+ */
+async function serveLoginForTarget(
+  req: ExpressRequest,
+  res: Response,
+  config: Config,
+  hostOverride: string | undefined
+): Promise<void> {
+  const routeRequest = extractRouteRequest(req)
+  const connectionResult = parseGetRouteTarget(
+    routeRequest.query,
+    hostOverride,
+    config,
+    { onInvalidTerm: logInvalidTerm }
+  )
+  if (!connectionResult.ok) {
+    applyRouteResponse({
+      status: HTTP.BAD_REQUEST,
+      data: { error: connectionResult.error.message }
+    }, res)
+    return
+  }
+
+  // No credentials kept: env is ignored and cleared (#586)
+  processAuthParameters(routeRequest.query, req.session)
+  await serveSshClient(req, res, connectionResult.value, hostOverride, false)
+}
+
+/**
  * Internal helper to handle SSH GET route logic.
  * Note: SSH validation is now performed via WebSocket after client loads.
  * This allows the client to display rich error modals with algorithm debug info.
@@ -82,6 +145,12 @@ async function handleSshGetRoute(
   hostOverride?: string
 ): Promise<void> {
   const expressReq = req as unknown as ExpressRequest
+  // Set by the auth middleware when it did not store this request's Basic
+  // Auth credentials because the target is not allowed for them
+  if (res.locals['webssh2BasicAuthWithheld'] === true) {
+    await serveLoginForTarget(expressReq, res, config, hostOverride)
+    return
+  }
   const routeRequest = extractRouteRequest(expressReq)
 
   const credentialResult = parseSessionCredentials(routeRequest.session.sshCredentials)
@@ -147,24 +216,7 @@ async function handleSshGetRoute(
     acceptEnv: basicAuth(req) !== undefined
   })
 
-  // Determine connection mode based on whether host was provided in URL
-  // 'host-locked' means the host/port are fixed from the URL and cannot be changed
-  const isHostLocked = hostOverride !== undefined && hostOverride !== ''
-
-  // Build connection options, only including locked values if host is locked
-  const connectionOptions = isHostLocked
-    ? {
-        host: connectionResult.value.host,
-        connectionMode: 'host-locked' as const,
-        lockedHost: connectionResult.value.host,
-        lockedPort: connectionResult.value.port
-      }
-    : {
-        host: connectionResult.value.host,
-        connectionMode: 'full' as const
-      }
-
-  await handleConnection(expressReq, res, connectionOptions)
+  await serveSshClient(expressReq, res, connectionResult.value, hostOverride)
 }
 
 /**

@@ -6,7 +6,12 @@
  * Structured WARN logging for dropped/invalid entries is added in Task 10.
  */
 
-import { parseEnvValue, parseBase64JsonArrayEnv, type EnvValueType } from './env-parser.js'
+import {
+  parseArrayValue,
+  parseEnvValue,
+  parseBase64JsonArrayEnv,
+  type EnvValueType
+} from './env-parser.js'
 import { getAlgorithmPreset } from './algorithm-presets.js'
 import { createSafeKey, safeGet, safePathToKeys, safeSetNested } from '../utils/index.js'
 import { ALGORITHM_ENV_VARS } from '../constants/algorithm-env-vars.js'
@@ -21,6 +26,10 @@ import {
   parseShiftEnterNewlineEnv,
   SHIFT_ENTER_NEWLINE_SETTING
 } from './terminal-option-parser.js'
+import {
+  BASIC_AUTH_ALLOWED_HOSTS_SETTING,
+  parseBasicAuthAllowedHosts
+} from '../auth/basic-auth-target.js'
 
 /**
  * Optional callbacks invoked while mapping theming env vars. Lets the caller
@@ -31,6 +40,7 @@ export interface EnvMapperHooks {
   readonly onThemingWarning?: (warning: ThemeValidationWarning) => void
   readonly onTransportWarning?: (warning: string) => void
   readonly onTerminalWarning?: (warning: string) => void
+  readonly onBasicAuthHostsWarning?: (warning: string) => void
 }
 
 export interface EnvVarMap { 
@@ -451,6 +461,33 @@ function resolveTerminalEnv(env: Record<string, string | undefined>): TerminalRe
   return { entries: [[SHIFT_ENTER_NEWLINE_SETTING, parsed.value]], warning: parsed.warning }
 }
 
+export const BASIC_AUTH_ALLOWED_HOSTS_ENV = 'WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS'
+
+/** The basicAuthAllowedHosts assignment plus the warnings raised while resolving it */
+interface BasicAuthHostsResolution {
+  readonly entries: readonly ConfigEntry[]
+  readonly warnings: readonly string[]
+}
+
+/**
+ * Resolve WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS (comma-separated or a JSON
+ * array). Invalid entries are dropped with a warning rather than failing
+ * config load (ADR 0002).
+ * @pure
+ */
+function resolveBasicAuthHostsEnv(env: Record<string, string | undefined>): BasicAuthHostsResolution {
+  const raw = readEnvString(env, BASIC_AUTH_ALLOWED_HOSTS_ENV)
+  if (raw === undefined) {
+    return { entries: [], warnings: [] }
+  }
+
+  const parsed = parseBasicAuthAllowedHosts(parseArrayValue(raw))
+  return {
+    entries: parsed.hosts === undefined ? [] : [[BASIC_AUTH_ALLOWED_HOSTS_SETTING, parsed.hosts]],
+    warnings: parsed.warnings
+  }
+}
+
 /**
  * Resolve WEBSSH2_HTTP_TRUST_PROXY. Its value can be a boolean, a hop count
  * or an address list, so it is parsed here rather than via ENV_VAR_MAPPING.
@@ -481,6 +518,7 @@ export function mapEnvironmentVariables(
   const theming = resolveThemingEnv(env)
   const transport = resolveTransportEnv(env)
   const terminal = resolveTerminalEnv(env)
+  const basicAuthHosts = resolveBasicAuthHostsEnv(env)
   // Order matters: the preset supplies base algorithm values, and the
   // individual variables applied after it overwrite the ones they name.
   const entries = [
@@ -489,7 +527,8 @@ export function mapEnvironmentVariables(
     ...collectTrustProxyEntries(env),
     ...theming.entries,
     ...transport.entries,
-    ...terminal.entries
+    ...terminal.entries,
+    ...basicAuthHosts.entries
   ]
 
   const config: Record<string, unknown> = {}
@@ -507,6 +546,10 @@ export function mapEnvironmentVariables(
 
   if (terminal.warning !== undefined) {
     hooks?.onTerminalWarning?.(terminal.warning)
+  }
+
+  for (const warning of basicAuthHosts.warnings) {
+    hooks?.onBasicAuthHostsWarning?.(warning)
   }
 
   return config

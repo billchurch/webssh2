@@ -159,6 +159,7 @@ const SSHSchema = z.object({
   keepaliveInterval: z.number().int().positive(),
   keepaliveCountMax: z.number().int().positive(),
   allowedSubnets: z.array(z.string()).optional(),
+  basicAuthAllowedHosts: z.array(z.string()).optional(),
   alwaysSendKeyboardInteractivePrompts: z.boolean(),
   disableInteractiveAuth: z.boolean(),
   algorithms: AlgorithmsSchema,

@@ -121,7 +121,9 @@ describe('application routes and session persistence', () => {
   )
 
   it('persists Basic auth credentials for /ssh/host/:host', async () => {
-    const app = sshApp()
+    const app = createAppAsync(buildConfig((c) => {
+      c.ssh.basicAuthAllowedHosts = ['localhost']
+    })).app
     const res = await request(app)
       .get('/ssh/host/localhost')
       .auth('user', 'pass')

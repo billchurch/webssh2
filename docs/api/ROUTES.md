@@ -40,6 +40,13 @@ Terminal Configuration:
 
 #### HTTP Basic Auth Behavior
 
+Basic Auth credentials auto-connect only to a target that
+`ssh.basicAuthAllowedHosts` allows (unset: `ssh.host`/`ssh.port`, or any host
+when only `ssh.allowedSubnets` is set). For any other target the page opens
+the login form with the host and port filled in, and the Basic Auth
+credentials are not used. See
+[Basic Auth Allowed Hosts](../configuration/CONFIG-JSON.md#basic-auth-allowed-hosts-sshbasicauthallowedhosts).
+
 WebSSH2 validates SSH credentials immediately upon receiving HTTP Basic Auth credentials. This ensures only valid SSH credentials proceed to the terminal interface.
 
 **Expected Behavior:**

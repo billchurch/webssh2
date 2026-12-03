@@ -132,6 +132,29 @@ export function logTerminalConfigWarning(warning: TerminalConfigWarning): void {
   }
 }
 
+export interface BasicAuthHostsConfigWarning {
+  readonly source: string
+  readonly reason: string
+}
+
+export function logBasicAuthHostsConfigWarning(warning: BasicAuthHostsConfigWarning): void {
+  const result = defaultStructuredLogger.warn({
+    event: 'basic_auth_hosts_config_invalid',
+    message: 'ssh.basicAuthAllowedHosts entry rejected',
+    context: {
+      status: 'failure',
+      reason: warning.reason
+    },
+    data: {
+      source: warning.source
+    }
+  })
+
+  if (!result.ok) {
+    console.warn('Failed to emit basicAuthAllowedHosts config warning log:', result.error)
+  }
+}
+
 export function logSecurityPostureWarning(warning: SecurityPostureWarning): void {
   const result = defaultStructuredLogger.warn({
     event: 'security_posture',
