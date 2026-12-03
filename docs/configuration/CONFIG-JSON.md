@@ -475,6 +475,8 @@ When WebSocket is blocked by a proxy or load balancer, polling-first ensures a w
 }
 ```
 
+> **SFTP downloads and polling:** SFTP paces downloads by the WebSocket's buffered bytes. Over `polling` that buffer can't be measured, so SFTP downloads have no backpressure when polling is the transport in use ([ADR 0008](../adr/0008-sftp-binary-frames-with-backpressure.md)).
+
 **WebSocket only (low-latency environments):**
 
 ```json
