@@ -126,6 +126,11 @@ const REFINED: readonly Row[] = [
   ['EHOSTUNREACH is network', withFields('', { code: 'EHOSTUNREACH' }), 'network', 'EHOSTUNREACH'],
   ['auth level', withFields('Rejected', { level: 'client-authentication' }), 'auth'],
   ['timeout level', withFields('Gave up', { level: 'client-timeout' }), 'timeout'],
+  [
+    'timeout level before a dns code',
+    withFields('Gave up', { level: 'client-timeout', code: 'EAI_AGAIN' }),
+    'timeout',
+  ],
 ]
 
 /** #655's ssh-validator analyzeConnectionError and enhanceErrorMessage (host part) */
@@ -323,6 +328,7 @@ const CHANGED = new Map<string, readonly [SshErrorType, SshErrorType]>([
   ['#655 validator: no code field', ['network', 'dns']],
   ['#655 validator: host capped at 253', ['network', 'dns']],
   ['#655 error-handler: ENOTFOUND code', ['network', 'dns']],
+  ['refined: timeout level before a dns code', ['dns', 'timeout']],
 ])
 
 describe('classifySshError against its old rule order', () => {

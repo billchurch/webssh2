@@ -154,22 +154,22 @@ function classifyByMessage(message: string): SshErrorType | undefined {
 }
 
 /**
- * Rules over ssh2's structured fields (`level`, then the DNS, timeout and
- * network codes). These are checked first: a field names the failure more
- * reliably than words in the message (`connect ETIMEDOUT` is a timeout,
- * ssh2's handshake `client-timeout` is not an algorithm mismatch).
- * `undefined` when the fields don't decide.
+ * Rules over ssh2's structured fields: `level`, then the DNS, timeout and
+ * network codes. The DNS code also comes from a `getaddrinfo E…` message,
+ * Node's own rendering of the code. `undefined` when the fields don't decide.
  */
 function classifyByFields(fields: ErrorFields): SshErrorType | undefined {
   const { code, level } = fields
   if (level !== undefined && AUTH_LEVELS.has(level)) {
     return 'auth'
   }
+  if (level !== undefined && TIMEOUT_LEVELS.has(level)) {
+    return 'timeout'
+  }
   if (fields.dnsCode !== undefined) {
     return 'dns'
   }
-  const timedOut = code !== undefined && TIMEOUT_CODES.has(code)
-  if (timedOut || (level !== undefined && TIMEOUT_LEVELS.has(level))) {
+  if (code !== undefined && TIMEOUT_CODES.has(code)) {
     return 'timeout'
   }
   if (code !== undefined && NETWORK_CODES.has(code)) {
@@ -211,6 +211,11 @@ function extractDnsHost(fields: ErrorFields): string | undefined {
  *
  * Pure and total: accepts anything ssh2 or Node's socket layer may emit
  * (Error, plain objects with `message`/`code`/`level`, strings) and never throws.
+ *
+ * The structured fields decide first, since they name the failure more
+ * reliably than words in the message (`connect ETIMEDOUT` is a timeout, and
+ * ssh2's handshake `client-timeout` is not an algorithm mismatch). The
+ * message rules decide only what the fields leave open.
  */
 export function classifySshError(error: unknown): SshErrorClassification {
   const fields = extractFields(error)
