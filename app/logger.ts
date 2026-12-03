@@ -116,7 +116,7 @@ export interface TerminalConfigWarning {
 export function logTerminalConfigWarning(warning: TerminalConfigWarning): void {
   const result = defaultStructuredLogger.warn({
     event: 'terminal_config_invalid',
-    message: 'Terminal configuration entry rejected',
+    message: 'Terminal configuration value invalid; using default',
     context: {
       status: 'failure',
       reason: warning.reason

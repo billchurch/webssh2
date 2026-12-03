@@ -10,6 +10,7 @@ import type { Config, ConfigValidationError } from '../../app/types/config.js'
 import type { Result } from '../../app/types/result.js'
 import { logTerminalConfigWarning } from '../../app/logger.js'
 import { readConfigFile, type ConfigFileResolution } from '../../app/config/config-loader.js'
+import { SHIFT_ENTER_NEWLINE_SETTING as SETTING } from '../../app/config/terminal-option-parser.js'
 import { TEST_SESSION_SECRET } from '../test-constants.js'
 
 vi.mock('../../app/logger.js', async (importOriginal) => {
@@ -28,7 +29,6 @@ vi.mock('../../app/config/config-loader.js', async (importOriginal) => {
   }
 })
 
-const SETTING = 'options.terminal.shiftEnterNewline'
 const ENV_VAR = 'WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE'
 
 const noFileResolution: ConfigFileResolution = {
