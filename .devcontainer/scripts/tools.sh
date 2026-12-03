@@ -13,18 +13,18 @@ sudo chown -R vscode:vscode ~/.ssh && \
   sudo chmod 600 ~/.ssh/config && \
   sudo chmod 600 ~/.ssh/known_hosts
 
-git config --global --add safe.directory ${PWD}
+git config --global --add safe.directory "${PWD}"
 
 # Get the signing key from git config
 signing_key=$(git config --get user.signingkey)
-if [ -z "$signing_key" ]; then
+if [[ -z "$signing_key" ]]; then
   echo "No signing key found in git config."
   exit 1
 fi
 
 # Get the user email from git config
 user_email=$(git config --get user.email)
-if [ -z "$user_email" ]; then
+if [[ -z "$user_email" ]]; then
   echo "No user email found in git config."
   exit 1
 fi
