@@ -10,6 +10,7 @@ import type { AuthSession } from './auth-utils.js'
 import { isConfigCredentialSource, isConfiguredSshTarget } from '../middleware/auth-processor.js'
 import {
   BasicAuthProvider,
+  ManualAuthProvider,
   PostAuthProvider,
   type AuthProvider,
   type AuthMethod,
@@ -22,29 +23,6 @@ const debug = createNamespacedDebug('auth-pipeline')
 type ExtendedRequest = IncomingMessage & {
   session?: AuthSession
   res?: unknown
-}
-
-/**
- * Manual Auth Provider - waits for credentials via WebSocket
- */
-export class ManualAuthProvider implements AuthProvider {
-  private credentials: Credentials | null = null
-
-  setCredentials(creds: Credentials): void {
-    this.credentials = creds
-  }
-
-  getCredentials(): Credentials | null {
-    return this.credentials
-  }
-
-  getAuthMethod(): AuthMethod {
-    return 'manual'
-  }
-
-  isAuthenticated(): boolean {
-    return this.credentials !== null && isValidCredentials(this.credentials)
-  }
 }
 
 /**
