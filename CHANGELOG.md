@@ -1,5 +1,22 @@
 # Changelog
 
+## [6.2.1](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.2.0...webssh2-server-v6.2.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **auth:** limit Basic Auth auto-connect to allowed SSH targets; set ssh.basicAuthAllowedHosts to keep deep links to hosts other than ssh.host ([3cab758](https://github.com/billchurch/webssh2/commit/3cab7585319627a7c88312e6feaf4518b1282ee8))
+* **auth:** persist socket-side session writes so a failed SSH login stops auto-reconnecting ([#666](https://github.com/billchurch/webssh2/issues/666)) ([bc18afc](https://github.com/billchurch/webssh2/commit/bc18afcc995ece034d8879e76273393b4c3fa1b3))
+* **config:** an invalid shiftEnterNewline warns and falls back to false ([#652](https://github.com/billchurch/webssh2/issues/652)) ([5bcf84e](https://github.com/billchurch/webssh2/commit/5bcf84e28dc59b67571dd321a68a9d5d7294bb84))
+* **deps:** clear the six moderate Dependabot alerts (qs, vitest, minimatch, glob) ([#638](https://github.com/billchurch/webssh2/issues/638)) ([46bc4d7](https://github.com/billchurch/webssh2/commit/46bc4d759868c285432e3ed24f67f47caf149b42))
+* **docker:** clear new Alpine and bundled-npm tar HIGHs failing docker-image-scan ([#635](https://github.com/billchurch/webssh2/issues/635)) ([2448cfd](https://github.com/billchurch/webssh2/commit/2448cfd2727a5d3a651b559c0e4618e7561db682))
+* **examples:** stop shipping a private key in the nginx example ([#642](https://github.com/billchurch/webssh2/issues/642)) ([c13d046](https://github.com/billchurch/webssh2/commit/c13d0460508a9bb03539f2f498e60d084dadad5b))
+* **sftp:** validate the expanded path against allowedPaths ([3cab758](https://github.com/billchurch/webssh2/commit/3cab7585319627a7c88312e6feaf4518b1282ee8))
+* **ssh:** classify connect ETIMEDOUT, ENOTFOUND and handshake timeouts by their code ([#667](https://github.com/billchurch/webssh2/issues/667)) ([71ad9f2](https://github.com/billchurch/webssh2/commit/71ad9f2d1e56d0c926eca3c5cf573a61ea20ee2c))
+* **ssh:** connect to the address allowedSubnets checked ([3cab758](https://github.com/billchurch/webssh2/commit/3cab7585319627a7c88312e6feaf4518b1282ee8))
+* **sso:** fill configured credentials only for the configured account ([3cab758](https://github.com/billchurch/webssh2/commit/3cab7585319627a7c88312e6feaf4518b1282ee8))
+* **validation:** parse SSH targets and credentials once at the entry points ([#668](https://github.com/billchurch/webssh2/issues/668)) ([d1047a8](https://github.com/billchurch/webssh2/commit/d1047a81e3c2233289259a4d81933ea9b59cc622))
+
 ## [6.2.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.1.0...webssh2-server-v6.2.0) (2026-12-01)
 
 
