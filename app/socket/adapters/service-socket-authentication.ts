@@ -19,7 +19,7 @@ import { buildSSHConfig, type KeyboardInteractiveOptions } from './ssh-config.js
 import { emitSocketLog } from '../../logging/socket-logger.js'
 import { evaluateAuthMethodPolicy, isAuthMethodAllowed } from '../../auth/auth-method-policy.js'
 import { analyzeAlgorithms } from '../../services/ssh/algorithm-analyzer.js'
-import { normalizeSSHErrorMessage } from '../../services/ssh/error-normalizer.js'
+import { classifySshError } from '../../services/ssh/classify-ssh-error.js'
 import type { SSHConnectionError } from '../../services/ssh/connection-handlers.js'
 
 export class ServiceSocketAuthentication {
@@ -564,68 +564,6 @@ export class ServiceSocketAuthentication {
   }
 
   /**
-   * Determine the error type from an SSH connection error message
-   */
-  private determineErrorType(message: string): ConnectionErrorPayload['errorType'] {
-    const lowerMessage = message.toLowerCase()
-
-    if (
-      lowerMessage.includes('authentication') ||
-      lowerMessage.includes('auth') ||
-      lowerMessage.includes('password') ||
-      lowerMessage.includes('permission denied')
-    ) {
-      return 'auth'
-    }
-
-    if (
-      lowerMessage.includes('algorithm') ||
-      lowerMessage.includes('handshake') ||
-      lowerMessage.includes('no matching')
-    ) {
-      return 'algorithm'
-    }
-
-    if (
-      lowerMessage.includes('timeout') ||
-      lowerMessage.includes('timed out')
-    ) {
-      return 'timeout'
-    }
-
-    if (
-      lowerMessage.includes('econnrefused') ||
-      lowerMessage.includes('enotfound') ||
-      lowerMessage.includes('connect') ||
-      lowerMessage.includes('network') ||
-      lowerMessage.includes('unreachable')
-    ) {
-      return 'network'
-    }
-
-    return 'unknown'
-  }
-
-  /**
-   * Get a user-friendly title for the error type
-   */
-  private getErrorTitle(errorType: ConnectionErrorPayload['errorType']): string {
-    switch (errorType) {
-      case 'auth':
-        return 'Authentication Failed'
-      case 'algorithm':
-        return 'Algorithm Mismatch'
-      case 'timeout':
-        return 'Connection Timeout'
-      case 'network':
-        return 'Connection Failed'
-      case 'unknown':
-      default:
-        return 'SSH Connection Error'
-    }
-  }
-
-  /**
    * Clear session credentials after authentication failure.
    * This ensures subsequent connection attempts prompt for fresh credentials
    * instead of auto-connecting with stale failing credentials.
@@ -653,9 +591,7 @@ export class ServiceSocketAuthentication {
     host: string,
     port: number
   ): void {
-    const errorMessage = normalizeSSHErrorMessage(error)
-    const errorType = this.determineErrorType(errorMessage)
-    const title = this.getErrorTitle(errorType)
+    const { type: errorType, message: errorMessage, title } = classifySshError(error)
 
     // Clear session credentials for auth failures so re-auth prompts for new credentials
     if (errorType === 'auth') {
