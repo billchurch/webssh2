@@ -63,7 +63,7 @@ export interface ConnectionErrorDebugInfo {
  * Sent by the server when SSH connection fails.
  */
 export interface ConnectionErrorPayload {
-  errorType: 'network' | 'timeout' | 'auth' | 'algorithm' | 'unknown'
+  errorType: 'network' | 'dns' | 'timeout' | 'auth' | 'algorithm' | 'unknown'
   title: string
   message: string
   host: string

@@ -18,6 +18,7 @@ interface ConnectionErrorModalProps {
 const getErrorIcon = (errorType: ConnectionErrorPayload['errorType']) => {
   switch (errorType) {
     case 'network':
+    case 'dns':
       return <Plug class="size-12 text-red-400" />
     case 'timeout':
       return <Server class="size-12 text-amber-400" />
@@ -38,6 +39,8 @@ const getDefaultTitle = (
   switch (errorType) {
     case 'network':
       return 'Connection Failed'
+    case 'dns':
+      return 'Host Not Found'
     case 'timeout':
       return 'Connection Timeout'
     case 'auth':

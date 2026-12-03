@@ -1,0 +1,180 @@
+import { normalizeSSHErrorMessage } from './error-normalizer.js'
+
+/**
+ * Category of an SSH connection error, as shown in the client's error modal.
+ */
+export type SshErrorType = 'auth' | 'algorithm' | 'timeout' | 'network' | 'dns' | 'unknown'
+
+export interface SshErrorClassification {
+  readonly type: SshErrorType
+  /** Non-empty error text, taken from the error's message or code */
+  readonly message: string
+  /** Short title for the error modal */
+  readonly title: string
+  /** Host named by a DNS lookup failure, when the error carries one */
+  readonly host?: string
+}
+
+interface ErrorFields {
+  readonly message: string
+  readonly code: string | undefined
+  readonly level: string | undefined
+  readonly hostname: string | undefined
+}
+
+function titleFor(type: SshErrorType): string {
+  switch (type) {
+    case 'auth':
+      return 'Authentication Failed'
+    case 'algorithm':
+      return 'Algorithm Mismatch'
+    case 'timeout':
+      return 'Connection Timeout'
+    case 'network':
+      return 'Connection Failed'
+    case 'dns':
+      return 'Host Not Found'
+    case 'unknown':
+      return 'SSH Connection Error'
+    default: {
+      const unreachable: never = type
+      return unreachable
+    }
+  }
+}
+
+/**
+ * Substring rules over the lower-cased message, checked in order. These are
+ * the rules the error modal has always used, so their results must not move.
+ */
+const MESSAGE_RULES: ReadonlyArray<{ type: SshErrorType; needles: readonly string[] }> = [
+  { type: 'auth', needles: ['authentication', 'auth', 'password', 'permission denied'] },
+  { type: 'algorithm', needles: ['algorithm', 'handshake', 'no matching'] },
+  { type: 'timeout', needles: ['timeout', 'timed out'] },
+  { type: 'network', needles: ['econnrefused', 'enotfound', 'connect', 'network', 'unreachable'] }
+]
+
+const DNS_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EAI_FAIL', 'EAI_NODATA'])
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'EHOSTDOWN',
+  'ENETUNREACH',
+  'EPIPE'
+])
+const TIMEOUT_CODES = new Set(['ETIMEDOUT'])
+const TIMEOUT_LEVELS = new Set(['client-timeout'])
+const AUTH_LEVELS = new Set(['client-authentication'])
+
+const DNS_MESSAGE_PATTERN = /getaddrinfo (E[A-Z_]+)/
+const UNSAFE_HOST_CHARS = /[^\w.:[\]-]/g
+const MAX_HOSTNAME_LENGTH = 253
+
+function readString(value: unknown, key: string): string | undefined {
+  if (typeof value !== 'object' || value === null || !(key in value)) {
+    return undefined
+  }
+  try {
+    const field: unknown = Reflect.get(value, key)
+    return typeof field === 'string' && field !== '' ? field : undefined
+  } catch {
+    // A throwing getter carries no usable text
+    return undefined
+  }
+}
+
+function extractMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return normalizeSSHErrorMessage(error)
+  }
+  if (typeof error === 'string' && error !== '') {
+    return error
+  }
+  return readString(error, 'message') ?? readString(error, 'code') ?? normalizeSSHErrorMessage(error)
+}
+
+function extractFields(error: unknown): ErrorFields {
+  return {
+    message: extractMessage(error),
+    code: readString(error, 'code'),
+    level: readString(error, 'level'),
+    hostname: readString(error, 'hostname')
+  }
+}
+
+function classifyByMessage(message: string): SshErrorType | undefined {
+  const lower = message.toLowerCase()
+  return MESSAGE_RULES.find((rule) => rule.needles.some((needle) => lower.includes(needle)))?.type
+}
+
+function dnsCode(fields: ErrorFields): string | undefined {
+  if (fields.code !== undefined && DNS_CODES.has(fields.code)) {
+    return fields.code
+  }
+  const match = DNS_MESSAGE_PATTERN.exec(fields.message)
+  const code = match?.[1]
+  return code !== undefined && DNS_CODES.has(code) ? code : undefined
+}
+
+/**
+ * Rules over ssh2's structured fields (`code`, `level`), used only where the
+ * message rules found nothing, so they can refine `unknown` and nothing else.
+ */
+function classifyByFields(fields: ErrorFields): SshErrorType {
+  const { code, level } = fields
+  if (level !== undefined && AUTH_LEVELS.has(level)) {
+    return 'auth'
+  }
+  if (dnsCode(fields) !== undefined) {
+    return 'dns'
+  }
+  if ((code !== undefined && TIMEOUT_CODES.has(code)) || (level !== undefined && TIMEOUT_LEVELS.has(level))) {
+    return 'timeout'
+  }
+  if (code !== undefined && NETWORK_CODES.has(code)) {
+    return 'network'
+  }
+  return 'unknown'
+}
+
+function sanitizeHost(raw: string): string | undefined {
+  const host = raw.replaceAll(UNSAFE_HOST_CHARS, '').slice(0, MAX_HOSTNAME_LENGTH)
+  return host === '' ? undefined : host
+}
+
+/** The word after `getaddrinfo <CODE> ` in Node's DNS error messages */
+function hostAfterDnsCode(message: string): string | undefined {
+  const match = DNS_MESSAGE_PATTERN.exec(message)
+  if (match === null) {
+    return undefined
+  }
+  const rest = message.slice(match.index + match[0].length)
+  if (!rest.startsWith(' ')) {
+    return undefined
+  }
+  const word = rest.trimStart().split(/\s/, 1)[0]
+  return word === undefined || word === '' ? undefined : word
+}
+
+function extractDnsHost(fields: ErrorFields): string | undefined {
+  if (dnsCode(fields) === undefined) {
+    return undefined
+  }
+  const raw = fields.hostname ?? hostAfterDnsCode(fields.message)
+  return raw === undefined ? undefined : sanitizeHost(raw)
+}
+
+/**
+ * Classify an SSH connection error for the client's error modal.
+ *
+ * Pure and total: accepts anything ssh2 or Node's socket layer may emit
+ * (Error, plain objects with `message`/`code`/`level`, strings) and never throws.
+ */
+export function classifySshError(error: unknown): SshErrorClassification {
+  const fields = extractFields(error)
+  const type = classifyByMessage(fields.message) ?? classifyByFields(fields)
+  const host = extractDnsHost(fields)
+  const base = { type, message: fields.message, title: titleFor(type) }
+  return host === undefined ? base : { ...base, host }
+}

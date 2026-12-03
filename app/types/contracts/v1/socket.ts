@@ -49,7 +49,7 @@ export interface ConnectionErrorDebugInfo {
  */
 export interface ConnectionErrorPayload {
   /** Category of error for UI presentation and retry logic */
-  readonly errorType: 'network' | 'timeout' | 'auth' | 'algorithm' | 'unknown'
+  readonly errorType: 'network' | 'dns' | 'timeout' | 'auth' | 'algorithm' | 'unknown'
   /** Short title for the error (e.g., "Authentication Failed") */
   readonly title: string
   /** User-friendly error message */

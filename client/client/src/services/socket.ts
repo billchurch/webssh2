@@ -646,6 +646,9 @@ export class SocketService {
         case 'network':
           setConnectionStatus('Connection failed')
           break
+        case 'dns':
+          setConnectionStatus('Host not found')
+          break
         default:
           setConnectionStatus('Connection failed')
       }
