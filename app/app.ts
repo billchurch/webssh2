@@ -18,10 +18,9 @@ import { auditSecurityPosture } from './security-posture.js'
 import { MESSAGES } from './constants/index.js'
 import { getClientPublicPath } from './client-path.js'
 import type { Config } from './types/config.js'
-import { initializeGlobalContainer } from './services/setup.js'
-import { extractErrorMessage } from './utils/error-messages.js'
-import { TOKENS } from './services/container.js'
+import { createServices } from './services/factory.js'
 import type { Services } from './services/interfaces.js'
+import { extractErrorMessage } from './utils/error-messages.js'
 import { setHandlerThemingConfig } from './connectionHandler.js'
 import { setLoadedThemingForInjection } from './services/theming/index.js'
 import { cacheControlForAsset } from './utils/static-cache.js'
@@ -99,10 +98,9 @@ export async function initializeServerAsync(): Promise<{
       setLoadedThemingForInjection(themingCfg)
     }
 
-    // Initialize DI container and services
-    const container = initializeGlobalContainer(appConfig)
-    const services = container.resolve<Services>(TOKENS.Services)
-    debug('Services initialized with DI container')
+    // Build the services once and pass them down
+    const { services } = createServices(appConfig)
+    debug('Services initialized')
 
     const { app, sessionMiddleware } = createAppAsync(appConfig)
     const server = createServer(app)
