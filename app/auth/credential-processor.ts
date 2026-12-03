@@ -1,11 +1,7 @@
 // app/auth/credential-processor.ts
 // Pure functions for processing SSH credentials
 
-import {
-  getValidatedHost,
-  getValidatedPort,
-  validateSshTerm
-} from '../validation/index.js'
+import { validateHost, validatePort, validateTerm } from '../validation/index.js'
 import { maskSensitive } from '../utils/data-masker.js'
 import type { Config } from '../types/config.js'
 
@@ -74,7 +70,7 @@ export function extractPostCredentials(body: Record<string, unknown>): SshCreden
   
   const sshterm = body['sshterm']
   if (typeof sshterm === 'string') {
-    credentials.term = validateSshTerm(sshterm)
+    credentials.term = validateTerm(sshterm)
   }
   
   return credentials
@@ -88,9 +84,9 @@ export function validateConnectionParams(params: ConnectionParams): ValidatedCon
   // Determine host
   let host: string
   if (params.hostParam != null && params.hostParam !== '') {
-    host = getValidatedHost(params.hostParam)
+    host = validateHost(params.hostParam)
   } else if (params.host != null && params.host !== '') {
-    host = getValidatedHost(params.host)
+    host = validateHost(params.host)
   } else if (params.config.ssh.host != null && params.config.ssh.host !== '') {
     host = params.config.ssh.host
   } else {
@@ -98,12 +94,12 @@ export function validateConnectionParams(params: ConnectionParams): ValidatedCon
   }
   
   // Determine port - fall back to configured SSH port when not provided
-  const port = getValidatedPort(params.port ?? params.config.ssh.port)
+  const port = validatePort(params.port ?? params.config.ssh.port)
   
   // Determine terminal
   const term = params.sshterm == null
     ? params.config.ssh.term
-    : validateSshTerm(params.sshterm)
+    : validateTerm(params.sshterm)
   
   return { host, port, term }
 }

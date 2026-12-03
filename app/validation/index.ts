@@ -32,16 +32,6 @@ export {
   isEncryptedKey
 } from './ssh.js'
 
-/**
- * Backward compatibility aliases for SSH validation.
- * @deprecated Use validateHost, validatePort, validateTerm directly
- */
-export {
-  validateHost as getValidatedHost,
-  validatePort as getValidatedPort,
-  validateTerm as validateSshTerm
-} from './ssh.js'
-
 // ============================================================================
 // Credential Validation Utilities
 // ============================================================================

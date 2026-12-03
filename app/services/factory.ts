@@ -7,10 +7,6 @@ import type {
   Services,
   ServiceDependencies,
   Logger,
-  AuthResult,
-  SSHConnection,
-  Terminal,
-  Session,
   TelnetProtocolService
 } from './interfaces.js'
 import { AuthServiceImpl } from './auth/auth-service.js'
@@ -20,10 +16,6 @@ import { SessionServiceImpl } from './session/session-service.js'
 import { createSftpService, type SftpServiceDependencies } from './sftp/sftp-service.js'
 import { createShellFileService } from './sftp/shell-file-service.js'
 import { SessionStore } from '../state/store.js'
-import { createSessionId, createUserId, createConnectionId } from '../types/branded.js'
-import { createInitialState } from '../state/types.js'
-import { Client as SSH2Client } from 'ssh2'
-import type { Duplex } from 'node:stream'
 import debug from 'debug'
 import { createAppStructuredLogger } from '../logger.js'
 import type { StructuredLogger, StructuredLoggerOptions } from '../logging/structured-logger.js'
@@ -177,119 +169,4 @@ export function createServiceStructuredLogger(
 export function createSessionStore(config: Config): SessionStore {
   const maxHistorySize = config.session.maxHistorySize ?? 100
   return new SessionStore({ maxHistorySize })
-}
-
-/**
- * Bootstrap all services and dependencies
- */
-export function bootstrapServices(config: Config): {
-  services: Services
-  store: SessionStore
-  logger: Logger
-} {
-  factoryLogger('Bootstrapping services')
-
-  // Create core dependencies
-  const logger = createLogger(config)
-  const store = createSessionStore(config)
-
-  // Create extended dependencies
-  const deps: ExtendedServiceDependencies = {
-    config,
-    logger,
-    store,
-    createStructuredLogger: (options) => createServiceStructuredLogger(config, options)
-  }
-
-  // Create services
-  const services = createServices(deps)
-
-  factoryLogger('Bootstrap complete')
-  return {
-    services,
-    store,
-    logger
-  }
-}
-
-/**
- * Create mock services for testing
- * Note: Import vi from vitest when using this function
- */
-export function createMockServices(): Services {
-  const mockAuthResult: AuthResult = {
-    sessionId: createSessionId('test-session'),
-    userId: createUserId('test-user'),
-    username: 'testuser',
-    method: 'manual',
-    expiresAt: Date.now() + 86400000
-  }
-
-  const mockSSHConnection: SSHConnection = {
-    id: createConnectionId('test-conn'),
-    sessionId: createSessionId('test-session'),
-    client: new SSH2Client(),
-    status: 'connected',
-    createdAt: Date.now(),
-    lastActivity: Date.now(),
-    host: 'mock-host',
-    port: 22,
-    username: 'testuser'
-  }
-
-  const mockTerminal: Terminal = {
-    id: 'test-terminal',
-    sessionId: createSessionId('test-session'),
-    term: 'xterm-256color',
-    rows: 24,
-    cols: 80,
-    env: {}
-  }
-
-  const mockSession: Session = {
-    id: createSessionId('test-session'),
-    state: createInitialState(createSessionId('test-session')),
-    createdAt: Date.now(),
-    updatedAt: Date.now()
-  }
-
-  const mockStream = {} as Duplex
-
-  const mockAuthService: Services['auth'] = {
-    authenticate: () => Promise.resolve({ ok: true, value: mockAuthResult }),
-    validateSession: () => ({ ok: true, value: true }),
-    revokeSession: () => Promise.resolve({ ok: true, value: undefined }),
-    getSessionInfo: () => ({ ok: true, value: null })
-  }
-
-  const mockSSHService: Services['ssh'] = {
-    connect: () => Promise.resolve({ ok: true, value: mockSSHConnection }),
-    shell: () => Promise.resolve({ ok: true, value: mockStream }),
-    exec: () => Promise.resolve({ ok: true, value: { stdout: '', stderr: '', code: 0 } }),
-    disconnect: () => Promise.resolve({ ok: true, value: undefined }),
-    getConnectionStatus: () => ({ ok: true, value: null })
-  }
-
-  const mockTerminalService: Services['terminal'] = {
-    create: () => ({ ok: true, value: mockTerminal }),
-    resize: () => ({ ok: true, value: undefined }),
-    write: () => ({ ok: true, value: undefined }),
-    destroy: () => ({ ok: true, value: undefined }),
-    getTerminal: () => ({ ok: true, value: null })
-  }
-
-  const mockSessionService: Services['session'] = {
-    create: () => ({ ok: true, value: mockSession }),
-    get: () => ({ ok: true, value: null }),
-    update: () => ({ ok: true, value: mockSession }),
-    delete: () => ({ ok: true, value: undefined }),
-    list: () => ({ ok: true, value: [] })
-  }
-
-  return {
-    auth: mockAuthService,
-    ssh: mockSSHService,
-    terminal: mockTerminalService,
-    session: mockSessionService
-  }
 }

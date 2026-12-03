@@ -164,27 +164,6 @@ function assignDirectValue<T>(value: T | null | undefined, assign: (definedValue
 }
 
 /**
- * Extract ready timeout from parameters
- * Pure function - no side effects
- */
-export function extractReadyTimeout(params: Record<string, unknown>): number | null {
-  const timeout = params['readyTimeout']
-  
-  if (typeof timeout === 'number' && timeout > 0) {
-    return Math.min(timeout, 300000) // Max 5 minutes
-  }
-  
-  if (typeof timeout === 'string') {
-    const parsed = Number.parseInt(timeout, 10)
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      return Math.min(parsed, 300000)
-    }
-  }
-  
-  return null
-}
-
-/**
  * Merge session parameters
  * Pure function - returns new object
  */

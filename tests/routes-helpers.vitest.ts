@@ -3,10 +3,8 @@ import { it, expect } from 'vitest'
 import {
   processHeaderParameters,
   processEnvironmentVariables,
-  setupSshCredentials,
   processSessionRecordingParams,
 } from '../app/auth/auth-utils.js'
-import { TEST_PASSWORDS } from './test-constants.js'
 
 it('processHeaderParameters sets session overrides from GET-like source', () => {
   const session: { headerOverride?: { text?: string; background?: string } } = {}
@@ -36,26 +34,6 @@ it('processEnvironmentVariables clears stale values on a credentialed request wi
   const session: { envVars?: Record<string, string> } = { envVars: { LANG: 'C' } }
   processEnvironmentVariables({}, session, true)
   expect(session.envVars).toBeUndefined()
-})
-
-it('setupSshCredentials sets and masks credentials', () => {
-  const session: {
-    usedBasicAuth?: boolean
-    sshCredentials?: { host: string; port: number; username: string }
-  } = {}
-  const sanitized = setupSshCredentials(session, {
-    host: 'example.com',
-    port: 22,
-    username: 'user',
-    password: TEST_PASSWORDS.secret,
-    term: 'xterm-256color',
-  })
-  expect(session.usedBasicAuth).toBe(true)
-  expect(session.sshCredentials.host).toBe('example.com')
-  expect(session.sshCredentials.port).toBe(22)
-  expect(session.sshCredentials.username).toBe('user')
-  // sanitized should not expose raw password value
-  expect(JSON.stringify(sanitized).includes(TEST_PASSWORDS.secret)).toBe(false)
 })
 
 it('processSessionRecordingParams toggles replay and sets extras', () => {
