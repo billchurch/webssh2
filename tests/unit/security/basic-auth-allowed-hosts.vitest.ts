@@ -27,8 +27,10 @@ import { SOCKET_EVENTS } from '../../../app/constants/socket-events.js'
 import type { Services } from '../../../app/services/interfaces.js'
 import { createMockServices, createStructuredLoggerStub } from '../../test-utils.js'
 import {
+  TEST_IPS,
   TEST_PASSWORD,
   TEST_SESSION_SECRET_VALID,
+  TEST_SOCKET_CONSTANTS,
   TEST_SUBNETS,
   TEST_USERNAME
 } from '../../test-constants.js'
@@ -37,6 +39,9 @@ const LISTED_HOST = 'ssh.internal.example'
 const OTHER_HOST = 'attacker.example'
 const DEFAULT_PORT = 22
 const ALT_PORT = 2222
+const TARGET_IP = TEST_SOCKET_CONSTANTS.TARGET_HOST
+const ULA = TEST_IPS.UNIQUE_LOCAL_V6
+const ULA_ALT = TEST_IPS.UNIQUE_LOCAL_V6_ALT
 
 type TestSession = Record<string, unknown>
 
@@ -70,12 +75,12 @@ describe('parseAllowedHostEntry', () => {
     ['host.example', { host: 'host.example', port: DEFAULT_PORT }],
     ['  host.example  ', { host: 'host.example', port: DEFAULT_PORT }],
     ['host.example:2222', { host: 'host.example', port: ALT_PORT }],
-    ['10.0.0.5', { host: '10.0.0.5', port: DEFAULT_PORT }],
-    ['10.0.0.5:2222', { host: '10.0.0.5', port: ALT_PORT }],
+    [TARGET_IP, { host: TARGET_IP, port: DEFAULT_PORT }],
+    [`${TARGET_IP}:${ALT_PORT}`, { host: TARGET_IP, port: ALT_PORT }],
     ['::1', { host: '::1', port: DEFAULT_PORT }],
-    ['fd00::5', { host: 'fd00::5', port: DEFAULT_PORT }],
-    ['[fd00::5]', { host: 'fd00::5', port: DEFAULT_PORT }],
-    ['[fd00::5]:2222', { host: 'fd00::5', port: ALT_PORT }]
+    [ULA, { host: ULA, port: DEFAULT_PORT }],
+    [`[${ULA}]`, { host: ULA, port: DEFAULT_PORT }],
+    [`[${ULA}]:${ALT_PORT}`, { host: ULA, port: ALT_PORT }]
   ])('parses %j', (raw, expected) => {
     expect(parseAllowedHostEntry(raw, DEFAULT_PORT)).toEqual({ ok: true, value: expected })
   })
@@ -87,9 +92,9 @@ describe('parseAllowedHostEntry', () => {
     ['host.example:0'],
     ['host.example:65536'],
     ['host.example:22abc'],
-    ['[fd00::5]:'],
+    [`[${ULA}]:`],
     ['[]'],
-    ['10.0.0.0/8'],
+    [TEST_SUBNETS.PRIVATE_10],
     ['*.example'],
     ['bad host'],
     [42],
@@ -122,7 +127,7 @@ describe('parseBasicAuthAllowedHosts', () => {
   })
 
   it('fails closed when every entry is invalid: no target, a warning each and one overall', () => {
-    const result = parseBasicAuthAllowedHosts(['*.corp.example', '10.0.0.0/8'])
+    const result = parseBasicAuthAllowedHosts(['*.corp.example', TEST_SUBNETS.PRIVATE_10])
     expect(result.hosts).toEqual([])
     expect(result.warnings).toHaveLength(3)
     expect(result.warnings[2]).toContain('no target is allowed')
@@ -146,15 +151,15 @@ describe('WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS', () => {
 
   it('maps a JSON array', () => {
     const config = mapEnvironmentVariables({
-      WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: '["a.example","[fd00::5]:2222"]'
+      WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: `["a.example","[${ULA}]:${ALT_PORT}"]`
     })
-    expect(allowedHosts(config)).toEqual(['a.example', '[fd00::5]:2222'])
+    expect(allowedHosts(config)).toEqual(['a.example', `[${ULA}]:${ALT_PORT}`])
   })
 
   it('drops invalid entries and fires the warning hook for each', () => {
     const onBasicAuthHostsWarning = vi.fn()
     const config = mapEnvironmentVariables(
-      { WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: 'a.example,10.0.0.0/8,b.example:99999' },
+      { WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: `a.example,${TEST_SUBNETS.PRIVATE_10},b.example:99999` },
       { onBasicAuthHostsWarning }
     )
     expect(allowedHosts(config)).toEqual(['a.example'])
@@ -176,7 +181,7 @@ describe('isBasicAuthTargetAllowed', () => {
   describe('with ssh.basicAuthAllowedHosts set', () => {
     const config = makeConfig({
       host: LISTED_HOST,
-      basicAuthAllowedHosts: ['host-a.example', `host-b.example:${ALT_PORT}`, '[fd00::5]:2222', 'FD00::6'],
+      basicAuthAllowedHosts: ['host-a.example', `host-b.example:${ALT_PORT}`, `[${ULA}]:${ALT_PORT}`, TEST_IPS.UNIQUE_LOCAL_V6_ALT_UPPER],
       allowedSubnets: [TEST_SUBNETS.ANY]
     })
 
@@ -192,14 +197,14 @@ describe('isBasicAuthTargetAllowed', () => {
 
     it('compares hosts case-insensitively', () => {
       expect(isBasicAuthTargetAllowed(config, 'HOST-A.Example', DEFAULT_PORT)).toBe(true)
-      expect(isBasicAuthTargetAllowed(config, 'fd00::6', DEFAULT_PORT)).toBe(true)
+      expect(isBasicAuthTargetAllowed(config, ULA_ALT, DEFAULT_PORT)).toBe(true)
     })
 
     it('matches IPv6 entries by address, with or without brackets on the target', () => {
-      expect(isBasicAuthTargetAllowed(config, 'fd00::5', ALT_PORT)).toBe(true)
-      expect(isBasicAuthTargetAllowed(config, '[fd00::5]', ALT_PORT)).toBe(true)
-      expect(isBasicAuthTargetAllowed(config, '[fd00::5]', DEFAULT_PORT)).toBe(false)
-      expect(isBasicAuthTargetAllowed(config, '[fd00::6]', DEFAULT_PORT)).toBe(true)
+      expect(isBasicAuthTargetAllowed(config, ULA, ALT_PORT)).toBe(true)
+      expect(isBasicAuthTargetAllowed(config, `[${ULA}]`, ALT_PORT)).toBe(true)
+      expect(isBasicAuthTargetAllowed(config, `[${ULA}]`, DEFAULT_PORT)).toBe(false)
+      expect(isBasicAuthTargetAllowed(config, `[${ULA_ALT}]`, DEFAULT_PORT)).toBe(true)
     })
 
     it.each([
