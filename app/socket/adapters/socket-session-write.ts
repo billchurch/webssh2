@@ -14,14 +14,16 @@ export type SocketSessionData = Record<string, unknown>
 export type SocketSessionMutation = (session: SocketSessionData) => void
 
 /**
- * Where a persist stopped: `missing` when the store has no such session
+ * Where a write stopped: `missing` when the store has no such session
  * (expected for a socket whose session was never stored), `reload` or
- * `save` when the store failed.
+ * `save` when the store failed, `mutate` when the change itself threw.
  */
-export type SocketSessionWriteStage = 'missing' | 'reload' | 'save'
+export type SocketSessionWriteStage = 'missing' | 'reload' | 'save' | 'mutate'
 
 // express-session's Session#reload reports a session absent from the store
-// with this message.
+// with this message (express-session 1.x, lib/session/session.js). If it is
+// ever reworded, a missing session is reported as `reload` instead: logged
+// louder, still never recreated.
 const SESSION_NOT_FOUND_MESSAGE = 'failed to load session'
 
 export interface SocketSessionRequest {
@@ -73,28 +75,35 @@ const reportError = (
   }
 }
 
+// Reload the session from the store. False when it can't be reloaded: the
+// session is gone from the store (expired, destroyed or never stored), and
+// saving now would recreate it, so the caller leaves the store alone.
+const reloadSession = async (
+  session: SocketSessionData,
+  deps: SocketSessionWriteDeps
+): Promise<boolean> => {
+  const reload = getCallbackMethod(session, 'reload')
+  if (reload === null) {
+    return false
+  }
+
+  try {
+    await callSessionMethod(session, reload)
+    return true
+  } catch (error) {
+    const missing = error instanceof Error && error.message === SESSION_NOT_FOUND_MESSAGE
+    reportError(deps, missing ? 'missing' : 'reload', error)
+    return false
+  }
+}
+
 const persist = async (
   request: SocketSessionRequest,
   mutate: SocketSessionMutation,
   deps: SocketSessionWriteDeps
 ): Promise<void> => {
   const current = request.session
-  if (current === undefined) {
-    return
-  }
-
-  const reload = getCallbackMethod(current, 'reload')
-  if (reload === null) {
-    return
-  }
-
-  try {
-    await callSessionMethod(current, reload)
-  } catch (error) {
-    // The session is gone from the store (expired, destroyed or never
-    // stored). Saving now would recreate it, so leave the store alone.
-    const missing = error instanceof Error && error.message === SESSION_NOT_FOUND_MESSAGE
-    reportError(deps, missing ? 'missing' : 'reload', error)
+  if (current === undefined || !(await reloadSession(current, deps))) {
     return
   }
 
@@ -134,12 +143,18 @@ export function writeSocketSession(
   if (current === undefined) {
     return Promise.resolve()
   }
-  mutate(current)
+  try {
+    mutate(current)
+  } catch (error) {
+    reportError(deps, 'mutate', error)
+    return Promise.resolve()
+  }
 
   const previous = pendingWrites.get(request) ?? Promise.resolve()
   const next = previous.then(() => persist(request, mutate, deps)).catch((error: unknown) => {
-    // persist handles its own errors; this guards a throwing mutation
-    reportError(deps, 'save', error)
+    // persist reports store errors itself; this catches a mutation that
+    // throws on the reloaded copy
+    reportError(deps, 'mutate', error)
   })
   pendingWrites.set(request, next)
   return next

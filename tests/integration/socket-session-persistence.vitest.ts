@@ -26,6 +26,7 @@ import {
   TEST_PASSWORD,
   TEST_PASSWORD_ALT,
   TEST_SESSION_SECRET_VALID,
+  TEST_NETWORK,
   TEST_SSH,
   TEST_USERNAME
 } from '../test-constants.js'
@@ -97,13 +98,13 @@ const startHarness = async (): Promise<Harness> => {
   initSocket(io as Parameters<typeof initSocket>[0], config, services)
 
   await new Promise<void>((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(0, TEST_NETWORK.LOOPBACK_IP, () => {
       resolve()
     })
   })
   const { port } = server.address() as AddressInfo
 
-  return { store, services, agent: request.agent(server), url: `http://127.0.0.1:${port}`, server }
+  return { store, services, agent: request.agent(server), url: `http://${TEST_NETWORK.LOOPBACK_IP}:${port}`, server }
 }
 
 const storedSession = (store: EphemeralSessionStore): Promise<SessionData & AuthSession> =>

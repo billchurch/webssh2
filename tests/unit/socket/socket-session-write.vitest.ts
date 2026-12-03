@@ -182,6 +182,27 @@ describe('writeSocketSession', () => {
     expect(req.session !== undefined && 'authFailed' in req.session).toBe(false)
   })
 
+  it('reports a throwing change as mutate and does not persist it', async () => {
+    const { store, middleware } = setup()
+    const req = await loadSocketRequest(middleware, await seedCookie(middleware))
+    const setSpy = vi.spyOn(store, 'set')
+    const onError = vi.fn()
+
+    const write = (): Promise<void> =>
+      writeSocketSession(
+        req,
+        () => {
+          throw new Error('bad change')
+        },
+        { onError }
+      )
+
+    expect(write).not.toThrow()
+    await write()
+    expect(onError).toHaveBeenCalledWith('mutate', expect.any(Error))
+    expect(setSpy).not.toHaveBeenCalled()
+  })
+
   it('does nothing without a session', async () => {
     const onError = vi.fn()
     const mutate = vi.fn()

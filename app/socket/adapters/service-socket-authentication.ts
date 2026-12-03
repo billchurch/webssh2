@@ -560,9 +560,10 @@ export class ServiceSocketAuthentication {
     this.context.state.sessionId = sessionId
     this.context.state.username = authCredentials.username
 
-    // Clear authFailed flag on successful authentication
+    // Clear authFailed flag on successful authentication. Always written:
+    // the socket's copy may predate an authFailed another socket stored.
     const req = this.context.socket.request as SocketSessionRequest
-    if (req.session !== undefined && 'authFailed' in req.session) {
+    if (req.session !== undefined) {
       void writeSocketSession(req, clearAuthFailed, {
         onError: (stage, error) => {
           this.logSessionWriteError('clear_auth_failed', stage, error)
