@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as LoggerModule from '../../app/logger.js'
 import type * as ConfigLoaderModule from '../../app/config/config-loader.js'
 import { loadEnhancedConfig } from '../../app/config.js'
+import type { Config, ConfigValidationError } from '../../app/types/config.js'
+import type { Result } from '../../app/types/result.js'
 import { logTerminalConfigWarning } from '../../app/logger.js'
 import { readConfigFile, type ConfigFileResolution } from '../../app/config/config-loader.js'
 import { TEST_SESSION_SECRET } from '../test-constants.js'
@@ -43,12 +45,14 @@ function withConfigFile(content: unknown): void {
   vi.mocked(readConfigFile).mockResolvedValue({ ok: true, value: JSON.stringify(content) })
 }
 
-async function loadWithFile(shiftEnterNewline: unknown) {
+type LoadResult = Result<Config, ConfigValidationError[]>
+
+async function loadWithFile(shiftEnterNewline: unknown): Promise<LoadResult> {
   withConfigFile({ options: { terminal: { shiftEnterNewline } } })
   return loadEnhancedConfig(fileResolution, TEST_SESSION_SECRET, {})
 }
 
-async function loadWithEnv(value: string) {
+async function loadWithEnv(value: string): Promise<LoadResult> {
   return loadEnhancedConfig(noFileResolution, TEST_SESSION_SECRET, { [ENV_VAR]: value })
 }
 
