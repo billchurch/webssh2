@@ -20,6 +20,7 @@ export const INVALID_PASSWORD = 'wrongpass' //NOSONAR
 
 // Additional test usernames
 export const CONFIG_USERNAME = 'configuser'
+export const TEST_OPERATOR_PASSWORD = 'operator-secret' //NOSONAR - test fixture
 export const BASIC_USERNAME = 'basicuser'
 export const SSH_USERNAME = 'sshuser'
 

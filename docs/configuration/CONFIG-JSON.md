@@ -98,6 +98,7 @@ Renamed and expanded options:
 
 - Added support for SSH private key authentication via `user.privateKey` and passphrase encrypted private keys via `user.passphrase`
 - Since 6.0.0, server-configured credentials (`user.name` plus `user.password` or `user.privateKey`) are only used for the configured `ssh.host` and `ssh.port`. A request that names another host or port in the URL, query string or POST body gets `403 Forbidden` instead of connecting with those credentials. If `ssh.host` is not set, the configured credentials are never used. Credentials that the visitor supplies are not affected. See [Server-configured credentials only reach `ssh.host`](../../SECURITY.md#server-configured-credentials-only-reach-sshhost).
+- With `sso.enabled`, a POST to `/ssh` that leaves out credentials gets them from `user.name` and `user.password`. The configured password is filled in only when the POST sends no username, or exactly `user.name` (surrounding spaces are ignored; case matters, as on SSH servers), and no password. A POST that sends a password but no username gets `user.name` and stays limited to `ssh.host`. A POST that names another user is treated as the visitor's own credentials and needs both fields.
 - Removed `user.overridebasic` option
 - Added keyboard-interactive authentication controls
 
