@@ -37,10 +37,19 @@ export interface SshLogin {
 
 export type ValidationField = 'host' | 'port' | 'credentials'
 
-const FIELD_MESSAGES: Readonly<Record<ValidationField, string>> = {
-  host: 'Invalid host',
-  port: 'Invalid port',
-  credentials: 'Invalid credentials'
+const messageFor = (field: ValidationField): string => {
+  switch (field) {
+    case 'host':
+      return 'Invalid host'
+    case 'port':
+      return 'Invalid port'
+    case 'credentials':
+      return 'Invalid credentials'
+    default: {
+      const unhandled: never = field
+      return unhandled
+    }
+  }
 }
 
 /**
@@ -53,7 +62,7 @@ export class ValidationError extends Error {
   readonly detail: string
 
   constructor(field: ValidationField, detail: string) {
-    super(FIELD_MESSAGES[field])
+    super(messageFor(field))
     this.name = 'ValidationError'
     this.field = field
     this.detail = detail

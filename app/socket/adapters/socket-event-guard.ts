@@ -56,7 +56,9 @@ function reportInvalidPayload(
     context.socket.emit(SOCKET_EVENTS.SSH_ERROR, `Invalid ${event} payload: ${reason}`)
     return
   }
-  reply(new Error(reason))
+  // Pass a short error through as it is, so the reply can tell its kind
+  // (such as a ValidationError's field); re-wrap only a message that was cut
+  reply(reason === error.message ? error : new Error(reason))
 }
 
 function reportHandlerFailure(context: AdapterContext, event: string, error: unknown): void {

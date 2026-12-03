@@ -5,26 +5,13 @@
 import type { SessionId, ConnectionId, UserId } from '../types/branded.js'
 import type { Result, SessionState } from '../state/types.js'
 import type { StructuredLogger, StructuredLoggerOptions } from '../logging/structured-logger.js'
-// import type { AuthCredentials } from '../types/contracts/v1/socket.js' // Not currently used
+import type { SshLogin } from '../validation/ssh-target.js'
 import type { Config } from '../types/config.js'
 import type { Client as SSH2Client } from 'ssh2'
 import type { Socket as SocketIoSocket } from 'socket.io'
 import type { Duplex } from 'node:stream'
 import type { FileService } from './sftp/file-service.js'
 import type { HostKeyService } from './host-key/host-key-service.js'
-
-/**
- * Credentials for authentication
- */
-export interface Credentials {
-  username: string
-  password?: string
-  privateKey?: string
-  passphrase?: string
-  host: string
-  port: number
-  algorithm?: string
-}
 
 /**
  * Authentication result
@@ -198,7 +185,8 @@ export interface AuthService {
   /**
    * Authenticate with credentials
    */
-  authenticate(credentials: Credentials): Promise<Result<AuthResult>>
+  /** Issue a session for a login the entry points already parsed */
+  authenticate(login: SshLogin): Promise<Result<AuthResult>>
   
   /**
    * Validate a session

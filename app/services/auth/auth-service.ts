@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto'
 import type {
   AuthService,
   AuthResult,
-  Credentials,
   ServiceDependencies
 } from '../interfaces.js'
+import type { SshLogin } from '../../validation/ssh-target.js'
 import {
   createSessionId,
   createUserId,
@@ -47,24 +47,19 @@ export class AuthServiceImpl implements AuthService {
   }
 
   /**
-   * Authenticate with credentials
+   * Issue a session for a login. The login was parsed at the entry point
+   * (validation/ssh-target.ts), so it is not checked again here.
    */
-  authenticate(credentials: Credentials): Promise<Result<AuthResult>> {
+  authenticate(login: SshLogin): Promise<Result<AuthResult>> {
     try {
-      this.logAuthenticationAttempt(credentials)
-
-      const validationError = this.validateCredentials(credentials)
-      if (validationError !== null) {
-        logger('Credential validation failed:', validationError)
-        return Promise.resolve(err(new Error(validationError)))
-      }
+      this.logAuthenticationAttempt(login)
 
       // Every login gets its own session id. Never reuse one by username:
       // store state, terminals and SFTP transfer ownership are keyed by it.
-      const authResult = this.issueNewSession(credentials)
+      const authResult = this.issueNewSession(login)
       this.cacheAuthentication(authResult)
 
-      logger('Authentication successful for:', credentials.username)
+      logger('Authentication successful for:', login.credentials.username)
       return Promise.resolve(ok(authResult))
     } catch (error) {
       logger('Authentication failed:', error)
@@ -101,19 +96,19 @@ export class AuthServiceImpl implements AuthService {
     return ok(true)
   }
 
-  private logAuthenticationAttempt(credentials: Credentials): void {
+  private logAuthenticationAttempt({ target, credentials }: SshLogin): void {
     logger('Authenticating user:', credentials.username)
     logger('Auth credentials:', {
       username: credentials.username,
-      host: credentials.host,
-      port: credentials.port,
-      hasPassword: typeof credentials.password === 'string' && credentials.password !== '',
-      hasPrivateKey: typeof credentials.privateKey === 'string' && credentials.privateKey !== '',
-      hasPassphrase: typeof credentials.passphrase === 'string' && credentials.passphrase !== ''
+      host: target.host,
+      port: target.port,
+      hasPassword: credentials.password !== undefined,
+      hasPrivateKey: credentials.privateKey !== undefined,
+      hasPassphrase: credentials.passphrase !== undefined
     })
   }
 
-  private issueNewSession(credentials: Credentials): AuthResult {
+  private issueNewSession({ target, credentials }: SshLogin): AuthResult {
     const sessionId = createSessionId(randomUUID())
     const userId = createUserId(randomUUID())
     this.store.createSession(sessionId)
@@ -129,8 +124,8 @@ export class AuthServiceImpl implements AuthService {
     this.store.dispatch(sessionId, {
       type: 'CONNECTION_START',
       payload: {
-        host: credentials.host,
-        port: credentials.port
+        host: target.host,
+        port: target.port
       }
     })
 
@@ -213,34 +208,6 @@ export class AuthServiceImpl implements AuthService {
       expiresAt: cached.expiresAt
     })
   }
-
-  /**
-   * Validate credentials format
-   */
-  private validateCredentials(credentials: Credentials): string | null {
-    if (typeof credentials.username !== 'string' || credentials.username === '') {
-      return 'Invalid credentials format'
-    }
-
-    if (typeof credentials.host !== 'string' || credentials.host === '') {
-      return 'Invalid credentials format'
-    }
-
-    if (typeof credentials.port !== 'number' || credentials.port <= 0 || credentials.port > 65535) {
-      return 'Invalid credentials format'
-    }
-
-    // Must have either password or privateKey
-    const hasPassword = typeof credentials.password === 'string' && credentials.password.length > 0
-    const hasPrivateKey = typeof credentials.privateKey === 'string' && credentials.privateKey.length > 0
-
-    if (!hasPassword && !hasPrivateKey) {
-      return 'No authentication method provided'
-    }
-
-    return null
-  }
-
 
   /**
    * Clean up expired sessions (can be called periodically)

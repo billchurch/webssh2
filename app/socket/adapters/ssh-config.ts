@@ -1,4 +1,5 @@
-import type { AuthCredentials, TerminalSettings } from '../../types/contracts/v1/socket.js'
+import type { TerminalSettings } from '../../types/contracts/v1/socket.js'
+import type { SshLogin } from '../../validation/ssh-target.js'
 import type { Config } from '../../types/config.js'
 import { createConnectionId, type SessionId } from '../../types/branded.js'
 import type { Services, KeyboardInteractiveHandler } from '../../services/interfaces.js'
@@ -8,8 +9,6 @@ import { createNamespacedDebug } from '../../logger.js'
 import { filterEnvironmentVariables } from '../../validation/environment.js'
 
 const debug = createNamespacedDebug('ssh-config')
-
-type OptionalCredentials = Pick<AuthCredentials, 'password' | 'privateKey' | 'passphrase'>
 
 /**
  * Options for keyboard-interactive authentication handling
@@ -21,26 +20,8 @@ export interface KeyboardInteractiveOptions {
   forwardAllPrompts?: boolean
 }
 
-function mapOptionalCredentials(credentials: OptionalCredentials): Partial<OptionalCredentials> {
-  const result: Partial<OptionalCredentials> = {}
-
-  if (credentials.password !== undefined && credentials.password !== '') {
-    result.password = credentials.password
-  }
-
-  if (credentials.privateKey !== undefined && credentials.privateKey !== '') {
-    result.privateKey = credentials.privateKey
-  }
-
-  if (credentials.passphrase !== undefined && credentials.passphrase !== '') {
-    result.passphrase = credentials.passphrase
-  }
-
-  return result
-}
-
 export function buildSSHConfig(
-  credentials: AuthCredentials,
+  login: SshLogin,
   sessionId: SessionId,
   config: Config,
   keyboardInteractiveOptions?: KeyboardInteractiveOptions
@@ -56,8 +37,8 @@ export function buildSSHConfig(
   // Log algorithms being used for this SSH connection
   debug('SSH connection config built', {
     sessionId,
-    host: credentials.host,
-    port: credentials.port,
+    host: login.target.host,
+    port: login.target.port,
     algorithms: {
       kex: algorithms['kex'],
       hmac: algorithms['hmac'],
@@ -66,21 +47,21 @@ export function buildSSHConfig(
     }
   })
 
-  const optionalCreds = mapOptionalCredentials(credentials)
-
-  // Determine forwardAllPrompts from credentials or options
-  const forwardAllPrompts = credentials.forwardAllKeyboardInteractivePrompts === true ||
-    keyboardInteractiveOptions?.forwardAllPrompts === true
+  // Parsed credentials hold only non-empty secrets, so they pass through as they are
+  const { username, password, privateKey, passphrase } = login.credentials
+  const forwardAllPrompts = keyboardInteractiveOptions?.forwardAllPrompts === true
 
   const result: Parameters<Services['ssh']['connect']>[0] = {
     sessionId,
-    host: credentials.host,
-    port: credentials.port,
-    username: credentials.username,
+    host: login.target.host,
+    port: login.target.port,
+    username,
     readyTimeout: config.ssh.readyTimeout,
     keepaliveInterval: config.ssh.keepaliveInterval,
     algorithms,
-    ...optionalCreds
+    ...(password === undefined ? {} : { password }),
+    ...(privateKey === undefined ? {} : { privateKey }),
+    ...(passphrase === undefined ? {} : { passphrase })
   }
 
   // Add keyboard-interactive options if handler provided
