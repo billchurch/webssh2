@@ -98,7 +98,7 @@
             border-radius: 4px;
             padding: 15px;
             cursor: pointer;
-            transition: all 0.3s;
+            transition: background-color 0.3s, border-color 0.3s, transform 0.3s, box-shadow 0.3s;
         }
         
         .server-card:hover {
@@ -106,6 +106,16 @@
             border-color: #007bff;
             transform: translateY(-2px);
             box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .server-card {
+                transition: none;
+            }
+
+            .server-card:hover {
+                transform: none;
+            }
         }
         
         .server-card h3 {

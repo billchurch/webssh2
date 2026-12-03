@@ -179,7 +179,7 @@ export async function waitForCommandOutput(page: Page, expectedOutput: string, t
 /**
  * Gets the current terminal content
  */
-export async function getTerminalContent(page: Page): Promise<string> {
+export function getTerminalContent(page: Page): Promise<string> {
   return page.evaluate(() => document.querySelector('.xterm-screen')?.textContent ?? '')
 }
 
