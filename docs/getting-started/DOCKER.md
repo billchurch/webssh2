@@ -18,8 +18,8 @@ Images are published to both GitHub Container Registry and Docker Hub; the examp
 
 - `ghcr.io/billchurch/webssh2:latest` - Multi-arch image promoted from the latest stable release
 - `ghcr.io/billchurch/webssh2:main` - Rolling build produced from the tip of the `main` branch
-- `ghcr.io/billchurch/webssh2:2.3.3`, `ghcr.io/billchurch/webssh2:2.3`, `ghcr.io/billchurch/webssh2:2` - Immutable semantic-version tags for WebSSH2 2.3.3
-- `ghcr.io/billchurch/webssh2:sha-<short>` - Exact commit builds (for example `sha-14ab49f`)
+- `ghcr.io/billchurch/webssh2:2.3.3`, `ghcr.io/billchurch/webssh2:2.3`, `ghcr.io/billchurch/webssh2:2` - Semantic-version tags for WebSSH2 2.3.3. They are re-published when the `node:22-alpine` base image is patched, so they follow base patches ([ADR 0009](../adr/0009-base-image-pinned-release-tags-follow-patches.md))
+- `ghcr.io/billchurch/webssh2:sha-<short>` - Exact commit builds (for example `sha-14ab49f`); these tags never move
 
 > All tags are also mirrored to Docker Hub as `billchurch/webssh2:<tag>` when you prefer that registry.
 
