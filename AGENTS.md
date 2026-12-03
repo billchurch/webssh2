@@ -2,15 +2,13 @@
 
 ## Purpose
 
-WebSSH2: browser SSH server and, after the fold, its client, in one repo
+WebSSH2: browser SSH server and its client, in one repo
 
-webssh2 is public and widely used: an npm package (`webssh2-server`) and
-Docker images. Its browser client is still a separate repo and npm package
-(`billchurch/webssh2_client`), pinned in `package.json`. The client folds
-into this repo as an npm workspace in `client/`; the plan is
-`~/Developer/bill/webssh/notes/webssh_consolidation_plan.md`, and its work
-comes as issues here. Until then, `webssh2_client` is frozen: change it only
-through the fold.
+webssh2 is public and widely used, released as GitHub release tarballs and
+Docker images (it is no longer published to npm). Its browser client lives
+in `client/`, an npm workspace built with the server by `npm run build`.
+The old `billchurch/webssh2_client` repo and npm package are archived and
+deprecated.
 
 ## The code
 
@@ -35,6 +33,8 @@ through the fold.
 
 ## Layout
 
+- `client/`: the browser client (SolidJS, Vite), the `@webssh2/client`
+  workspace; its sources are in `client/client/src/`.
 - `bin/`: the session harness (`webssh2-session`, `webssh2-setup`,
   `webssh2-worktree-done`), on the PATH through `mise.toml`.
 - `.claude/`: project settings and the harness (`.claude/harness/`).
