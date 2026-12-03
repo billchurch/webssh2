@@ -2,10 +2,7 @@
 // Orchestration layer for authentication utilities
 // Delegates to pure function modules for business logic
 
-import { pickField } from '../utils/index.js'
-import { DEFAULTS } from '../constants/index.js'
 import { createNamespacedDebug } from '../logger.js'
-import type { Config } from '../types/config.js'
 
 import {
   processHeaderParams,
@@ -16,14 +13,7 @@ import {
 } from './header-processor.js'
 export type { HeaderOverride, HeaderValues, SourceType } from './header-processor.js'
 
-import {
-  extractPostCredentials as extractPostCredentialsPure,
-  validateConnectionParams as validateConnectionParamsPure,
-  createSshCredentials,
-  maskCredentials,
-  extractReadyTimeout,
-  type SshCredentials
-} from './credential-processor.js'
+import { extractReadyTimeout, type SshCredentials } from './credential-processor.js'
 export type { SshCredentials, ConnectionParams, ValidatedConnection } from './credential-processor.js'
 
 import { extractEnvironmentVars, extractRecordingParams } from './session-processor.js'
@@ -136,28 +126,6 @@ export function processEnvironmentVariables(
 }
 
 /**
- * Setup SSH credentials in session with validation
- * Wrapper for backward compatibility - mutates session
- */
-export function setupSshCredentials(
-  session: AuthSession,
-  opts: { host: string; port: number; username?: string; password?: string; term?: string | null }
-): unknown {
-  const credentials = createSshCredentials(
-    opts.username ?? '',
-    opts.password ?? '',
-    opts.host,
-    opts.port,
-    opts.term
-  )
-  
-  session.sshCredentials = credentials
-  session.usedBasicAuth = true
-  
-  return maskCredentials(credentials)
-}
-
-/**
  * Process session recording parameters
  * Wrapper for backward compatibility - mutates session
  */
@@ -206,69 +174,6 @@ function applyWhenDefined<T>(value: T | undefined, apply: (definedValue: T) => v
   if (value !== undefined) {
     apply(value)
   }
-}
-
-/**
- * Validate connection parameters (host, port, term)
- * Wrapper for backward compatibility
- */
-export function validateConnectionParams(params: {
-  host?: string | undefined
-  port?: number | undefined
-  sshterm?: string | undefined
-  hostParam?: string | undefined
-  config?: Config | undefined
-}): { host: string; port: number; term: string | null } {
-  if (params.config == null) {
-    throw new Error('Config is required for connection validation')
-  }
-  
-  return validateConnectionParamsPure({
-    host: params.host,
-    hostParam: params.hostParam,
-    port: params.port,
-    sshterm: params.sshterm,
-    config: params.config
-  })
-}
-
-/**
- * Extract credentials from POST body with header support
- * Wrapper for backward compatibility
- */
-export function extractPostCredentials(
-  body: Record<string, unknown>,
-  headers: Record<string, unknown>
-): { username?: string; password?: string } {
-  // First try to extract from body
-  const bodyCredentials = extractPostCredentialsPure(body)
-  
-  if (bodyCredentials?.username != null && bodyCredentials.username !== '' &&
-      bodyCredentials.password != null && bodyCredentials.password !== '') {
-    return {
-      username: bodyCredentials.username,
-      password: bodyCredentials.password
-    }
-  }
-  
-  // Fall back to headers
-  const username = pickField(
-    body['username'] as string | undefined,
-    headers[DEFAULTS.SSO_HEADERS.USERNAME] as string | undefined
-  )
-  const password = pickField(
-    body['password'] as string | undefined,
-    headers[DEFAULTS.SSO_HEADERS.PASSWORD] as string | undefined
-  )
-
-  const result: { username?: string; password?: string } = {}
-  if (username != null && username !== '') {
-    result.username = username
-  }
-  if (password != null && password !== '') {
-    result.password = password
-  }
-  return result
 }
 
 /**
