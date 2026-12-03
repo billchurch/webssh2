@@ -5,7 +5,8 @@ It is a private npm workspace (`@webssh2/client`) and is not published.
 
 It was imported as a snapshot of
 [billchurch/webssh2_client@f17d468](https://github.com/billchurch/webssh2_client/commit/f17d4686e417068ca22df091675c138b8241dc22)
-([#615](https://github.com/billchurch/webssh2/issues/615)); its history stays in that repo.
+([#615](https://github.com/billchurch/webssh2/issues/615)); that repository is now archived and read-only, and keeps
+the client's earlier history.
 The server has served this build since [#624](https://github.com/billchurch/webssh2/pull/624).
 The client's docs are in [`docs/`](../docs/README.md), starting with
 [Client Architecture](../docs/architecture/CLIENT.md).

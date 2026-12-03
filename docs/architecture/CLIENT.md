@@ -20,7 +20,8 @@ server are built, reviewed and released from the same commit.
 > [#620](https://github.com/billchurch/webssh2/pull/620)), and the server
 > has served the in-repo build since
 > [#624](https://github.com/billchurch/webssh2/pull/624). That repository
-> keeps the client's earlier history; the client is no longer developed there.
+> is archived and read-only, keeping the client's earlier history, and the
+> `webssh2_client` npm package is deprecated.
 
 ## Layout
 

@@ -4,7 +4,7 @@ A SolidJS wrapper for xterm.js with memory management, TypeScript support, and r
 
 ## Installation
 
-This is an internal component for the webssh2_client project. Dependencies are already included:
+This is an internal component for the WebSSH2 client (`client/`). Dependencies are already included:
 
 - `@xterm/xterm ^5.5.0`
 - `solid-js ^1.9.9`

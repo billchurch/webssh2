@@ -2,7 +2,7 @@
  * SFTP Socket Event Types
  *
  * Defines the request/response contracts for SFTP operations over Socket.IO.
- * This is the authoritative API contract between webssh2 (server) and webssh2_client (client).
+ * This is the authoritative API contract between webssh2 (server) and the browser client (`client/`).
  *
  * @module types/contracts/v1/sftp
  */
