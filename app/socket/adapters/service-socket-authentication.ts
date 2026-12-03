@@ -1,11 +1,16 @@
 import type {
-  AuthCredentials,
   PromptInput,
   ConnectionErrorPayload,
   ConnectionErrorDebugInfo
 } from '../../types/contracts/v1/socket.js'
 import type { SftpStatusResponse } from '../../types/contracts/v1/sftp.js'
-import type { Credentials } from '../../validation/credentials.js'
+import {
+  INVALID_CREDENTIALS_MESSAGE,
+  ValidationError,
+  type Credentials,
+  type SshLogin
+} from '../../validation/ssh-target.js'
+import type { AuthenticateRequest } from '../../validation/socket/types.js'
 import type { SessionId, AuthMethodToken } from '../../types/branded.js'
 import { releaseSession, type AdapterContext } from './service-socket-shared.js'
 import type { ServiceSocketPrompt } from './service-socket-prompt.js'
@@ -17,7 +22,11 @@ import { PROMPT_INPUT_TYPES } from '../../constants/prompt.js'
 import { TELNET_DEFAULTS } from '../../constants/core.js'
 import { buildSSHConfig, type KeyboardInteractiveOptions } from './ssh-config.js'
 import { emitSocketLog } from '../../logging/socket-logger.js'
-import { evaluateAuthMethodPolicy, isAuthMethodAllowed } from '../../auth/auth-method-policy.js'
+import {
+  evaluateAuthMethodPolicy,
+  hasUsableCredential,
+  isAuthMethodAllowed
+} from '../../auth/auth-method-policy.js'
 import { analyzeAlgorithms } from '../../services/ssh/algorithm-analyzer.js'
 import { classifySshError } from '../../services/ssh/classify-ssh-error.js'
 import type { SSHConnectionError } from '../../services/ssh/connection-handlers.js'
@@ -43,6 +52,19 @@ const markAuthFailed = (session: SocketSessionData): void => {
   session['authFailed'] = true
 }
 
+/** The parts of a login that success logging and finalisation use */
+interface ConnectedLogin {
+  readonly username: string
+  readonly host: string
+  readonly port: number
+}
+
+const toConnectedLogin = (login: SshLogin): ConnectedLogin => ({
+  username: login.credentials.username,
+  host: login.target.host,
+  port: login.target.port
+})
+
 export class ServiceSocketAuthentication {
   constructor(
     private readonly context: AdapterContext,
@@ -56,13 +78,13 @@ export class ServiceSocketAuthentication {
     this.context.state.requestedKeyboardInteractive = false
 
     if (authPipeline.isAuthenticated()) {
-      const creds = authPipeline.getCredentials()
+      const login = authPipeline.getCredentials()
 
-      if (creds !== null) {
+      if (login !== null) {
         this.context.state.originalAuthMethod = authPipeline.getAuthMethod()
         debug(`Client already authenticated via ${this.context.state.originalAuthMethod}, auto-connecting`)
 
-        this.handleAuthentication(creds as AuthCredentials).catch((error: unknown) => {
+        this.handleAuthentication({ login }).catch((error: unknown) => {
           this.context.debug('Initial authentication failed:', error)
         })
       }
@@ -203,11 +225,17 @@ export class ServiceSocketAuthentication {
   }
 
   /**
-   * Reply to an `authenticate` payload that failed boundary validation, on the
-   * same channel as any other failed login so the client can prompt again.
+   * Reply to an `authenticate` payload that failed to parse, on the same
+   * channel as any other failed login so the client can prompt again.
+   * An invalid target field is named ("Invalid host", "Invalid port");
+   * anything else stays the generic "Invalid credentials".
    */
-  rejectInvalidCredentials(reason: string): void {
-    this.emitAuthFailure('Invalid credentials', { validation_error: reason })
+  rejectInvalidAuthenticate(error: Error): void {
+    if (error instanceof ValidationError) {
+      this.emitAuthFailure(error.message, { validation_error: error.detail })
+      return
+    }
+    this.emitAuthFailure(INVALID_CREDENTIALS_MESSAGE, { validation_error: error.message })
   }
 
   async handleKeyboardInteractiveResponse(responses: string[]): Promise<void> {
@@ -221,15 +249,18 @@ export class ServiceSocketAuthentication {
       return
     }
 
-    // Apply the same field bounds as a normal authenticate payload
-    const validation = validateAuthMessage({
-      username: responses[0],
-      password: responses[1],
-      host: this.context.config.ssh.host,
-      port: this.context.config.ssh.port
-    })
+    // Parse the same way as a normal authenticate payload
+    const validation = validateAuthMessage(
+      {
+        username: responses[0],
+        password: responses[1],
+        host: this.context.config.ssh.host,
+        port: this.context.config.ssh.port
+      },
+      this.context.config
+    )
     if (!validation.ok) {
-      this.rejectInvalidCredentials(validation.error.message)
+      this.rejectInvalidAuthenticate(validation.error)
       return
     }
     this.context.state.requestedKeyboardInteractive = true
@@ -237,18 +268,22 @@ export class ServiceSocketAuthentication {
     await this.handleAuthentication(validation.value)
   }
 
-  async handleAuthentication(credentials: AuthCredentials): Promise<void> {
+  /**
+   * Log in with a parsed login: from the socket's `authenticate` payload,
+   * keyboard-interactive responses, or the session an HTTP route stored.
+   */
+  async handleAuthentication(request: AuthenticateRequest): Promise<void> {
     let issuedSessionId: SessionId | null = null
     try {
-      this.initializeAuthAttempt(credentials)
-      this.logAuthAttempt(credentials)
+      const { login } = request
+      this.initializeAuthAttempt(login.credentials)
+      this.logAuthAttempt(login)
 
-      const authCredentials = this.prepareAuthCredentials(credentials)
-      if (authCredentials === null) {
+      if (!this.prepareAuthCredentials(request)) {
         return
       }
 
-      const authResult = await this.performAuthentication(authCredentials)
+      const authResult = await this.performAuthentication(login)
       if (authResult === null) {
         return
       }
@@ -256,15 +291,15 @@ export class ServiceSocketAuthentication {
 
       // Branch connection based on protocol
       const connectionResult = this.context.protocol === 'telnet'
-        ? await this.connectTelnet(authCredentials, authResult.sessionId)
-        : await this.connectSSH(authCredentials, authResult.sessionId)
+        ? await this.connectTelnet(login, authResult.sessionId)
+        : await this.connectSSH(request, authResult.sessionId)
 
       if (connectionResult === null) {
         releaseSession(this.context.services, authResult.sessionId)
         return
       }
 
-      this.finalizeAuthentication(authCredentials, authResult.sessionId, connectionResult.id)
+      this.finalizeAuthentication(toConnectedLogin(login), authResult.sessionId, connectionResult.id)
     } catch (error) {
       this.releaseIssuedSession(issuedSessionId)
       this.handleAuthenticationError(error)
@@ -281,153 +316,78 @@ export class ServiceSocketAuthentication {
     }
   }
 
-  private initializeAuthAttempt(credentials: AuthCredentials): void {
+  private initializeAuthAttempt(credentials: Credentials): void {
     this.context.debug('Authenticating user:', credentials.username)
     this.context.state.username = credentials.username
     this.context.state.originalAuthMethod ??= this.context.authPipeline.getAuthMethod()
   }
 
-  private prepareAuthCredentials(credentials: AuthCredentials): AuthCredentials | null {
-    if (!this.updateAuthPipeline(credentials)) {
-      return null
-    }
+  /**
+   * Hand the login to the auth pipeline, then check it carries a usable auth
+   * method that the policy allows. The login is already parsed; nothing here
+   * checks its shape again.
+   */
+  private prepareAuthCredentials(request: AuthenticateRequest): boolean {
+    const { login } = request
+    this.context.authPipeline.setManualCredentials(login)
 
-    const validatedCreds = this.context.authPipeline.getCredentials()
-
-    if (!this.validateCredentials(validatedCreds)) {
-      return null
+    if (!hasUsableCredential(login.credentials)) {
+      this.emitAuthFailure(INVALID_CREDENTIALS_MESSAGE)
+      return false
     }
 
     // Auth method policy enforcement is SSH-only
-    if (this.context.protocol === 'ssh' && !this.enforceAuthMethodPolicy(validatedCreds)) {
-      return null
-    }
-
-    this.storeTerminalSettings(credentials)
-    this.storePasswordIfEnabled(validatedCreds)
-
-    return this.buildAuthCredentials(validatedCreds, credentials)
-  }
-
-  private updateAuthPipeline(credentials: AuthCredentials): boolean {
-    if (Object.keys(credentials).length === 0) {
-      return true
-    }
-
-    const pipelineCredentials: Record<string, unknown> = {
-      username: credentials.username,
-      host: credentials.host,
-      port: credentials.port
-    }
-
-    if (credentials.password !== undefined) {
-      pipelineCredentials['password'] = credentials.password
-    }
-
-    if (credentials.privateKey !== undefined) {
-      pipelineCredentials['privateKey'] = credentials.privateKey
-    }
-
-    if (credentials.passphrase !== undefined) {
-      pipelineCredentials['passphrase'] = credentials.passphrase
-    }
-
-    if (!this.context.authPipeline.setManualCredentials(pipelineCredentials)) {
-      this.emitAuthFailure('Invalid credentials')
+    if (this.context.protocol === 'ssh' && !this.enforceAuthMethodPolicy(login.credentials)) {
       return false
     }
+
+    this.storeTerminalSettings(request)
+    this.storePasswordIfEnabled(login.credentials)
+
+    this.context.state.targetHost = login.target.host
+    this.context.state.targetPort = login.target.port
+    this.context.state.username = login.credentials.username
 
     return true
   }
 
-  private validateCredentials(validatedCreds: Credentials | null): validatedCreds is Credentials {
-    if (validatedCreds === null) {
-      this.emitAuthFailure('No credentials available')
-      return false
-    }
-
-    return true
-  }
-
-  private storeTerminalSettings(credentials: AuthCredentials): void {
+  private storeTerminalSettings(request: AuthenticateRequest): void {
     const { initialTermSettings } = this.context.state
+    const { term } = request.login.target
 
-    if (credentials.term !== undefined) {
-      initialTermSettings.term = credentials.term
+    if (term !== '') {
+      initialTermSettings.term = term
     }
 
-    if (credentials.rows !== undefined) {
-      initialTermSettings.rows = credentials.rows
+    if (request.rows !== undefined) {
+      initialTermSettings.rows = request.rows
     }
 
-    if (credentials.cols !== undefined) {
-      initialTermSettings.cols = credentials.cols
+    if (request.cols !== undefined) {
+      initialTermSettings.cols = request.cols
     }
 
     this.context.debug('Stored initial terminal settings:', initialTermSettings)
   }
 
-  private storePasswordIfEnabled(validatedCreds: Credentials): void {
-    if (
-      this.context.config.options.allowReplay &&
-      typeof validatedCreds.password === 'string' &&
-      validatedCreds.password !== ''
-    ) {
-      this.context.state.storedPassword = validatedCreds.password
+  private storePasswordIfEnabled(credentials: Credentials): void {
+    if (this.context.config.options.allowReplay && credentials.password !== undefined) {
+      this.context.state.storedPassword = credentials.password
       this.context.debug('Stored password for credential replay')
     }
   }
 
-  private buildAuthCredentials(validatedCreds: Credentials, credentials: AuthCredentials): AuthCredentials {
-    const authCredentials: AuthCredentials = {
-      username: validatedCreds.username ?? credentials.username,
-      host: validatedCreds.host ?? credentials.host,
-      port: validatedCreds.port ?? credentials.port
-    }
-
-    if (validatedCreds.password !== undefined) {
-      authCredentials.password = validatedCreds.password
-    }
-
-    if (validatedCreds.privateKey !== undefined) {
-      authCredentials.privateKey = validatedCreds.privateKey
-    }
-
-    if (validatedCreds.passphrase !== undefined) {
-      authCredentials.passphrase = validatedCreds.passphrase
-    }
-
-    this.context.state.targetHost = authCredentials.host
-    this.context.state.targetPort = authCredentials.port
-    this.context.state.username = authCredentials.username
-
-    return authCredentials
-  }
-
   private async performAuthentication(
-    authCredentials: AuthCredentials
+    login: SshLogin
   ): Promise<{ sessionId: SessionId } | null> {
-    const authResult = await this.context.services.auth.authenticate(authCredentials)
+    const authResult = await this.context.services.auth.authenticate(login)
 
     if (authResult.ok) {
       return authResult.value
     }
 
-    const errorMessage = this.normalizeAuthError(authResult.error.message)
-    this.emitAuthFailure(errorMessage)
+    this.emitAuthFailure(authResult.error.message)
     return null
-  }
-
-  private normalizeAuthError(message: string): string {
-    if (
-      message.includes('Invalid credentials format') ||
-      message.includes('Username is required') ||
-      message.includes('No authentication method provided')
-    ) {
-      return 'Invalid credentials'
-    }
-
-    return message
   }
 
   /**
@@ -457,21 +417,22 @@ export class ServiceSocketAuthentication {
   }
 
   private async connectSSH(
-    authCredentials: AuthCredentials,
+    request: AuthenticateRequest,
     sessionId: SessionId
   ): Promise<{ id: string } | null> {
+    const { target } = request.login
     // Create keyboard-interactive options with our handler
     const keyboardInteractiveOptions: KeyboardInteractiveOptions = {
       onKeyboardInteractive: this.keyboardInteractiveHandler
     }
 
     // Only set forwardAllPrompts if explicitly requested
-    if (authCredentials.forwardAllKeyboardInteractivePrompts === true) {
+    if (request.forwardAllKeyboardInteractivePrompts === true) {
       keyboardInteractiveOptions.forwardAllPrompts = true
     }
 
     const sshConfig = buildSSHConfig(
-      authCredentials,
+      request.login,
       sessionId,
       this.context.config,
       keyboardInteractiveOptions
@@ -489,16 +450,17 @@ export class ServiceSocketAuthentication {
     // Emit connection-error event with structured error info (including algorithm debug data)
     this.emitConnectionError(
       sshResult.error,
-      authCredentials.host,
-      authCredentials.port
+      target.host,
+      target.port
     )
     return null
   }
 
   private async connectTelnet(
-    authCredentials: AuthCredentials,
+    login: SshLogin,
     sessionId: SessionId
   ): Promise<{ id: string } | null> {
+    const { target, credentials } = login
     const telnetService = this.context.services.telnet
     if (telnetService === undefined) {
       this.emitAuthFailure('Telnet is not enabled on this server')
@@ -507,16 +469,16 @@ export class ServiceSocketAuthentication {
 
     const telnetConfig: TelnetConnectionConfig = {
       sessionId,
-      host: authCredentials.host,
-      port: authCredentials.port,
-      username: authCredentials.username,
+      host: target.host,
+      port: target.port,
+      username: credentials.username,
       timeout: this.context.config.telnet?.timeout ?? TELNET_DEFAULTS.TIMEOUT_MS,
       term: this.context.config.telnet?.term ?? TELNET_DEFAULTS.TERM,
       expectTimeout: this.context.config.telnet?.auth.expectTimeout ?? TELNET_DEFAULTS.EXPECT_TIMEOUT_MS,
     }
 
-    if (authCredentials.password !== undefined && authCredentials.password !== '') {
-      telnetConfig.password = authCredentials.password
+    if (credentials.password !== undefined) {
+      telnetConfig.password = credentials.password
     }
 
     const loginPrompt = buildOptionalRegex(this.context.config.telnet?.auth.loginPrompt)
@@ -545,7 +507,7 @@ export class ServiceSocketAuthentication {
   }
 
   private finalizeAuthentication(
-    authCredentials: AuthCredentials,
+    authCredentials: ConnectedLogin,
     sessionId: SessionId,
     connectionId: string
   ): void {
@@ -744,7 +706,7 @@ export class ServiceSocketAuthentication {
     this.context.debug('Authentication error:', error)
   }
 
-  private emitAuthSuccess(credentials: AuthCredentials): void {
+  private emitAuthSuccess(credentials: ConnectedLogin): void {
     const { socket, config } = this.context
 
     socket.emit(SOCKET_EVENTS.AUTHENTICATION, {
@@ -819,13 +781,13 @@ export class ServiceSocketAuthentication {
     log('SFTP status emitted: enabled with config', statusResponse.config)
   }
 
-  private logAuthAttempt(credentials: AuthCredentials): void {
+  private logAuthAttempt(login: SshLogin): void {
     emitSocketLog(this.context, 'info', 'auth_attempt', 'Authentication attempt received', {
-      data: this.buildAuthLogData(credentials)
+      data: this.buildAuthLogData(login)
     })
   }
 
-  private logAuthSuccess(credentials: AuthCredentials, connectionId: string): void {
+  private logAuthSuccess(credentials: ConnectedLogin, connectionId: string): void {
     emitSocketLog(this.context, 'info', 'auth_success', 'Authentication succeeded', {
       status: 'success',
       data: {
@@ -849,14 +811,15 @@ export class ServiceSocketAuthentication {
     })
   }
 
-  private buildAuthLogData(credentials: AuthCredentials): Record<string, unknown> {
+  private buildAuthLogData(login: SshLogin): Record<string, unknown> {
+    const { target, credentials } = login
     return {
-      host: credentials.host,
-      port: credentials.port,
+      host: target.host,
+      port: target.port,
       requested_username: credentials.username,
-      password_present: credentials.password !== undefined && credentials.password !== '',
-      private_key_present: credentials.privateKey !== undefined && credentials.privateKey !== '',
-      passphrase_present: credentials.passphrase !== undefined && credentials.passphrase !== ''
+      password_present: credentials.password !== undefined,
+      private_key_present: credentials.privateKey !== undefined,
+      passphrase_present: credentials.passphrase !== undefined
     }
   }
 }

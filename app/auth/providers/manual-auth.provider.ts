@@ -1,21 +1,22 @@
 // app/auth/providers/manual-auth.provider.ts
 // Manual authentication provider implementation
 
-import { isValidCredentials, type Credentials } from '../../validation/credentials.js'
+import type { SshLogin } from '../../validation/ssh-target.js'
 import type { AuthProvider, AuthMethod } from './auth-provider.interface.js'
 
 /**
- * Manual Auth Provider - waits for credentials via WebSocket
+ * Manual Auth Provider - waits for credentials via WebSocket.
+ * The socket entry point parses them, so a login set here is already valid.
  */
 export class ManualAuthProvider implements AuthProvider {
-  private credentials: Credentials | null = null
+  private login: SshLogin | null = null
 
-  setCredentials(creds: Credentials): void {
-    this.credentials = creds
+  setCredentials(login: SshLogin): void {
+    this.login = login
   }
 
-  getCredentials(): Credentials | null {
-    return this.credentials
+  getCredentials(): SshLogin | null {
+    return this.login
   }
 
   getAuthMethod(): AuthMethod {
@@ -23,6 +24,6 @@ export class ManualAuthProvider implements AuthProvider {
   }
 
   isAuthenticated(): boolean {
-    return this.credentials !== null && isValidCredentials(this.credentials)
+    return this.login !== null
   }
 }

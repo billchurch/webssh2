@@ -1,16 +1,9 @@
 // tests/unit/validation-ssh.test.ts
 
 import { describe, it, expect } from 'vitest'
+// Host, port and term parsing is tested in tests/unit/validation/ssh-target.vitest.ts
+import { validatePrivateKey, isEncryptedKey } from '../../app/validation/ssh.js'
 import {
-  validateHost,
-  validatePort,
-  validateTerm,
-  validatePrivateKey,
-  isEncryptedKey
-} from '../../app/validation/ssh.js'
-import { DEFAULTS } from '../../app/constants/index.js'
-import {
-  TEST_IPS,
   TEST_KEY_OPENSSH,
   TEST_KEY_RSA,
   TEST_KEY_EC,
@@ -21,60 +14,6 @@ import {
 } from '../test-constants.js'
 
 describe('SSH Validation Functions', () => {
-  describe('validateHost', () => {
-    it('should return IP addresses unchanged', () => {
-      expect(validateHost(TEST_IPS.PRIVATE_192)).toBe(TEST_IPS.PRIVATE_192)
-      expect(validateHost(TEST_IPS.PRIVATE_10)).toBe(TEST_IPS.PRIVATE_10)
-      expect(validateHost('::1')).toBe('::1')
-      expect(validateHost('2001:db8::1')).toBe('2001:db8::1')
-    })
-
-    it('should escape non-IP hostnames', () => {
-      expect(validateHost('example.com')).toBe('example.com')
-      expect(validateHost('host-name')).toBe('host-name')
-      // HTML characters should be escaped
-      expect(validateHost('host<script>')).toBe('host&lt;script&gt;')
-      expect(validateHost('host&name')).toBe('host&amp;name')
-    })
-  })
-
-  describe('validatePort', () => {
-    it('should accept valid port numbers', () => {
-      expect(validatePort(22)).toBe(22)
-      expect(validatePort(8080)).toBe(8080)
-      expect(validatePort(3000)).toBe(3000)
-      expect(validatePort(65535)).toBe(65535)
-      expect(validatePort(1)).toBe(1)
-    })
-
-    it('should return default for invalid ports', () => {
-      expect(validatePort('0')).toBe(DEFAULTS.SSH_PORT)
-      expect(validatePort('65536')).toBe(DEFAULTS.SSH_PORT)
-      expect(validatePort('-1')).toBe(DEFAULTS.SSH_PORT)
-      expect(validatePort('abc')).toBe(DEFAULTS.SSH_PORT)
-      expect(validatePort()).toBe(DEFAULTS.SSH_PORT)
-      expect(validatePort('')).toBe(DEFAULTS.SSH_PORT)
-    })
-  })
-
-  describe('validateTerm', () => {
-    it('should accept valid terminal types', () => {
-      expect(validateTerm('xterm')).toBe('xterm')
-      expect(validateTerm('xterm-256color')).toBe('xterm-256color')
-      expect(validateTerm('vt100')).toBe('vt100')
-      expect(validateTerm('screen.linux')).toBe('screen.linux')
-    })
-
-    it('should reject invalid terminal types', () => {
-      expect(validateTerm('')).toBeNull()
-      expect(validateTerm()).toBeNull()
-      expect(validateTerm('xterm; rm -rf /')).toBeNull()
-      expect(validateTerm('a'.repeat(31))).toBeNull() // Too long
-      expect(validateTerm('xterm$')).toBeNull() // Invalid char
-      expect(validateTerm('xterm&')).toBeNull() // Invalid char
-    })
-  })
-
   describe('validatePrivateKey', () => {
     it('should accept valid private key formats', () => {
       expect(validatePrivateKey(TEST_KEY_OPENSSH)).toBe(true)

@@ -1,6 +1,5 @@
 import type { Result } from '../../types/result.js'
 import isInt from 'validator/lib/isInt.js'
-import isPort from 'validator/lib/isPort.js'
 import { ENV_LIMITS, VALIDATION_LIMITS } from '../../constants/index.js'
 import { safeGet, isRecord } from '../../utils/safe-property-access.js'
 import {
@@ -45,22 +44,6 @@ export const parseIntInRange = (
     return {
       ok: false,
       error: new Error(`${fieldName} must be an integer between ${min} and ${max}`)
-    }
-  }
-
-  return {
-    ok: true,
-    value: Number.parseInt(str, 10)
-  }
-}
-
-export const validatePort = (value: unknown): Result<number> => {
-  const str = toValidationString(value)
-  if (!isPort(str)) {
-    // Do not echo the value: it is client-controlled and may be arbitrarily long
-    return {
-      ok: false,
-      error: new Error('Invalid port')
     }
   }
 
@@ -172,26 +155,6 @@ export const validateOptionalTerm = (value: unknown): string | undefined => {
 export const validateOptionalTimeout = (value: unknown): number | undefined => {
   const result = parseIntInRange(value, 0, 3_600_000, 'Timeout')
   return result.ok ? result.value : undefined
-}
-
-export const collectOptionalStrings = <Name extends string>(
-  obj: Record<string, unknown>,
-  fields: ReadonlyArray<FieldDescriptor<Name>>
-): Result<Partial<Record<Name, string>>> => {
-  const collected: Partial<Record<Name, string>> = {}
-
-  for (const field of fields) {
-    const result = validateStringField(obj, field)
-    if (!result.ok) {
-      return { ok: false, error: result.error }
-    }
-
-    if (result.value !== undefined) {
-      collected[field.name] = result.value
-    }
-  }
-
-  return { ok: true, value: collected }
 }
 
 export const collectOptionalDimensions = <Name extends DimensionField>(

@@ -26,9 +26,43 @@ import { DEFAULTS, DEFAULT_AUTH_METHODS } from '../app/constants/index.js'
 import type { Result } from '../app/types/result.js'
 import { ok, err, isErr } from '../app/utils/result.js'
 import { createAuthMethod } from '../app/types/branded.js'
+import {
+  parseCredentials,
+  parseSshTarget,
+  type SshLogin
+} from '../app/validation/ssh-target.js'
 
 // Re-export Result utility functions for test use
 export { ok, err, isErr } from '../app/utils/result.js'
+
+export interface TestLoginFields {
+  username: string
+  host: string
+  port?: number
+  term?: string
+  password?: string
+  privateKey?: string
+  passphrase?: string
+}
+
+/**
+ * Build a login the way an entry point does, through the real parsers.
+ * Throws when the fields are invalid, so a test cannot build one by mistake.
+ */
+export function createTestLogin(fields: TestLoginFields): SshLogin {
+  const target = parseSshTarget(
+    { host: fields.host, port: fields.port, term: fields.term },
+    { ssh: { port: TEST_SSH.PORT, term: DEFAULTS.SSH_TERM } }
+  )
+  const credentials = parseCredentials(fields)
+  if (!target.ok) {
+    throw target.error
+  }
+  if (!credentials.ok) {
+    throw credentials.error
+  }
+  return { target: target.value, credentials: credentials.value }
+}
 
 export interface StructuredLoggerStub extends StructuredLogger {
   readonly entries: Array<{ level: LogLevel; entry: Omit<StructuredLogInput, 'level'> }>

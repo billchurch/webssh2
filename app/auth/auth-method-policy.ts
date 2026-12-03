@@ -70,8 +70,19 @@ export function resolveRequestedAuthMethods(
   return dedupePreserveOrder(requested)
 }
 
+/**
+ * Whether the credentials carry a password or a private key to log in with.
+ * The credential parsers check shape only; this is where "no usable method"
+ * is decided.
+ */
+export function hasUsableCredential(context: AuthMethodPolicyContext): boolean {
+  return hasCredential(context.password) || hasCredential(context.privateKey)
+}
+
+// A non-empty secret counts as given, even one of only spaces: secrets are
+// never trimmed, so a password of spaces is still a password
 function hasCredential(value: string | null | undefined): boolean {
-  return typeof value === 'string' && value.trim() !== ''
+  return typeof value === 'string' && value !== ''
 }
 
 function dedupePreserveOrder(methods: AuthMethodToken[]): AuthMethodToken[] {

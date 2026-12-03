@@ -1,5 +1,5 @@
 export type {
-  AuthCredentials,
+  AuthenticateRequest,
   TerminalConfig,
   ResizeParams,
   ExecCommand

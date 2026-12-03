@@ -5,13 +5,20 @@ import {
   type AdapterContext
 } from '../../../app/socket/adapters/service-socket-shared.js'
 import { SOCKET_EVENTS } from '../../../app/constants/socket-events.js'
-import { createMockDependencies, createMockSocketConfig, createMockServices, createStructuredLoggerStub } from '../../test-utils.js'
+import {
+  createMockDependencies,
+  createMockSocketConfig,
+  createMockServices,
+  createStructuredLoggerStub,
+  createTestLogin
+} from '../../test-utils.js'
 import type { Config } from '../../../app/types/config.js'
 import type { AuthResult, Services } from '../../../app/services/interfaces.js'
 import type { UnifiedAuthPipeline } from '../../../app/auth/auth-pipeline.js'
 import { createAuthMethod, type SessionId } from '../../../app/types/branded.js'
 import { AUTH_METHOD_TOKENS } from '../../../app/constants/index.js'
-import type { AuthCredentials } from '../../../app/types/contracts/v1/socket.js'
+import type { AuthenticateRequest } from '../../../app/validation/socket/types.js'
+import { ValidationError, type SshLogin } from '../../../app/validation/ssh-target.js'
 import { ServiceSocketControl } from '../../../app/socket/adapters/service-socket-control.js'
 import { AuthServiceImpl } from '../../../app/services/auth/auth-service.js'
 import { SessionServiceImpl } from '../../../app/services/session/session-service.js'
@@ -20,15 +27,14 @@ import { SessionStore } from '../../../app/state/store.js'
 import { TEST_PASSWORD, TEST_SSH, TEST_USERNAME } from '../../test-constants.js'
 
 const createStubPipeline = (): { pipeline: UnifiedAuthPipeline; store: Record<string, unknown> } => {
-  let storedCredentials: Record<string, unknown> | null = null
+  let storedCredentials: SshLogin | null = null
 
   const pipeline: Partial<UnifiedAuthPipeline> = {
     getAuthMethod: vi.fn(() => 'manual'),
     isAuthenticated: vi.fn(() => false),
     requiresAuthRequest: vi.fn(() => true),
-    setManualCredentials: vi.fn((creds: Record<string, unknown>) => {
-      storedCredentials = creds
-      return true
+    setManualCredentials: vi.fn((login: SshLogin) => {
+      storedCredentials = login
     }),
     getCredentials: vi.fn(() => storedCredentials)
   }
@@ -62,12 +68,25 @@ const createBaseContext = (config: Config, services: Services, pipeline: Unified
   }
 }
 
+const lastAuthResult = (context: AdapterContext): { success: boolean; message?: string } => {
+  const authEvents = vi.mocked(context.socket.emit).mock.calls.filter(
+    ([event]) => event === SOCKET_EVENTS.AUTHENTICATION
+  )
+  const last = authEvents.at(-1)
+  if (last === undefined) {
+    throw new Error('Expected authentication event')
+  }
+  return last[1] as { success: boolean; message?: string }
+}
+
 describe('ServiceSocketAuthentication - auth method policy', () => {
-  const credentials: AuthCredentials = {
-    username: 'tester',
-    host: 'localhost',
-    port: 22,
-    password: 'secret'
+  const credentials: AuthenticateRequest = {
+    login: createTestLogin({
+      username: TEST_USERNAME,
+      host: TEST_SSH.HOST,
+      port: TEST_SSH.PORT,
+      password: TEST_PASSWORD
+    })
   }
 
   it('emits policy violation when password auth disabled', async () => {
@@ -124,6 +143,55 @@ describe('ServiceSocketAuthentication - auth method policy', () => {
     const lastAuthPayload = lastAuthEvent[1] as { success: boolean }
     expect(lastAuthPayload.success).toBe(true)
   })
+
+  it('counts a password of only spaces as a password', async () => {
+    const config = createMockSocketConfig() as Config
+    const services = createMockServices({ authSucceeds: true, sshConnectSucceeds: true }) as Services
+    const { pipeline } = createStubPipeline()
+    const context = createBaseContext(config, services, pipeline)
+    const auth = new ServiceSocketAuthentication(context)
+
+    await auth.handleAuthentication({
+      login: createTestLogin({ username: TEST_USERNAME, host: TEST_SSH.HOST, password: '   ' })
+    })
+
+    expect(services.ssh.connect).toHaveBeenCalledWith(expect.objectContaining({ password: '   ' }))
+    expect(lastAuthResult(context).success).toBe(true)
+  })
+
+  it('refuses a login with no password or private key as "Invalid credentials"', async () => {
+    const config = createMockSocketConfig() as Config
+    const services = createMockServices({ authSucceeds: true, sshConnectSucceeds: true }) as Services
+    const { pipeline } = createStubPipeline()
+    const context = createBaseContext(config, services, pipeline)
+    const auth = new ServiceSocketAuthentication(context)
+
+    await auth.handleAuthentication({
+      login: createTestLogin({ username: TEST_USERNAME, host: TEST_SSH.HOST })
+    })
+
+    expect(lastAuthResult(context)).toMatchObject({ success: false, message: 'Invalid credentials' })
+    expect(services.auth.authenticate).not.toHaveBeenCalled()
+    expect(services.ssh.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe('ServiceSocketAuthentication - invalid authenticate payloads', () => {
+  it.each([
+    ['an invalid host', new ValidationError('host', 'host is empty'), 'Invalid host'],
+    ['an invalid port', new ValidationError('port', 'port must be an integer'), 'Invalid port'],
+    ['invalid credentials', new ValidationError('credentials', 'username is empty'), 'Invalid credentials'],
+    ['any other error', new Error('Rows must be an integer between 1 and 9999'), 'Invalid credentials']
+  ])('replies to %s with the matching message', (_label, error, message) => {
+    const config = createMockSocketConfig() as Config
+    const services = createMockServices() as Services
+    const { pipeline } = createStubPipeline()
+    const context = createBaseContext(config, services, pipeline)
+
+    new ServiceSocketAuthentication(context).rejectInvalidAuthenticate(error)
+
+    expect(lastAuthResult(context)).toMatchObject({ success: false, message })
+  })
 })
 
 const createLifecycleContext = (): {
@@ -174,11 +242,13 @@ const sessionInfo = (authService: AuthServiceImpl, sessionId: SessionId): AuthRe
 }
 
 describe('ServiceSocketAuthentication - session lifecycle', () => {
-  const credentials: AuthCredentials = {
-    username: TEST_USERNAME,
-    host: TEST_SSH.HOST,
-    port: TEST_SSH.PORT,
-    password: TEST_PASSWORD
+  const credentials: AuthenticateRequest = {
+    login: createTestLogin({
+      username: TEST_USERNAME,
+      host: TEST_SSH.HOST,
+      port: TEST_SSH.PORT,
+      password: TEST_PASSWORD
+    })
   }
 
   it('releases the session issued by a failed connection attempt', async () => {

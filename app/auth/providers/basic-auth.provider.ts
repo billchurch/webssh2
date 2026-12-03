@@ -3,8 +3,9 @@
 
 import type { IncomingMessage } from 'node:http'
 import { createNamespacedDebug } from '../../logger.js'
-import type { Credentials } from '../../validation/credentials.js'
-import { convertToAuthCredentials } from '../../utils/index.js'
+import type { Config } from '../../types/config.js'
+import type { SshLogin } from '../../validation/ssh-target.js'
+import { parseStoredLogin } from './stored-login.js'
 import type { AuthSession } from '../auth-utils.js'
 import type { AuthProvider, AuthMethod } from './auth-provider.interface.js'
 
@@ -20,15 +21,18 @@ type ExtendedRequest = IncomingMessage & {
  * Handles HTTP Basic Authentication flow
  */
 export class BasicAuthProvider implements AuthProvider {
-  constructor(private readonly req: ExtendedRequest) {}
+  constructor(
+    private readonly req: ExtendedRequest,
+    private readonly config: Config
+  ) {}
 
-  getCredentials(): Credentials | null {
+  getCredentials(): SshLogin | null {
     const session = this.req.session
     if (session?.usedBasicAuth !== true || session.sshCredentials == null) {
       return null
     }
 
-    return convertToAuthCredentials(session.sshCredentials)
+    return parseStoredLogin(session.sshCredentials, this.config)
   }
 
   getAuthMethod(): AuthMethod {

@@ -8,6 +8,15 @@ import type { Config } from '../../types/config.js'
 import type { AuthSession } from '../../auth/auth-utils.js'
 import { HEADERS, HTTP } from '../../constants/index.js'
 import { isConfiguredSshTarget } from '../../middleware/auth-processor.js'
+import { hasUsableCredential } from '../../auth/auth-method-policy.js'
+import {
+  INVALID_CREDENTIALS_MESSAGE,
+  parseCredentials,
+  parseSshTarget,
+  type Credentials,
+  type ParseSshTargetOptions,
+  type SshTarget
+} from '../../validation/ssh-target.js'
 
 export interface SshRouteRequest {
   session: AuthSession
@@ -17,12 +26,6 @@ export interface SshRouteRequest {
   headers: Record<string, unknown>
 }
 
-export interface SshConnectionParams {
-  host: string
-  port: number
-  term: string | null
-}
-
 export interface SshRouteResponse {
   status: number
   headers?: Record<string, string>
@@ -30,75 +33,82 @@ export interface SshRouteResponse {
   redirect?: string
 }
 
-export interface SshCredentials {
-  username: string
-  password: string
-  privateKey?: string
-  passphrase?: string
-}
+/** HTTP 400 body for POST credentials that are missing or malformed */
+export const POST_CREDENTIALS_ERROR = 'Missing required fields: username and password'
 
 /**
- * Validate SSH route request has required credentials
+ * Parse the credentials an earlier request stored in the session (Basic Auth
+ * or server-configured). The session is storage, not a typed value, so it is
+ * parsed when read, and must carry a password or a private key.
  */
-export const validateSshRouteCredentials = (
-  credentials: unknown
-): Result<SshCredentials> => {
-  if (credentials == null || typeof credentials !== 'object') {
-    return { 
-      ok: false, 
-      error: new Error('Missing SSH credentials in session')
-    }
+export const parseSessionCredentials = (stored: unknown): Result<Credentials> => {
+  if (stored === undefined || stored === null) {
+    return { ok: false, error: new Error('Missing SSH credentials in session') }
   }
 
-  const creds = credentials as Record<string, unknown>
-  
-  if (typeof creds['username'] !== 'string' || creds['username'] === '') {
-    return {
-      ok: false,
-      error: new Error('Invalid or missing username')
-    }
+  const parsed = parseCredentials(stored)
+  if (!parsed.ok) {
+    return { ok: false, error: new Error(INVALID_CREDENTIALS_MESSAGE) }
   }
-
-  // Password or private key required
-  const hasPassword = typeof creds['password'] === 'string' && creds['password'] !== ''
-  const hasPrivateKey = typeof creds['privateKey'] === 'string' && creds['privateKey'] !== ''
-  
-  if (!hasPassword && !hasPrivateKey) {
-    return {
-      ok: false,
-      error: new Error('Either password or private key required')
-    }
+  if (!hasUsableCredential(parsed.value)) {
+    return { ok: false, error: new Error('Either password or private key required') }
   }
-
-  return {
-    ok: true,
-    value: {
-      username: String(creds['username']),
-      password: creds['password'] as string,
-      privateKey: creds['privateKey'] as string,
-      passphrase: creds['passphrase'] as string
-    }
-  }
+  return parsed
 }
 
 /**
- * Process POST authentication request
+ * Parse the target of a GET /ssh/host route: the URL host (or config.ssh.host
+ * when the path has none), and the `port` and `sshterm` query parameters.
+ */
+export const parseGetRouteTarget = (
+  query: Record<string, unknown>,
+  hostOverride: string | undefined,
+  config: Config,
+  options: ParseSshTargetOptions = {}
+): Result<SshTarget> =>
+  parseSshTarget(
+    {
+      host: isUnset(hostOverride) ? config.ssh.host : hostOverride,
+      port: query['port'],
+      term: query['sshterm']
+    },
+    config,
+    options
+  )
+
+/**
+ * Process POST authentication request: the body's username and password,
+ * and the target from the body, then the query, then config.ssh.host/port.
  */
 export const processPostAuthRequest = (
   body: Record<string, unknown>,
   query: Record<string, unknown>,
-  config: Config
+  config: Config,
+  options: ParseSshTargetOptions = {}
 ): Result<{
-  credentials: SshCredentials
-  connection: SshConnectionParams
+  credentials: Credentials
+  connection: SshTarget
 }> => {
   const normalizedBody = toPlainRecord(body)
-  const credentialsResult = extractCredentials(normalizedBody)
-  if (!credentialsResult.ok) {
-    return credentialsResult
+  const credentialsResult = parseCredentials({
+    username: normalizedBody['username'],
+    password: normalizedBody['password']
+  })
+  // Only username and password are read from the body, so the usable
+  // method here is the password
+  if (!credentialsResult.ok || !hasUsableCredential(credentialsResult.value)) {
+    return { ok: false, error: new Error(POST_CREDENTIALS_ERROR) }
   }
 
-  const connectionResult = buildConnectionParams(normalizedBody, query, config)
+  const connectionResult = parseSshTarget(
+    {
+      host: firstSet([normalizedBody['host'], query['host'], query['hostname']]) ?? config.ssh.host,
+      port: firstSet([normalizedBody['port'], query['port']]),
+      term: firstSet([normalizedBody['sshterm'], query['sshterm']])
+    },
+    config,
+    options
+  )
   if (!connectionResult.ok) {
     return connectionResult
   }
@@ -160,8 +170,8 @@ const toPortNumber = (value: unknown): number | undefined => {
  * Create session updates from successful authentication
  */
 export const createAuthSessionUpdates = (
-  credentials: SshCredentials,
-  connection: SshConnectionParams,
+  credentials: Credentials,
+  connection: SshTarget,
   credentialSource?: 'config'
 ): Record<string, unknown> => {
   return {
@@ -174,7 +184,7 @@ export const createAuthSessionUpdates = (
     },
     sshHost: connection.host,
     sshPort: connection.port,
-    sshterm: connection.term ?? undefined,
+    sshterm: connection.term,
     authMethod: 'POST'
   }
 }
@@ -237,161 +247,28 @@ export const processClearCredentialsRequest = (
 }
 
 /**
- * Validate connection parameters
- */
-export const validateConnectionParameters = (
-  params: {
-    host?: string
-    port?: string | number
-    term?: string
-  },
-  config: Config
-): Result<SshConnectionParams> => {
-  const host = params.host ?? config.ssh.host
-  if (host == null || host === '') {
-    return {
-      ok: false,
-      error: new Error('Missing required field: host')
-    }
-  }
-
-  let port: number
-  if (typeof params.port === 'number') {
-    port = params.port
-  } else if (typeof params.port === 'string') {
-    port = Number.parseInt(params.port, 10)
-    if (Number.isNaN(port) || port <= 0 || port > 65535) {
-      return {
-        ok: false,
-        error: new Error(`Invalid port: ${params.port}`)
-      }
-    }
-  } else {
-    port = config.ssh.port
-  }
-
-  return {
-    ok: true,
-    value: {
-      host,
-      port,
-      term: params.term ?? null
-    }
-  }
-}
-
-/**
  * Create sanitized credentials for logging
  */
 export const sanitizeCredentialsForLogging = (
-  credentials: SshCredentials,
-  connection: SshConnectionParams
+  credentials: Credentials,
+  connection: SshTarget
 ): Record<string, unknown> => {
   return {
     username: credentials.username,
     host: connection.host,
     port: connection.port,
-    hasPassword: credentials.password !== '',
-    hasPrivateKey: credentials.privateKey != null && credentials.privateKey !== '',
+    hasPassword: credentials.password !== undefined,
+    hasPrivateKey: credentials.privateKey !== undefined,
     term: connection.term
   }
 }
 
-const extractCredentials = (
-  body: Record<string, unknown>
-): Result<SshCredentials> => {
-  const username = toFilledString(body['username'])
-  const password = toFilledString(body['password'])
-
-  if (username === undefined || password === undefined) {
-    return {
-      ok: false,
-      error: new Error('Missing required fields: username and password')
-    }
-  }
-
-  return {
-    ok: true,
-    value: {
-      username,
-      password
-    }
-  }
-}
-
-const buildConnectionParams = (
-  body: Record<string, unknown>,
-  query: Record<string, unknown>,
-  config: Config
-): Result<SshConnectionParams> => {
-  const hostCandidate = firstDefinedString([
-    body['host'],
-    query['host'],
-    query['hostname']
-  ])
-
-  const portCandidate = firstDefinedPortCandidate([
-    body['port'],
-    query['port']
-  ])
-
-  const termCandidate = firstDefinedString([
-    body['sshterm'],
-    query['sshterm']
-  ])
-
-  const parameters: {
-    host?: string
-    port?: string | number
-    term?: string
-  } = {}
-
-  if (hostCandidate !== undefined) {
-    parameters.host = hostCandidate
-  }
-  if (portCandidate !== undefined) {
-    parameters.port = portCandidate
-  }
-  if (termCandidate !== undefined) {
-    parameters.term = termCandidate
-  }
-
-  return validateConnectionParameters(parameters, config)
-}
-
-const firstDefinedString = (candidates: unknown[]): string | undefined => {
-  for (const candidate of candidates) {
-    const value = toFilledString(candidate)
-    if (value !== undefined) {
-      return value
-    }
-  }
-  return undefined
-}
-
-const firstDefinedPortCandidate = (candidates: unknown[]): string | number | undefined => {
-  for (const candidate of candidates) {
-    if (candidate === undefined || candidate === null) {
-      continue
-    }
-
-    if (typeof candidate === 'number') {
-      return candidate
-    }
-
-    if (typeof candidate === 'string' && candidate !== '') {
-      return candidate
-    }
-  }
-  return undefined
-}
-
-const toFilledString = (value: unknown): string | undefined => {
-  if (typeof value !== 'string' || value === '') {
-    return undefined
-  }
-  return value
-}
+/**
+ * The first candidate that is set (not missing, null or empty). It is returned
+ * as it is, so a malformed value is rejected by the parser, not skipped.
+ */
+const firstSet = (candidates: unknown[]): unknown =>
+  candidates.find(candidate => !isUnset(candidate))
 
 const toPlainRecord = (value: Record<string, unknown> | null | undefined): Record<string, unknown> => {
   if (value === undefined || value === null) {
