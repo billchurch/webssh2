@@ -18,7 +18,8 @@ services:
   # One-shot init: generates certs/fullchain.pem and certs/privkey.pem for
   # localhost if they are missing, using the openssl already in the nginx image.
   certgen:
-    image: ghcr.io/linuxserver/nginx:latest
+    # Same pinned image as nginx below; bump both together (see README).
+    image: ghcr.io/linuxserver/nginx:1.30.8-r0-ls387@sha256:0b57538c31292eb86ad19e7e4212ea105052b00342d63c069abdde8f3e0c8e57
     container_name: webssh2-certgen
     user: '${PUID:-1000}:${PGID:-1000}'
     entrypoint: ['/bin/sh', '/gen-cert.sh', '/certs']
@@ -29,7 +30,7 @@ services:
     restart: 'no'
 
   nginx:
-    image: ghcr.io/linuxserver/nginx:latest
+    image: ghcr.io/linuxserver/nginx:1.30.8-r0-ls387@sha256:0b57538c31292eb86ad19e7e4212ea105052b00342d63c069abdde8f3e0c8e57
     container_name: webssh2-proxy
     depends_on:
       webssh2:

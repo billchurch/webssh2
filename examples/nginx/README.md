@@ -41,6 +41,10 @@ If you have `openssl` on the host, you can run `./gen-cert.sh` yourself instead;
 - **Origins**: Update `WEBSSH2_HTTP_ORIGINS` in `docker-compose.yml` so it matches the external scheme/host exactly (`https://your-domain.example`).
 - **Trusted proxies**: Adjust `WEBSSH2_SSO_TRUSTED_PROXIES` to include the IPs of any reverse proxies that will inject SSO headers.
 - **Ports**: Change the `ports` mapping under the `nginx` service if you need to expose a different host port (e.g., `8443:443`).
+- **Nginx image version**: Both `certgen` and `nginx` use the same LinuxServer image, pinned as `tag@sha256:digest` so every run gets exactly the image that was tested (currently `1.30.8-r0-ls387`). `ghcr.io/billchurch/webssh2:latest` is deliberately not pinned: the example tracks WebSSH2's own latest release. To bump the nginx image:
+  1. Pick a release from [linuxserver/docker-nginx releases](https://github.com/linuxserver/docker-nginx/releases) that is at least 7 days old (this repository's supply-chain quarantine).
+  2. Get its multi-arch digest from the registry: `docker buildx imagetools inspect ghcr.io/linuxserver/nginx:<tag>` (the `Digest:` line of the index).
+  3. Replace the `image:` line of **both** services with `ghcr.io/linuxserver/nginx:<tag>@sha256:<digest>`, then run `docker compose pull && docker compose up -d` and check `https://localhost/ssh`.
 
 ## Earlier versions of this example
 
