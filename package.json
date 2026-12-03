@@ -100,7 +100,7 @@
     "@types/ws": "^8.18.1",
     "@typescript-eslint/eslint-plugin": "8.66.0",
     "@typescript-eslint/parser": "8.66.0",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "4.1.12",
     "baseline-browser-mapping": "2.11.12",
     "eslint": "10.8.0",
     "eslint-config-prettier": "^10.1.8",
@@ -112,7 +112,7 @@
     "supertest": "^7.1.4",
     "tsx": "4.23.5",
     "typescript": "^6.0.3",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -133,7 +133,7 @@
     "flatted": "3.4.2",
     "picomatch": "4.0.4",
     "path-to-regexp": "8.4.0",
-    "qs": "6.16.0",
+    "qs": "6.16.1",
     "engine.io": "6.6.12",
     "cross-spawn": "7.1.0",
     "tmp": "0.2.7",
