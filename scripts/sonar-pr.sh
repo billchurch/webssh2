@@ -16,7 +16,10 @@ pr=${1:-}
 [[ "$pr" =~ ^[0-9]+$ ]] || { echo "usage: scripts/sonar-pr.sh <PR number> [<head sha>]" >&2; exit 2; }
 sha=${2:-$(git rev-parse HEAD)}
 
-get() { curl -fsS --max-time 30 "$api/$1" || { echo "sonar-pr: SonarCloud didn't answer ($1)" >&2; exit 2; }; }
+get() {
+  local path=$1
+  curl -fsS --max-time 30 "$api/$path" || { echo "sonar-pr: SonarCloud didn't answer ($path)" >&2; exit 2; }
+}
 
 analysed=$(get "project_pull_requests/list?project=$project" |
   jq -r --arg pr "$pr" '.pullRequests[] | select(.key == $pr) | .commit.sha // empty')
