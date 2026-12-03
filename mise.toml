@@ -1,11 +1,8 @@
-[env]
-_.path = ["{{config_root}}/bin"]
-
 # Versions wait 7 days after release before adoption (AGENTS.md).
 [settings]
 minimum_release_age = "7d"
 
-# What the harness uses: jq for scripts, shellcheck for bin/ and scripts/.
+# jq for scripts, shellcheck for shell scripts.
 [tools]
 jq = "1.8.1"
 shellcheck = "0.11.0"

@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Read [AGENTS.md](AGENTS.md): it holds this repo's purpose, layout and rules.
+Read [AGENTS.md](AGENTS.md): it holds this repo's purpose and rules.
 
 @AGENTS.md
 
