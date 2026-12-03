@@ -46,8 +46,8 @@ function titleFor(type: SshErrorType): string {
 }
 
 /**
- * Substring rules over the lower-cased message, checked in order. These are
- * the rules the error modal has always used, so their results must not move.
+ * Substring rules over the lower-cased message, checked in order. They decide
+ * only errors whose structured fields (`level`, `code`) don't.
  */
 const MESSAGE_RULES: ReadonlyArray<{ type: SshErrorType; needles: readonly string[] }> = [
   { type: 'auth', needles: ['authentication', 'auth', 'password', 'permission denied'] },
@@ -154,10 +154,13 @@ function classifyByMessage(message: string): SshErrorType | undefined {
 }
 
 /**
- * Rules over ssh2's structured fields (`code`, `level`), used only where the
- * message rules found nothing, so they can refine `unknown` and nothing else.
+ * Rules over ssh2's structured fields (`level`, then the DNS, timeout and
+ * network codes). These are checked first: a field names the failure more
+ * reliably than words in the message (`connect ETIMEDOUT` is a timeout,
+ * ssh2's handshake `client-timeout` is not an algorithm mismatch).
+ * `undefined` when the fields don't decide.
  */
-function classifyByFields(fields: ErrorFields): SshErrorType {
+function classifyByFields(fields: ErrorFields): SshErrorType | undefined {
   const { code, level } = fields
   if (level !== undefined && AUTH_LEVELS.has(level)) {
     return 'auth'
@@ -172,7 +175,7 @@ function classifyByFields(fields: ErrorFields): SshErrorType {
   if (code !== undefined && NETWORK_CODES.has(code)) {
     return 'network'
   }
-  return 'unknown'
+  return undefined
 }
 
 function sanitizeHost(raw: string): string | undefined {
@@ -211,7 +214,7 @@ function extractDnsHost(fields: ErrorFields): string | undefined {
  */
 export function classifySshError(error: unknown): SshErrorClassification {
   const fields = extractFields(error)
-  const type = classifyByMessage(fields.message) ?? classifyByFields(fields)
+  const type = classifyByFields(fields) ?? classifyByMessage(fields.message) ?? 'unknown'
   const host = extractDnsHost(fields)
   const base = { type, message: fields.message, title: titleFor(type) }
   return host === undefined ? base : { ...base, host }

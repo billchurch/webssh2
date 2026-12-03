@@ -60,7 +60,7 @@ const REFUSED = `connect ECONNREFUSED ${TEST_SSH.IP_ADDRESS}:${TEST_SSH.PORT}`
 const TIMED_OUT = `connect ETIMEDOUT ${TEST_SOCKET_CONSTANTS.TARGET_HOST}:${TEST_SSH.PORT}`
 const UNKNOWN = 'Unknown SSH error'
 
-/** ssh2 and net errors as the socket adapter receives them; the modal must not change */
+/** ssh2 and net errors as the socket adapter receives them */
 const LIVE: readonly Row[] = [
   [
     'all auth methods failed',
@@ -71,22 +71,22 @@ const LIVE: readonly Row[] = [
   ['password', new Error('Bad password'), 'auth'],
   ['no matching', new Error('Handshake failed: no matching key exchange algorithm'), 'algorithm'],
   [
-    'handshake timeout stays algorithm',
+    'handshake timeout is timeout',
     withFields('Timed out while waiting for handshake', { level: 'client-timeout' }),
-    'algorithm',
+    'timeout',
   ],
   ['ready timeout', new Error('Connection timeout'), 'timeout'],
   ['timed out', new Error('Operation timed out'), 'timeout'],
   ['refused', withFields(REFUSED, { code: 'ECONNREFUSED' }), 'network'],
   ['refused, empty message', withFields('', { code: 'ECONNREFUSED' }), 'network', 'ECONNREFUSED'],
   [
-    'ENOTFOUND stays network',
+    'ENOTFOUND is dns',
     withFields(`getaddrinfo ENOTFOUND ${HOST}`, { code: 'ENOTFOUND', hostname: HOST }),
-    'network',
+    'dns',
     undefined,
     HOST,
   ],
-  ['connect ETIMEDOUT stays network', withFields(TIMED_OUT, { code: 'ETIMEDOUT' }), 'network'],
+  ['connect ETIMEDOUT is timeout', withFields(TIMED_OUT, { code: 'ETIMEDOUT' }), 'timeout'],
   ['unreachable', new Error('Network unreachable'), 'network'],
   ['connection lost', new Error('Connection lost'), 'network'],
   [
@@ -133,22 +133,22 @@ const SAVED_VALIDATOR: readonly Row[] = [
   [
     'ENOTFOUND code',
     { code: 'ENOTFOUND', message: `getaddrinfo ENOTFOUND ${HOST}` },
-    'network',
+    'dns',
     undefined,
     HOST,
   ],
   [
     'ENOTFOUND message only',
     { message: `getaddrinfo ENOTFOUND ${NO_HOST}` },
-    'network',
+    'dns',
     undefined,
     NO_HOST,
   ],
   ['ECONNREFUSED', { code: 'ECONNREFUSED', message: REFUSED }, 'network'],
   [
-    'connect ETIMEDOUT keeps the live rule',
+    'connect ETIMEDOUT',
     { code: 'ETIMEDOUT', message: 'connect ETIMEDOUT' },
-    'network',
+    'timeout',
   ],
   [
     'auth level',
@@ -160,7 +160,7 @@ const SAVED_VALIDATOR: readonly Row[] = [
   [
     'script in host is stripped',
     { code: 'ENOTFOUND', message: 'getaddrinfo ENOTFOUND host<script>alert(1)</script>' },
-    'network',
+    'dns',
     undefined,
     'hostscriptalert1script',
   ],
@@ -175,14 +175,14 @@ const SAVED_VALIDATOR: readonly Row[] = [
   [
     'no code field',
     { message: 'getaddrinfo ENOTFOUND database-host' },
-    'network',
+    'dns',
     undefined,
     'database-host',
   ],
   [
     'host capped at 253',
     { code: 'ENOTFOUND', message: `getaddrinfo ENOTFOUND ${LONG_HOST}` },
-    'network',
+    'dns',
     undefined,
     'a'.repeat(253),
   ],
@@ -197,7 +197,7 @@ const SAVED_HANDLER: readonly Row[] = [
   ['auth level only', { level: 'client-authentication' }, 'auth', UNKNOWN],
   ['AUTH_FAILED code', { code: 'AUTH_FAILED' }, 'auth', 'AUTH_FAILED'],
   ['ECONNREFUSED code', { code: 'ECONNREFUSED' }, 'network', 'ECONNREFUSED'],
-  ['ENOTFOUND code', { code: 'ENOTFOUND' }, 'network', 'ENOTFOUND'],
+  ['ENOTFOUND code', { code: 'ENOTFOUND' }, 'dns', 'ENOTFOUND'],
   ['connection refused', { message: 'Connection refused' }, 'network'],
   ['network unreachable', { message: 'Network unreachable' }, 'network'],
   ['ETIMEDOUT code', { code: 'ETIMEDOUT' }, 'timeout', 'ETIMEDOUT'],
@@ -246,11 +246,11 @@ describe('classifySshError', () => {
 })
 
 /**
- * The socket adapter's classifier before classifySshError, kept here as an
- * oracle: on every Error input (the only shape the adapter receives), the new
- * type must equal the old one wherever the old one was more than `unknown`.
+ * classifySshError's rules before #665, kept as an oracle: the message rules
+ * first (the socket adapter's old classifier), then ssh2's structured fields
+ * for what they left `unknown`.
  */
-const legacyType = (message: string): SshErrorType => {
+const oldMessageType = (message: string): SshErrorType => {
   const m = message.toLowerCase()
   const has = (...needles: string[]): boolean => needles.some((n) => m.includes(n))
   if (has('authentication', 'auth', 'password', 'permission denied')) {
@@ -268,15 +268,76 @@ const legacyType = (message: string): SshErrorType => {
   return 'unknown'
 }
 
-describe('classifySshError against the old socket adapter rules', () => {
-  const errorCases = CASES.filter((c) => c.input instanceof Error)
+const field = (input: unknown, key: string): string | undefined => {
+  if (typeof input !== 'object' || input === null) {
+    return undefined
+  }
+  const value: unknown = Reflect.get(input, key)
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
 
-  it.each(errorCases)('$name', ({ input }) => {
+const OLD_DNS = new Set(['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EAI_FAIL', 'EAI_NODATA'])
+const OLD_NETWORK = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EHOSTUNREACH',
+  'EHOSTDOWN',
+  'ENETUNREACH',
+  'EPIPE',
+])
+
+const oldFieldType = (input: unknown, message: string): SshErrorType => {
+  const code = field(input, 'code') ?? ''
+  const level = field(input, 'level')
+  const fromMessage = /getaddrinfo (E[A-Z_]+)/.exec(message)?.[1]
+  if (level === 'client-authentication') {
+    return 'auth'
+  }
+  if (OLD_DNS.has(code) || OLD_DNS.has(fromMessage ?? '')) {
+    return 'dns'
+  }
+  if (code === 'ETIMEDOUT' || level === 'client-timeout') {
+    return 'timeout'
+  }
+  return OLD_NETWORK.has(code) ? 'network' : 'unknown'
+}
+
+const oldType = (input: unknown, message: string): SshErrorType => {
+  const byMessage = oldMessageType(message)
+  return byMessage === 'unknown' ? oldFieldType(input, message) : byMessage
+}
+
+/**
+ * Every row whose type moved when the structured fields began to be checked
+ * first (#665), as [old type, new type]. Title follows the type; the modal's
+ * retry button shows for `auth` and `timeout`.
+ */
+const CHANGED = new Map<string, readonly [SshErrorType, SshErrorType]>([
+  ['live: handshake timeout is timeout', ['algorithm', 'timeout']],
+  ['live: ENOTFOUND is dns', ['network', 'dns']],
+  ['live: connect ETIMEDOUT is timeout', ['network', 'timeout']],
+  ['#655 validator: ENOTFOUND code', ['network', 'dns']],
+  ['#655 validator: ENOTFOUND message only', ['network', 'dns']],
+  ['#655 validator: connect ETIMEDOUT', ['network', 'timeout']],
+  ['#655 validator: script in host is stripped', ['network', 'dns']],
+  ['#655 validator: no code field', ['network', 'dns']],
+  ['#655 validator: host capped at 253', ['network', 'dns']],
+  ['#655 error-handler: ENOTFOUND code', ['network', 'dns']],
+])
+
+describe('classifySshError against its old rule order', () => {
+  it('lists only rows that exist', () => {
+    const names = new Set(CASES.map((c) => c.name))
+    expect([...CHANGED.keys()].filter((name) => !names.has(name))).toEqual([])
+  })
+
+  it.each(CASES)('$name', ({ name, input }) => {
     const result = classifySshError(input)
-    const old = legacyType(normalizeSSHErrorMessage(input))
-    expect(result.message).toBe(normalizeSSHErrorMessage(input))
-    if (old !== 'unknown') {
-      expect(result.type).toBe(old)
+    const old = oldType(input, result.message)
+    const change = CHANGED.get(name)
+    expect([old, result.type]).toEqual(change ?? [old, old])
+    if (input instanceof Error) {
+      expect(result.message).toBe(normalizeSSHErrorMessage(input))
     }
   })
 })
