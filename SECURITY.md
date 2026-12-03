@@ -1197,6 +1197,31 @@ bump the Dockerfile npm pin and remove the 19 `tar` entries from
 
 ---
 
+## Withdrawn demo TLS key in the nginx example (2026-12-03)
+
+From [98882eb](https://github.com/billchurch/webssh2/commit/98882ebfb997a1747396b0a286ce0f14d3dee21a)
+(2025-10-03) until [#641](https://github.com/billchurch/webssh2/issues/641),
+`examples/nginx/` shipped a TLS key pair: `privkey.pem`, an RSA 2048 key, and
+`fullchain.pem`, a self-signed certificate for
+`CN=localhost, O=WebSSH2, OU=Dev`, valid until 2028-01-06, SHA-256 fingerprint
+`1C:1F:84:BD:09:99:55:11:03:E7:4A:AB:D0:C0:C6:EC:EC:09:7F:4E:10:28:3D:06:F6:B0:8D:93:53:E2:58:36`.
+SonarCloud's secret scanner flagged the key (`secrets:S6706`).
+
+| | |
+| --- | --- |
+| Affected component | `examples/nginx/` only; neither the npm package nor the Docker images contain it |
+| Vulnerable | No for WebSSH2 itself. The key was a published demo key: nothing trusts its self-signed certificate, and no WebSSH2 code or image uses it. A deployment that copied the example without replacing the pair served TLS with a key anyone can read, so its TLS gave no confidentiality or authentication |
+| Remediation | The pair is removed and withdrawn. The example now generates its own pair per checkout (`examples/nginx/gen-cert.sh`, run by the compose `certgen` service) into the git-ignored `examples/nginx/certs/` |
+| History | Git history keeps the old key. That is harmless, since nothing trusts the certificate, so history is not rewritten |
+| Assessed | 2026-12-03 |
+
+If you ran the example with the old files anywhere beyond your own machine,
+replace them: delete `fullchain.pem` and `privkey.pem` and generate a new
+pair, or install a certificate from a real CA. Do not trust a certificate
+with the fingerprint above.
+
+---
+
 ## Shai-hulud 2.0 supply chain risk
 
 As of 2026-01-27, automated checks for Shai-hulud 2.0 indicators of compromise (IoCs) found **no evidence of compromise** in this repository.

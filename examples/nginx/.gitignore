@@ -1,0 +1,5 @@
+# TLS material is generated per checkout by gen-cert.sh; never commit it.
+*.pem
+*.pem.tmp
+certs/*
+!certs/.gitkeep
