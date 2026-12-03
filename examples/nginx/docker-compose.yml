@@ -15,19 +15,35 @@ services:
     networks:
       - webssh
 
+  # One-shot init: generates certs/fullchain.pem and certs/privkey.pem for
+  # localhost if they are missing, using the openssl already in the nginx image.
+  certgen:
+    # Same pinned image as nginx below; bump both together (see README).
+    image: ghcr.io/linuxserver/nginx:1.30.8-r0-ls387@sha256:0b57538c31292eb86ad19e7e4212ea105052b00342d63c069abdde8f3e0c8e57
+    container_name: webssh2-certgen
+    user: '${PUID:-1000}:${PGID:-1000}'
+    entrypoint: ['/bin/sh', '/gen-cert.sh', '/certs']
+    volumes:
+      - ./gen-cert.sh:/gen-cert.sh:ro
+      - ./certs:/certs
+    network_mode: none
+    restart: 'no'
+
   nginx:
-    image: ghcr.io/linuxserver/nginx:latest
+    image: ghcr.io/linuxserver/nginx:1.30.8-r0-ls387@sha256:0b57538c31292eb86ad19e7e4212ea105052b00342d63c069abdde8f3e0c8e57
     container_name: webssh2-proxy
     depends_on:
-      - webssh2
+      webssh2:
+        condition: service_started
+      certgen:
+        condition: service_completed_successfully
     environment:
-      PUID: 1000
-      PGID: 1000
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
       TZ: America/New_York
     volumes:
-      - ./nginx.conf:/config/nginx/site-confs/webssh2.conf
-      - ./fullchain.pem:/config/keys/fullchain.pem
-      - ./privkey.pem:/config/keys/privkey.pem
+      - ./nginx.conf:/config/nginx/site-confs/default.conf:ro
+      - ./certs:/certs:ro
     ports:
       - '443:443'
     restart: unless-stopped

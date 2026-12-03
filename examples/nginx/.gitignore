@@ -1,0 +1,9 @@
+# TLS material is generated per checkout by gen-cert.sh; never commit it,
+# nor any real key or certificate dropped into this folder.
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+certs/*
+!certs/.gitkeep
