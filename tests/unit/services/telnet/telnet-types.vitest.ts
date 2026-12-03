@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { TELNET_DEFAULTS } from '../../../../app/constants/core.js'
-import type { ProtocolService, ProtocolConnection, TelnetConnectionConfig } from '../../../../app/services/interfaces.js'
+import type { TelnetProtocolService, ProtocolConnection, TelnetConnectionConfig } from '../../../../app/services/interfaces.js'
 
 describe('telnet types and constants', () => {
   it('should have telnet defaults', () => {
@@ -45,11 +45,11 @@ describe('telnet types and constants', () => {
     expect(config.port).toBe(23)
   })
 
-  // Compile-time check that ProtocolService has the expected shape
-  it('should define ProtocolService interface shape', () => {
+  // Compile-time check that TelnetProtocolService has the expected shape
+  it('should define TelnetProtocolService interface shape', () => {
     // This test validates at compile time that the interface exists with the right methods.
     // At runtime we just verify the type import resolved (non-null module).
-    const methods: Array<keyof ProtocolService> = [
+    const methods: Array<keyof TelnetProtocolService> = [
       'connect',
       'shell',
       'resize',
