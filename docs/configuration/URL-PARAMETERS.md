@@ -10,7 +10,7 @@ WebSSH2 supports configuration through URL query parameters, allowing you to cus
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `port` | integer | 22 | SSH port to connect to |
+| `port` | integer | `ssh.port` (default 22) | SSH port to connect to |
 | `sshterm` | string | `ssh.term` (default xterm-256color) | Terminal type for the SSH session |
 | `header` | string | - | Override the header text |
 | `headerBackground` | string | green | Header background color |
@@ -53,11 +53,11 @@ Specifies the SSH port on the target server.
 ?port=8022
 ```
 
-**Note:** Must be a valid port number (1-65535).
+**Note:** Must be an integer from 1 to 65535, written as decimal digits. Anything else (`22abc`, `22.5`, `0`, `70000`) gets HTTP 400 `Invalid port`; it is never truncated or clamped. When omitted, the server's `ssh.port` is used.
 
 ### SSH Terminal Type
 
-Sets the terminal type for the SSH session. This affects how the terminal displays colors and special characters. When omitted, the server's `ssh.term` setting (`WEBSSH2_SSH_TERM`, default `xterm-256color`) is used for both manual and auto-connect sessions.
+Sets the terminal type for the SSH session. This affects how the terminal displays colors and special characters. When omitted, the server's `ssh.term` setting (`WEBSSH2_SSH_TERM`, default `xterm-256color`) is used for both manual and auto-connect sessions. A value that does not match `^[A-Za-z0-9._+-]{1,64}$` is ignored (and logged), and `ssh.term` is used instead.
 
 Common values:
 
@@ -221,6 +221,7 @@ Encoded: `%23FF5733`
 3. **Use POST authentication** for credentials
 4. **Configure allowlists** for environment variables
 5. **Validate all inputs** on the server side
+6. **The host in `/ssh/host/:host` is not a security boundary.** It opens the client in host-locked mode (`lockedHost`/`lockedPort`), which is a browser convenience: the server does not enforce it on later logins. Server-configured credentials stay pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), and `ssh.allowedSubnets` is the access control for where anyone can connect
 
 ## Related Documentation
 
