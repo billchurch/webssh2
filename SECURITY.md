@@ -1197,6 +1197,36 @@ bump the Dockerfile npm pin and remove the 19 `tar` entries from
 
 ---
 
+## Withdrawn demo TLS key in the nginx example (2026-12-03)
+
+From [98882eb](https://github.com/billchurch/webssh2/commit/98882ebfb997a1747396b0a286ce0f14d3dee21a)
+(2025-10-03) until [#641](https://github.com/billchurch/webssh2/issues/641),
+`examples/nginx/` shipped a TLS key pair: `privkey.pem`, an RSA 2048 key, and
+`fullchain.pem`, a self-signed certificate for
+`CN=localhost, O=WebSSH2, OU=Dev`, valid until 2028-01-06, SHA-256 fingerprint
+`1C:1F:84:BD:09:99:55:11:03:E7:4A:AB:D0:C0:C6:EC:EC:09:7F:4E:10:28:3D:06:F6:B0:8D:93:53:E2:58:36`.
+SonarCloud's secret scanner flagged the key (`secrets:S6706`).
+
+| | |
+| --- | --- |
+| Affected component | `examples/nginx/` only; neither the npm package nor the Docker images contain it |
+| Vulnerable | No for WebSSH2 itself: no WebSSH2 code, npm package or image uses the pair. Yes for two kinds of example users. (1) A deployment that served the example's pair served TLS with a key anyone can read, so its TLS gave no confidentiality or authentication. (2) More seriously, the certificate is an unconstrained CA (`Basic Constraints: critical, CA:TRUE`, no key-usage or name constraints), and the example's README suggested adding it to your trust store. Anyone who did that trusts a root CA whose private key is public: anyone can mint a certificate for any site that machine will accept, and intercept its HTTPS traffic |
+| Remediation | The pair is removed and withdrawn. The example now generates its own pair per checkout (`examples/nginx/gen-cert.sh`, run by the compose `certgen` service) into the git-ignored `examples/nginx/certs/`. The generated certificate is a leaf (`CA:FALSE`, serverAuth only), so trusting it vouches for nothing but itself |
+| History | Git history keeps the old key. Rewriting history would not help: the key has been public since 2025-10-03 and lives in every clone and fork. What protects users is removing the certificate from trust stores, below, so history is not rewritten |
+| Assessed | 2026-12-03 |
+
+**If you used the example before this change:**
+
+1. If you ever added its `fullchain.pem` to a trust store (macOS Keychain,
+   Windows certificate store, a Linux CA bundle, Firefox's certificate
+   manager), remove the certificate with the SHA-256 fingerprint above from
+   every one of them. Deleting the files is not enough.
+2. Delete the old `fullchain.pem` and `privkey.pem` wherever you copied
+   them, and let the example generate a new pair, or use a certificate from
+   a real CA.
+
+---
+
 ## Shai-hulud 2.0 supply chain risk
 
 As of 2026-01-27, automated checks for Shai-hulud 2.0 indicators of compromise (IoCs) found **no evidence of compromise** in this repository.
