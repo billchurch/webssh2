@@ -925,7 +925,7 @@ WebSSH2 includes optional telnet support for connecting to legacy devices and sy
 
 > **Security:** Empty `ssh.allowedSubnets` / `telnet.allowedSubnets` lists allow connections to ANY host (open proxy / SSRF exposure) and the server logs a startup warning until they are restricted. See [Default security posture](../../SECURITY.md#default-security-posture).
 
-> `lockedHost`/`lockedPort` (set when a page is opened at `/ssh/host/:host`) are a browser convenience, not a security boundary: the server does not enforce them. Server-configured credentials are pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), and `allowedSubnets` is the access control.
+> `lockedHost`/`lockedPort` (set when a page is opened at `/ssh/host/:host`) are a browser convenience, not a security boundary: the server does not enforce them. Server-configured credentials are pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), and `allowedSubnets` is the access control once it is set (empty, the default, allows any host).
 
 #### Default Telnet Configuration
 

@@ -15,11 +15,12 @@ the entry points take those types and do not check them again.
 Invalid input converges on one rule per field, on every path:
 
 - **Port:** an integer 1-65535 written as decimal digits, as a string or a
-  number. Empty or missing means `ssh.port`, the socket included. Anything
-  else is rejected; nothing is truncated or clamped.
-- **Host:** trimmed, non-empty, at most 256 characters, with no whitespace
-  or control characters. There is no hostname grammar: `allowedSubnets` and
-  DNS resolution stay the access control.
+  number. Empty or missing means `ssh.port`, the socket included (the telnet
+  socket uses `telnet.defaultPort` and `telnet.term`). Anything else is
+  rejected; nothing is truncated or clamped.
+- **Host:** trimmed, non-empty, at most 256 characters, with no whitespace,
+  control or invisible format characters. There is no hostname grammar:
+  `allowedSubnets` and DNS resolution stay the access control.
 - **Term:** `^[A-Za-z0-9._+-]{1,64}$`. An invalid one is replaced by
   `ssh.term` with a log line; it never refuses a connection.
 - **Credentials:** a username that is non-empty after trimming; optional

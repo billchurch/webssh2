@@ -7,6 +7,7 @@ import {
 } from '../../../app/auth/auth-method-policy.js'
 import { DEFAULT_AUTH_METHODS, AUTH_METHOD_TOKENS } from '../../../app/constants/index.js'
 import { createAuthMethod } from '../../../app/types/branded.js'
+import { TEST_PASSWORD, TEST_PRIVATE_KEY } from '../../test-constants.js'
 
 describe('auth-method-policy', () => {
   const allowed = DEFAULT_AUTH_METHODS.map(createAuthMethod)
@@ -61,8 +62,8 @@ describe('auth-method-policy', () => {
   })
 
   it.each([
-    ['a password', { password: 'secret' }, true],
-    ['a private key', { privateKey: 'key' }, true],
+    ['a password', { password: TEST_PASSWORD }, true],
+    ['a private key', { privateKey: TEST_PRIVATE_KEY }, true],
     ['an empty password', { password: '' }, false],
     ['nothing', {}, false],
     ['keyboard-interactive alone', { requestedKeyboardInteractive: true }, false]

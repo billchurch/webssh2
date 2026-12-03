@@ -14,6 +14,7 @@ import type {
 } from '../../types/contracts/v1/socket.js'
 import type { Result } from '../../types/result.js'
 import type { AuthenticateMessage } from '../../validation/socket/types.js'
+import type { SshTargetDefaults } from '../../validation/ssh-target.js'
 import { SOCKET_EVENTS } from '../../constants/socket-events.js'
 import { createNamespacedDebug, createAppStructuredLogger } from '../../logger.js'
 import {
@@ -123,8 +124,9 @@ export class ServiceSocketAdapter {
     })
 
     // The socket's entry point for a login: parse it against the config here
+    const targetDefaults = resolveTargetDefaults(this.config, this.protocol)
     const parseAuthenticate = (payload: unknown): Result<AuthenticateMessage> =>
-      validateAuthenticateMessage(payload, this.config, {
+      validateAuthenticateMessage(payload, targetDefaults, {
         onInvalidTerm: () => { debug('Ignoring invalid term in authenticate, using config.ssh.term') }
       })
 
@@ -239,6 +241,17 @@ export class ServiceSocketAdapter {
       },
     })
   }
+}
+
+/**
+ * The port and term a login falls back to: ssh.port/ssh.term on the SSH
+ * socket, telnet.defaultPort/telnet.term on the telnet socket.
+ */
+export function resolveTargetDefaults(config: Config, protocol: ProtocolType): SshTargetDefaults {
+  if (protocol === 'telnet' && config.telnet !== undefined) {
+    return { ssh: { port: config.telnet.defaultPort, term: config.telnet.term } }
+  }
+  return config
 }
 
 function extractClientDetails(

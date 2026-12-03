@@ -221,7 +221,7 @@ Encoded: `%23FF5733`
 3. **Use POST authentication** for credentials
 4. **Configure allowlists** for environment variables
 5. **Validate all inputs** on the server side
-6. **The host in `/ssh/host/:host` is not a security boundary.** It opens the client in host-locked mode (`lockedHost`/`lockedPort`), which is a browser convenience: the server does not enforce it on later logins. Server-configured credentials stay pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), and `ssh.allowedSubnets` is the access control for where anyone can connect
+6. **The host in `/ssh/host/:host` is not a security boundary.** It opens the client in host-locked mode (`lockedHost`/`lockedPort`), which is a browser convenience: the server does not enforce it on later logins. Server-configured credentials stay pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), and `ssh.allowedSubnets`, once set, is the access control for where anyone can connect (empty, the default, allows any host)
 
 ## Related Documentation
 

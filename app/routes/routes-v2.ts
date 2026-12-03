@@ -168,6 +168,18 @@ async function handleSshGetRoute(
 }
 
 /**
+ * Refuse a POST that would send server-configured credentials to a host or
+ * port other than ssh.host/ssh.port
+ */
+function rejectConfigCredentialsTarget(res: Response): void {
+  debug('Blocking POST auth: server-configured credentials requested for a non-configured target')
+  applyRouteResponse({
+    status: HTTP.FORBIDDEN,
+    data: { error: CONFIG_CREDENTIALS_TARGET_ERROR }
+  }, res)
+}
+
+/**
  * Internal helper to handle POST authentication route logic
  */
 async function handlePostAuthRoute(
@@ -181,7 +193,10 @@ async function handlePostAuthRoute(
 
   // Merge host from URL into body if not present
   const baseBody: Record<string, unknown> = routeRequest.body ?? {}
-  const shouldMergeHost = hostOverride != null && routeRequest.body?.['host'] == null
+  // An empty body host counts as none, so the URL host still applies
+  const bodyHost = baseBody['host']
+  const shouldMergeHost = hostOverride != null &&
+    (bodyHost === undefined || bodyHost === null || bodyHost === '')
   let bodyWithHost: Record<string, unknown> = baseBody
 
   if (shouldMergeHost && typeof hostOverride === 'string') {
@@ -196,11 +211,7 @@ async function handlePostAuthRoute(
     usesConfigCredentials &&
     !hasOnlyConfiguredTargetFields(config, baseBody, routeRequest.query, hostOverride)
   ) {
-    debug('Blocking POST auth: server-configured credentials requested for a non-configured target')
-    applyRouteResponse({
-      status: HTTP.FORBIDDEN,
-      data: { error: CONFIG_CREDENTIALS_TARGET_ERROR }
-    }, res)
+    rejectConfigCredentialsTarget(res)
     return
   }
 
@@ -238,11 +249,7 @@ async function handlePostAuthRoute(
     usesConfigCredentials &&
     !isConfiguredSshTarget(config, authResult.value.connection.host, authResult.value.connection.port)
   ) {
-    debug('Blocking POST auth: server-configured credentials requested for a non-configured target')
-    applyRouteResponse({
-      status: HTTP.FORBIDDEN,
-      data: { error: CONFIG_CREDENTIALS_TARGET_ERROR }
-    }, res)
+    rejectConfigCredentialsTarget(res)
     return
   }
 

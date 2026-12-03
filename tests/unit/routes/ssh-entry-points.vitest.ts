@@ -22,14 +22,18 @@ import {
   waitForAsync
 } from '../socket-v2-test-utils.js'
 import { createMockServices } from '../../test-utils.js'
+import { POST_CREDENTIALS_ERROR } from '../../../app/routes/handlers/ssh-handler.js'
+import { resolveTargetDefaults } from '../../../app/socket/adapters/service-socket-adapter.js'
 import {
+  TEST_CUSTOM_PORTS,
   TEST_PASSWORD,
+  TEST_PORTS,
   TEST_SESSION_SECRET_VALID,
   TEST_SSH,
   TEST_USERNAME
 } from '../../test-constants.js'
 
-const CONFIG_PORT = 2222
+const CONFIG_PORT = TEST_PORTS.sshServerUnit
 const CONFIG_TERM = 'xterm-256color'
 
 type TestSession = Record<string, unknown>
@@ -172,7 +176,32 @@ describe('POST /ssh', () => {
     const res = await request(makeApp({})).post('/ssh').send({ username: TEST_USERNAME })
 
     expect(res.status).toBe(400)
-    expect(res.body).toEqual({ error: 'Missing required fields: username and password' })
+    expect(res.body).toEqual({ error: POST_CREDENTIALS_ERROR })
+  })
+})
+
+describe('POST /ssh/host/:host', () => {
+  it('uses the URL host when the body host is empty', async () => {
+    const session: TestSession = {}
+    const res = await request(makeApp(session))
+      .post(`/ssh/host/${TEST_SSH.HOST}`)
+      .send({ username: TEST_USERNAME, password: TEST_PASSWORD, host: '' })
+
+    expect(res.status).toBe(200)
+    expect(stored(session)).toMatchObject({ host: TEST_SSH.HOST })
+  })
+})
+
+describe('socket target defaults', () => {
+  it('uses ssh.port and ssh.term on the SSH socket', () => {
+    const config = makeConfig()
+    expect(resolveTargetDefaults(config, 'ssh').ssh).toMatchObject({ port: CONFIG_PORT, term: CONFIG_TERM })
+  })
+
+  it('uses telnet.defaultPort and telnet.term on the telnet socket', () => {
+    const config = makeConfig()
+    config.telnet = { ...config.telnet, defaultPort: TEST_CUSTOM_PORTS.port1, term: 'vt100' } as NonNullable<Config['telnet']>
+    expect(resolveTargetDefaults(config, 'telnet').ssh).toEqual({ port: TEST_CUSTOM_PORTS.port1, term: 'vt100' })
   })
 })
 

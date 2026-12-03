@@ -17,10 +17,11 @@ import {
   TEST_USERNAME,
   TEST_PASSWORD,
   TEST_PRIVATE_KEY,
-  TEST_PASSPHRASE
+  TEST_PASSPHRASE,
+  TEST_PORTS
 } from '../../test-constants.js'
 
-const CONFIG_PORT = 2222
+const CONFIG_PORT = TEST_PORTS.sshServerUnit
 const CONFIG_TERM = 'xterm-256color'
 const cfg: SshTargetDefaults = { ssh: { port: CONFIG_PORT, term: CONFIG_TERM } }
 
@@ -104,6 +105,8 @@ describe('parseSshTarget', () => {
       ['a newline', 'example.com\nx'],
       ['a NUL', 'example.com\u0000'],
       ['a DEL', 'example.com\u007f'],
+      ['a bidi override', 'example.com\u202e'],
+      ['a zero-width space', 'exam\u200bple.com'],
       ['too long', 'h'.repeat(VALIDATION_LIMITS.MAX_HOSTNAME_LENGTH + 1)],
       ['padding past the limit', ` ${'h'.repeat(VALIDATION_LIMITS.MAX_HOSTNAME_LENGTH)}`],
       ['a number', 1234],

@@ -9,13 +9,13 @@ import {
   validateExecMessage,
   validateControlMessage
 } from '../../../app/validation/socket-messages.js'
-import { TEST_SSH, CONTROL_ACTIONS } from '../../test-constants.js'
+import { TEST_SSH, TEST_PORTS, CONTROL_ACTIONS } from '../../test-constants.js'
 
 describe('Socket Message Validation', () => {
   // Field rules (port, host, term, credentials) are tested table-driven in
   // ssh-target.vitest.ts; these cover the socket payload around them
   describe('validateAuthMessage', () => {
-    const CONFIG_PORT = 2222
+    const CONFIG_PORT = TEST_PORTS.sshServerUnit
     const cfg = { ssh: { port: CONFIG_PORT, term: TEST_SSH.TERMINAL.TYPE } }
 
     it('should parse complete credentials into a login', () => {

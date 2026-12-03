@@ -5,6 +5,7 @@ import type {
 } from '../../types/contracts/v1/socket.js'
 import type { SftpStatusResponse } from '../../types/contracts/v1/sftp.js'
 import {
+  INVALID_CREDENTIALS_MESSAGE,
   ValidationError,
   type Credentials,
   type SshLogin
@@ -50,9 +51,6 @@ const markAuthFailed = (session: SocketSessionData): void => {
   session['usedBasicAuth'] = false
   session['authFailed'] = true
 }
-
-// The generic reply to a login that fails for a credential reason
-const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials'
 
 /** The parts of a login that success logging and finalisation use */
 interface ConnectedLogin {

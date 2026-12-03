@@ -37,6 +37,9 @@ export interface SshLogin {
 
 export type ValidationField = 'host' | 'port' | 'credentials'
 
+/** The generic reply to input that fails for a credential reason */
+export const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials'
+
 const messageFor = (field: ValidationField): string => {
   switch (field) {
     case 'host':
@@ -44,7 +47,7 @@ const messageFor = (field: ValidationField): string => {
     case 'port':
       return 'Invalid port'
     case 'credentials':
-      return 'Invalid credentials'
+      return INVALID_CREDENTIALS_MESSAGE
     default: {
       const unhandled: never = field
       return unhandled
@@ -89,8 +92,9 @@ const MIN_PORT = 1
 const MAX_PORT = 65_535
 const PORT_DIGITS = /^\d{1,5}$/
 const TERM_PATTERN = /^[A-Za-z0-9._+-]{1,64}$/
-// Whitespace or a control character anywhere in a host
-const HOST_FORBIDDEN = /[\s\p{Cc}]/u
+// Whitespace, a control character or an invisible format character (such as
+// a bidi override or zero-width space) anywhere in a host
+const HOST_FORBIDDEN = /[\s\p{Cc}\p{Cf}]/u
 
 const ok = <T>(value: T): Result<T, ValidationError> => ({ ok: true, value })
 const fail = (field: ValidationField, detail: string): Result<never, ValidationError> => ({
@@ -137,8 +141,8 @@ export const parsePort = (raw: unknown, defaultPort: number): Result<number, Val
 }
 
 /**
- * Host: trimmed, non-empty, at most MAX_HOSTNAME_LENGTH, with no whitespace or
- * control characters. No hostname grammar: allowedSubnets and DNS resolution
+ * Host: trimmed, non-empty, at most MAX_HOSTNAME_LENGTH, with no whitespace,
+ * control or invisible format characters. No hostname grammar: allowedSubnets and DNS resolution
  * stay the access control.
  */
 export const parseHost = (raw: unknown): Result<string, ValidationError> => {
@@ -155,7 +159,7 @@ export const parseHost = (raw: unknown): Result<string, ValidationError> => {
     return fail('host', 'host is empty')
   }
   if (HOST_FORBIDDEN.test(host)) {
-    return fail('host', 'host contains whitespace or a control character')
+    return fail('host', 'host contains whitespace, a control or a format character')
   }
   return ok(host)
 }

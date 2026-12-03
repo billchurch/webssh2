@@ -10,6 +10,7 @@ import { HEADERS, HTTP } from '../../constants/index.js'
 import { isConfiguredSshTarget } from '../../middleware/auth-processor.js'
 import { hasUsableCredential } from '../../auth/auth-method-policy.js'
 import {
+  INVALID_CREDENTIALS_MESSAGE,
   parseCredentials,
   parseSshTarget,
   type Credentials,
@@ -35,9 +36,6 @@ export interface SshRouteResponse {
 /** HTTP 400 body for POST credentials that are missing or malformed */
 export const POST_CREDENTIALS_ERROR = 'Missing required fields: username and password'
 
-/** HTTP 401 body for session credentials that are malformed */
-export const SESSION_CREDENTIALS_ERROR = 'Invalid credentials'
-
 /**
  * Parse the credentials an earlier request stored in the session (Basic Auth
  * or server-configured). The session is storage, not a typed value, so it is
@@ -50,7 +48,7 @@ export const parseSessionCredentials = (stored: unknown): Result<Credentials> =>
 
   const parsed = parseCredentials(stored)
   if (!parsed.ok) {
-    return { ok: false, error: new Error(SESSION_CREDENTIALS_ERROR) }
+    return { ok: false, error: new Error(INVALID_CREDENTIALS_MESSAGE) }
   }
   if (!hasUsableCredential(parsed.value)) {
     return { ok: false, error: new Error('Either password or private key required') }

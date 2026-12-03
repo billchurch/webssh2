@@ -3,11 +3,18 @@
 
 import type { Config } from '../../types/config.js'
 import { hasUsableCredential } from '../auth-method-policy.js'
+import { createNamespacedDebug } from '../../logger.js'
 import {
   parseCredentials,
   parseSshTarget,
   type SshLogin
 } from '../../validation/ssh-target.js'
+
+const debug = createNamespacedDebug('auth:stored-login')
+
+const logInvalidTerm = (): void => {
+  debug('Ignoring invalid stored term, using config.ssh.term')
+}
 
 /**
  * Parse the credentials and target stored in the session. The session is
@@ -28,7 +35,8 @@ export function parseStoredLogin(stored: unknown, config: Config): SshLogin | nu
 
   const target = parseSshTarget(
     { host: record['host'], port: record['port'], term: record['term'] },
-    config
+    config,
+    { onInvalidTerm: logInvalidTerm }
   )
   if (!target.ok) {
     return null
