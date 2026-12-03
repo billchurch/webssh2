@@ -81,9 +81,52 @@ export interface ExtendedServiceDependencies extends ServiceDependencies {
 }
 
 /**
- * Create all services with dependencies
+ * Optional overrides for createServices; anything left out is built from config
+ */
+export interface CreateServicesOverrides {
+  logger?: Logger
+  store?: SessionStore
+}
+
+/**
+ * What createServices returns: the services, the session store they share,
+ * and dispose(), which releases the store's sessions, listeners and history
+ */
+export interface ServicesHandle {
+  services: Services
+  store: SessionStore
+  dispose(): void
+}
+
+/**
+ * Build the logger, session store and every service once, wired together
  */
 export function createServices(
+  config: Config,
+  overrides: CreateServicesOverrides = {}
+): ServicesHandle {
+  const store = overrides.store ?? createSessionStore(config)
+  const deps: ExtendedServiceDependencies = {
+    config,
+    logger: overrides.logger ?? createLogger(config),
+    store,
+    createStructuredLogger: (options) => createServiceStructuredLogger(config, options)
+  }
+  const services = buildServices(deps)
+  return {
+    services,
+    store,
+    dispose: (): void => {
+      factoryLogger('Disposing services')
+      store.clear()
+    }
+  }
+}
+
+/**
+ * Create all services from one set of dependencies
+ */
+function buildServices(
   deps: ExtendedServiceDependencies
 ): Services {
   factoryLogger('Creating services')
