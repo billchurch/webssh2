@@ -1,6 +1,7 @@
 // tests/integration/algorithm-preset-negotiation.vitest.ts
-// The cnsa1 and strongest-first presets negotiate CNSA algorithms with a
-// real OpenSSH server (issue #674). Needs the test SSH container:
+// The cnsa1 and strongest-first presets (issue #674) and the default lists,
+// ordered strongest first since issue #683, negotiate CNSA algorithms with a
+// real OpenSSH server. Needs the test SSH container:
 //   docker run --rm -d -p 2289:22 -e SSH_USER=testuser -e SSH_PASSWORD=testpassword \
 //     ghcr.io/billchurch/ssh_test:alpine
 // then ENABLE_E2E_SSH=1 npx vitest run tests/integration/algorithm-preset-negotiation.vitest.ts
@@ -28,10 +29,9 @@ const CNSA_KEX = new Set([
 
 const noFile: ConfigFileResolution = { location: 'currentWorkingDirectory', exists: false }
 
-async function negotiateWithPreset(preset: string): Promise<NegotiatedAlgorithms> {
-  const loaded = await loadEnhancedConfig(noFile, TEST_SESSION_SECRET, {
-    [ALGORITHM_ENV_VARS.PRESET]: preset
-  })
+async function negotiateWithPreset(preset: string | undefined): Promise<NegotiatedAlgorithms> {
+  const env: Record<string, string> = preset === undefined ? {} : { [ALGORITHM_ENV_VARS.PRESET]: preset }
+  const loaded = await loadEnhancedConfig(noFile, TEST_SESSION_SECRET, env)
   if (!loaded.ok) {
     throw new Error(JSON.stringify(loaded.error))
   }
@@ -82,6 +82,18 @@ describe.runIf(process.env['ENABLE_E2E_SSH'] === '1')(
 
       expect(CNSA_KEX.has(negotiated.kex)).toBe(true)
       expect(negotiated.cs.cipher).toBe('aes256-gcm@openssh.com')
+    })
+
+    it('the default config negotiates P-384 and AES-256-GCM, with the same host key', async () => {
+      const negotiated = await negotiateWithPreset(undefined)
+      console.info('default negotiated', JSON.stringify(negotiated))
+
+      expect(negotiated.kex).toBe('ecdh-sha2-nistp384')
+      expect(negotiated.cs.cipher).toBe('aes256-gcm@openssh.com')
+      expect(negotiated.sc.cipher).toBe('aes256-gcm@openssh.com')
+      // Host key order is unchanged by #683, so the test server still
+      // presents the key it presented before: ssh-ed25519.
+      expect(negotiated.serverHostKey).toBe('ssh-ed25519')
     })
   },
   TEST_TIMEOUTS.network

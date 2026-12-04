@@ -98,15 +98,13 @@ describe('strongest-first preset', () => {
     expect(preset[category]).toEqual(expect.arrayContaining(DEFAULT_SSH_ALGORITHMS[category]))
   })
 
-  it('adds only the CNSA DH groups beyond the default', () => {
-    const added = CATEGORIES.flatMap((category) =>
-      // eslint-disable-next-line security/detect-object-injection -- category is from a fixed list
-      preset[category].filter((alg) => !DEFAULT_SSH_ALGORITHMS[category].includes(alg))
-    )
-    expect(added).toHaveLength(2)
-    expect(added).toEqual(
-      expect.arrayContaining(['diffie-hellman-group16-sha512', 'diffie-hellman-group18-sha512'])
-    )
+  it('matches the default except for host-key order (#683)', () => {
+    expect(preset.kex).toEqual(DEFAULT_SSH_ALGORITHMS.kex)
+    expect(preset.cipher).toEqual(DEFAULT_SSH_ALGORITHMS.cipher)
+    expect(preset.hmac).toEqual(DEFAULT_SSH_ALGORITHMS.hmac)
+    expect(preset.compress).toEqual(DEFAULT_SSH_ALGORITHMS.compress)
+    expect(preset.serverHostKey).not.toEqual(DEFAULT_SSH_ALGORITHMS.serverHostKey)
+    expect([...preset.serverHostKey].sort()).toEqual([...DEFAULT_SSH_ALGORITHMS.serverHostKey].sort())
   })
 
   it('has no duplicates', () => {
