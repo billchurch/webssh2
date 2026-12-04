@@ -727,6 +727,7 @@ docker run --name webssh2 --rm -it \
 | `WEBSSH2_OPTIONS_ALLOW_REPLAY` | boolean | `true` | Allow session replay |
 | `WEBSSH2_OPTIONS_REPLAY_CRLF` | boolean | `false` | Send CRLF for credential replay (default is LF) |
 | `WEBSSH2_OPTIONS_TRANSPORT` | string | (unset) | Socket.IO transports in order of preference as comma-separated string (e.g., `websocket,polling` or `polling,websocket`). Valid values: `websocket`, `polling`. Order is significant. Unrecognized values are ignored; if none remain valid, a warning is logged and the setting stays unset — client defaults to websocket-first when unset. Supported by the bundled client (a custom client from the former `webssh2_client` package needs 5.3.0 or newer). Use for WebSocket-blocking proxies/load balancers |
+| `WEBSSH2_OPTIONS_CONNECTION_INFO` | boolean | `false` | Show the negotiated SSH key exchange, host key and cipher in the client's status bar, tagged post-quantum, CNSA 1.0 or classical. Accepts `true`, `1`, `false` or `0`; any other value logs a `connection_info_config_invalid` warning and falls back to `false`. See [CONFIG-JSON.md](./CONFIG-JSON.md#connection-info-optionsconnectioninfo) |
 | `WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE` | boolean | `false` | Remap Shift+Enter to ESC+CR (newline in Claude Code-style TUIs). Accepts `true`, `1`, `false` or `0`; any other value logs a warning and falls back to `false` |
 
 ### Terminal Theming (`options.theming`)
