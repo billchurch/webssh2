@@ -26,6 +26,12 @@ Releases up to 6.1.0 shipped the client from the separate [`webssh2_client`](htt
 | 5.x | ^4.0.0 | `headerStyle` / `header.color` removed ([webssh2_client#102](https://github.com/billchurch/webssh2_client/issues/102)) |
 | 4.x | ^3.x | Theming UI support (3.7.0+) |
 
+## Post-quantum readiness
+
+NSA has [advised an immediate move to post-quantum cryptography](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/). The browser connection to WebSSH2 can be post-quantum today, at your TLS reverse proxy ([nginx example](examples/nginx/README.md#tls-profiles)). The SSH connection can't yet: the `ssh2` library has no ML-KEM key exchange ([#676](https://github.com/billchurch/webssh2/issues/676)). WebSSH2 negotiates the strongest algorithms both ends support, falls back only as far as the server forces, and gives you the controls to go further, such as the `cnsa1` preset.
+
+See [Post-quantum readiness](docs/security/post-quantum.md) for what to do now.
+
 ## Quick Start
 
 ### Requirements
