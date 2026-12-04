@@ -36,14 +36,20 @@ COPY scripts ./scripts
 # it, covered by the lockfile's integrity hash) against the base image's Node
 # headers in /usr/local/include/node (nodedir), so node-gyp downloads nothing.
 # Each arch builds on its own runner. The toolchain stays in this stage; the
-# runtime stage copies only node_modules. The final test fails the build if
-# the module came from a prebuilt rather than this compile.
+# runtime stage copies only node_modules. The obj.target test fails the
+# build if the module came from a prebuilt rather than this compile; then the
+# build directory is trimmed to the one addon (as a prebuilt would ship it)
+# and loaded once.
 RUN --mount=type=cache,target=/root/.npm \
     apk add --no-cache python3 make g++ \
   && npm ci --audit=false --fund=false --ignore-scripts \
   && npm_config_build_from_source=true npm_config_nodedir=/usr/local \
        npm rebuild better-sqlite3 \
   && test -d node_modules/better-sqlite3/build/Release/obj.target \
+  && mv node_modules/better-sqlite3/build/Release/better_sqlite3.node /tmp/ \
+  && rm -rf node_modules/better-sqlite3/build \
+  && mkdir -p node_modules/better-sqlite3/build/Release \
+  && mv /tmp/better_sqlite3.node node_modules/better-sqlite3/build/Release/ \
   && node -e "new (require('better-sqlite3'))(':memory:').close()"
 
 
