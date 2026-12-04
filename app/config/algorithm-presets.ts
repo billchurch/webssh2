@@ -39,11 +39,149 @@ export const ALGORITHM_PRESETS: Record<string, Algorithms> = {
     compress: ['none'],
     serverHostKey: ['ecdsa-sha2-nistp256'],
   },
+  /**
+   * CNSA 1.0 only (NSA advisory PP-26-4956, Appendix Table II). A server that
+   * offers none of these in a category fails to connect; that is the point.
+   * DH groups are 3072-bit or larger, so group14 (2048-bit) is excluded.
+   */
+  cnsa1: {
+    cipher: ['aes256-gcm@openssh.com', 'aes256-ctr'],
+    kex: ['ecdh-sha2-nistp384', 'diffie-hellman-group16-sha512', 'diffie-hellman-group18-sha512'],
+    hmac: ['hmac-sha2-512-etm@openssh.com', 'hmac-sha2-512'],
+    compress: ['none'],
+    serverHostKey: ['ecdsa-sha2-nistp384', 'rsa-sha2-512'],
+  },
+  /**
+   * Every algorithm in DEFAULT_SSH_ALGORITHMS, so it connects wherever the
+   * default does, plus diffie-hellman-group16/18-sha512 (CNSA-approved DH
+   * groups the default omits). Ordered strongest first, so a server that
+   * supports CNSA algorithms negotiates them:
+   *   1. CNSA 1.0 algorithms: ECDH/ECDSA on P-384 (then P-521), DH groups
+   *      of 8192/4096 bits with SHA-512, AES-256 (GCM before CTR), SHA-512
+   *      MACs (encrypt-then-MAC first), rsa-sha2-512.
+   *   2. Other modern algorithms: curve25519, ChaCha20-Poly1305, AES-128,
+   *      P-256, ed25519, SHA-256 MACs, rsa-sha2-256.
+   *   3. SHA-1 (group14-sha1 kex, hmac-sha1, ssh-rsa) and CBC last.
+   * When ssh2 gains ML-KEM key exchange (#673), those methods go first.
+   */
+  'strongest-first': {
+    cipher: [
+      'aes256-gcm@openssh.com',
+      'aes256-gcm',
+      'aes256-ctr',
+      'chacha20-poly1305@openssh.com',
+      'aes128-gcm@openssh.com',
+      'aes128-gcm',
+      'aes192-ctr',
+      'aes128-ctr',
+      'aes256-cbc',
+    ],
+    kex: [
+      'ecdh-sha2-nistp384',
+      'ecdh-sha2-nistp521',
+      'diffie-hellman-group18-sha512',
+      'diffie-hellman-group16-sha512',
+      'curve25519-sha256',
+      'curve25519-sha256@libssh.org',
+      'ecdh-sha2-nistp256',
+      'diffie-hellman-group-exchange-sha256',
+      'diffie-hellman-group14-sha256',
+      'diffie-hellman-group14-sha1',
+    ],
+    hmac: [
+      'hmac-sha2-512-etm@openssh.com',
+      'hmac-sha2-512',
+      'hmac-sha2-256-etm@openssh.com',
+      'hmac-sha2-256',
+      'hmac-sha1-etm@openssh.com',
+      'hmac-sha1',
+    ],
+    compress: ['none', 'zlib@openssh.com', 'zlib'],
+    serverHostKey: [
+      'ecdsa-sha2-nistp384',
+      'rsa-sha2-512',
+      'ecdsa-sha2-nistp521',
+      'ssh-ed25519',
+      'ecdsa-sha2-nistp256',
+      'rsa-sha2-256',
+      'ssh-rsa',
+    ],
+  },
+}
+
+/**
+ * Outcome of resolving an `ssh.algorithms` source that may name a preset.
+ * `warning` is set when a preset name was given but not recognized.
+ */
+export interface PresetResolution {
+  readonly algorithms: Partial<Algorithms> | undefined
+  readonly warning: string | undefined
+}
+
+const ALGORITHM_CATEGORIES: ReadonlyArray<keyof Algorithms> = [
+  'cipher',
+  'kex',
+  'hmac',
+  'compress',
+  'serverHostKey',
+]
+
+/**
+ * Copy a preset so callers can never mutate ALGORITHM_PRESETS.
+ * @pure
+ */
+function clonePreset(preset: Algorithms): Algorithms {
+  return {
+    cipher: [...preset.cipher],
+    kex: [...preset.kex],
+    hmac: [...preset.hmac],
+    compress: [...preset.compress],
+    serverHostKey: [...preset.serverHostKey],
+  }
+}
+
+/**
+ * Apply the one precedence rule shared by config.json and the environment:
+ * within a source, the preset supplies all five lists, and each explicit
+ * per-category list overrides the preset's list for that category. An
+ * unknown or non-string preset name is ignored with a warning.
+ * @param presetName - The preset value from the source (may be any JSON value)
+ * @param explicit - The per-category lists the same source sets explicitly
+ * @pure
+ */
+export function resolveAlgorithmPreset(
+  presetName: unknown,
+  explicit: Partial<Algorithms>
+): PresetResolution {
+  if (presetName === undefined) {
+    return { algorithms: undefined, warning: undefined }
+  }
+
+  const preset = typeof presetName === 'string' ? getAlgorithmPreset(presetName) : undefined
+  if (preset === undefined) {
+    const known = Object.keys(ALGORITHM_PRESETS).join(', ')
+    const shown = typeof presetName === 'string' ? presetName : typeof presetName
+    return {
+      algorithms: undefined,
+      warning: `unknown algorithm preset "${shown}" ignored; expected one of: ${known}`,
+    }
+  }
+
+  const merged = clonePreset(preset)
+  for (const category of ALGORITHM_CATEGORIES) {
+    // eslint-disable-next-line security/detect-object-injection -- category is from a fixed keyof list
+    const list = explicit[category]
+    if (list !== undefined) {
+      // eslint-disable-next-line security/detect-object-injection -- category is from a fixed keyof list
+      merged[category] = list
+    }
+  }
+  return { algorithms: merged, warning: undefined }
 }
 
 /**
  * Get algorithm preset by name
- * @param presetName - Name of the preset (modern, legacy, strict)
+ * @param presetName - Name of the preset (modern, legacy, strict, cnsa1, strongest-first)
  * @returns Algorithm configuration or undefined if not found
  * @pure
  */

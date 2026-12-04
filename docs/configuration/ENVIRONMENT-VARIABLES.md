@@ -439,13 +439,42 @@ You can configure SSH algorithms in two ways:
 
 | Variable | Values | Description |
 |----------|--------|-------------|
-| `WEBSSH2_SSH_ALGORITHMS_PRESET` | `modern`, `legacy`, `strict` | Use predefined algorithm sets |
+| `WEBSSH2_SSH_ALGORITHMS_PRESET` | `modern`, `legacy`, `strict`, `cnsa1`, `strongest-first` | Use predefined algorithm sets |
+
+The preset can also be set in `config.json` as `ssh.algorithms.preset` (see
+[CONFIG-JSON.md](./CONFIG-JSON.md#ssh-algorithm-presets-sshalgorithmspreset)).
+With no preset set, the default algorithm lists and their order don't change.
+An unknown preset name logs an `algorithm_preset_config_invalid` warning and
+is ignored; the server still starts.
 
 **Preset Details:**
 
 - **`modern`**: Strong algorithms for contemporary systems
-- **`legacy`**: Compatible with older SSH implementations  
-- **`strict`**: Only the most secure algorithms
+- **`legacy`**: Compatible with older SSH implementations
+- **`strict`**: A minimal set: P-256 ECDH and ECDSA, AES-256-GCM and
+  HMAC-SHA-256. It is not strict in CNSA terms (CNSA 1.0 requires P-384);
+  use `cnsa1` for that.
+- **`cnsa1`**: CNSA 1.0 algorithms only (NSA advisory PP-26-4956, Appendix
+  Table II):
+  - kex: `ecdh-sha2-nistp384`, `diffie-hellman-group16-sha512`,
+    `diffie-hellman-group18-sha512` (3072-bit minimum, so no group14)
+  - cipher: `aes256-gcm@openssh.com`, `aes256-ctr`
+  - hmac: `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-512`
+  - serverHostKey: `ecdsa-sha2-nistp384`, `rsa-sha2-512`
+  - compress: `none`
+
+  A server that offers none of these in a category fails to connect, by
+  design.
+- **`strongest-first`**: every algorithm the default allows, plus
+  `diffie-hellman-group16-sha512` and `diffie-hellman-group18-sha512`, so it
+  connects wherever the default does. The lists are ordered strongest first:
+  CNSA algorithms (P-384 and P-521, DH group 18 and 16, AES-256-GCM, SHA-512
+  MACs, P-384 ECDSA, `rsa-sha2-512`) ahead of the rest, SHA-1 and CBC last.
+  A server that supports CNSA algorithms negotiates them. Because host key
+  algorithms are reordered too, a server with several host keys may present
+  a different one than under the default (for example, RSA instead of
+  Ed25519). Host key verification stores keys per algorithm, so it treats
+  that key as unknown and applies `unknownKeyAction`.
 
 #### Option 2: Individual Algorithm Arrays
 
@@ -460,6 +489,12 @@ You can configure SSH algorithms in two ways:
 #### Algorithm Precedence
 
 **Individual algorithm settings override preset values.** When both a preset and individual algorithm variables are specified, the preset is applied first as a baseline, then individual settings override specific algorithm types.
+
+The same rule applies in `config.json`: a per-category list set beside
+`ssh.algorithms.preset` overrides that category of the preset. Between the
+two sources, environment variables win as usual: an environment preset
+replaces all five lists from `config.json`, and an individual environment
+variable replaces its one category, whichever source set the preset.
 
 This allows you to extend presets with additional algorithms for legacy compatibility:
 

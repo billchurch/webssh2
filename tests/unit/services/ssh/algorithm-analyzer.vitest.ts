@@ -24,6 +24,7 @@ import {
   createModernClientSet,
   type AlgorithmSet
 } from './algorithm-test-fixtures.js'
+import { ALGORITHM_PRESETS } from '../../../../app/config/algorithm-presets.js'
 
 describe('findCommonAlgorithms', () => {
   it('returns empty array when no common algorithms', () => {
@@ -316,5 +317,37 @@ describe('Integration: realistic algorithm mismatch scenarios', () => {
     for (const category of analysis.categories) {
       expect(category.hasMatch).toBe(true)
     }
+  })
+})
+
+describe('cnsa1 preset mismatch (issue #674)', () => {
+  const cnsa1 = ALGORITHM_PRESETS['cnsa1']
+  const cnsa1Client: AlgorithmSet = {
+    kex: [...(cnsa1?.kex ?? [])],
+    serverHostKey: [...(cnsa1?.serverHostKey ?? [])],
+    cipher: [...(cnsa1?.cipher ?? [])],
+    mac: [...(cnsa1?.hmac ?? [])],
+    compress: [...(cnsa1?.compress ?? [])]
+  }
+
+  it('reports the key exchange a P-256 server cannot meet', () => {
+    const analysis = analyzeAlgorithms(cnsa1Client, createStrictServerSet())
+
+    expect(analysis.hasAnyMismatch).toBe(true)
+    const kex = analysis.categories.find(c => c.category === 'kex')
+    expect(kex?.hasMatch).toBe(false)
+    expect(kex?.clientOnly).toEqual(cnsa1?.kex)
+    expect(kex?.serverOnly).toEqual(['ecdh-sha2-nistp256', 'curve25519-sha256'])
+  })
+
+  it('suggests only from the presets it suggested before cnsa1 existed', () => {
+    const analysis = analyzeAlgorithms(cnsa1Client, createStrictServerSet())
+    expect(['strict', 'modern', 'legacy', null]).toContain(analysis.suggestedPreset)
+  })
+
+  it('never suggests cnsa1 or strongest-first', () => {
+    const cnsaServer = { ...cnsa1Client }
+    expect(suggestPreset(cnsaServer)).not.toBe('cnsa1')
+    expect(suggestPreset(cnsaServer)).not.toBe('strongest-first')
   })
 })

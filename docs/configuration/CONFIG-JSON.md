@@ -525,6 +525,60 @@ Notes:
 - Keys must still match `^[A-Z][A-Z0-9_]*$` and values must not contain `; & | \` $` characters.
 - A safety cap limits forwarding to the first 50 pairs.
 
+### SSH Algorithm Presets (`ssh.algorithms.preset`)
+
+`ssh.algorithms.preset` names a predefined set of SSH algorithms, the same
+presets as `WEBSSH2_SSH_ALGORITHMS_PRESET`: `modern`, `legacy`, `strict`,
+`cnsa1` and `strongest-first`. It is unset by default, and with no preset the
+algorithm lists and their order don't change.
+
+```json
+{
+  "ssh": {
+    "algorithms": {
+      "preset": "cnsa1"
+    }
+  }
+}
+```
+
+- **`cnsa1`** allows CNSA 1.0 algorithms only (NSA advisory PP-26-4956,
+  Appendix Table II): `ecdh-sha2-nistp384`, `diffie-hellman-group16-sha512`
+  and `diffie-hellman-group18-sha512` key exchange; `aes256-gcm@openssh.com`
+  and `aes256-ctr`; `hmac-sha2-512-etm@openssh.com` and `hmac-sha2-512`;
+  `ecdsa-sha2-nistp384` and `rsa-sha2-512` host keys; no compression. A
+  server without any of these in a category fails to connect, by design.
+- **`strongest-first`** keeps every default algorithm, adds DH groups 16 and
+  18, and orders each list strongest first: CNSA algorithms ahead of the
+  rest, SHA-1 and CBC last. It connects wherever the default does, and
+  negotiates CNSA algorithms where the server offers them.
+- **`strict`** is P-256 only, so it isn't strict in CNSA terms; use `cnsa1`.
+
+**Precedence.** The preset supplies all five lists (`cipher`, `kex`, `hmac`,
+`compress`, `serverHostKey`); a list set beside it overrides that one
+category:
+
+```json
+{
+  "ssh": {
+    "algorithms": {
+      "preset": "cnsa1",
+      "serverHostKey": ["ecdsa-sha2-nistp384"]
+    }
+  }
+}
+```
+
+Environment variables override `config.json` as usual:
+`WEBSSH2_SSH_ALGORITHMS_PRESET` replaces all five lists, and a per-category
+variable such as `WEBSSH2_SSH_ALGORITHMS_KEX` replaces its one category. See
+[ENVIRONMENT-VARIABLES.md](./ENVIRONMENT-VARIABLES.md#ssh-algorithms).
+
+An unknown preset name (or a value that isn't a string) logs an
+`algorithm_preset_config_invalid` warning and is ignored: any lists set
+beside it still apply, and the rest fall back to the defaults. Startup
+continues.
+
 ### Basic Auth Allowed Hosts (`ssh.basicAuthAllowedHosts`)
 
 A browser resends cached HTTP Basic Auth credentials on every request to
