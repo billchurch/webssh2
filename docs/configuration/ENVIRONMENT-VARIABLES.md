@@ -187,7 +187,7 @@ These defaults are only used for the configured `WEBSSH2_SSH_HOST` and `WEBSSH2_
 |----------|------|---------|-------------|
 | `WEBSSH2_SSH_HOSTKEY_ENABLED` | boolean | `false` | Enable or disable SSH host key verification |
 | `WEBSSH2_SSH_HOSTKEY_MODE` | string | `hybrid` | Verification mode: `server`, `client`, or `hybrid` |
-| `WEBSSH2_SSH_HOSTKEY_UNKNOWN_ACTION` | string | `prompt` | Action for unknown keys: `prompt`, `alert`, or `reject` |
+| `WEBSSH2_SSH_HOSTKEY_UNKNOWN_ACTION` | string | `prompt` | Action for unknown keys: `prompt`, `alert`, or `reject`. Applies only when the client store is disabled (`server` mode); with the client store enabled, the browser prompts the user |
 | `WEBSSH2_SSH_HOSTKEY_DB_PATH` | string | `/data/hostkeys.db` | Path to the SQLite host key database (opened read-only by the app) |
 | `WEBSSH2_SSH_HOSTKEY_SERVER_ENABLED` | boolean | *(from mode)* | Override: enable/disable server-side SQLite store |
 | `WEBSSH2_SSH_HOSTKEY_CLIENT_ENABLED` | boolean | *(from mode)* | Override: enable/disable client-side browser store |
@@ -472,8 +472,9 @@ is ignored; the server still starts.
   the rest, `ssh-rsa` last. That host-key order is its only difference from
   the default. A server with several host keys may present a different one
   than under the default (for example, RSA instead of Ed25519). Host key
-  verification stores keys per algorithm, so it treats that key as unknown
-  and applies `unknownKeyAction`.
+  verification stores keys per algorithm, so it treats that key as unknown:
+  the browser prompts for it when the client store is enabled, and
+  `unknownKeyAction` applies when it isn't.
 
 #### Option 2: Individual Algorithm Arrays
 

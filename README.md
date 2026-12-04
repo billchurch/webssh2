@@ -224,7 +224,7 @@ The `mode` setting is a shorthand that controls which key stores are active. Exp
 
 ### Unknown Key Actions
 
-When a host key is not found in any enabled store, the `unknownKeyAction` setting determines what happens:
+When the server store doesn't have a host key and the client store is disabled (`server` mode, or `clientStore.enabled: false`), the `unknownKeyAction` setting determines what happens. With the client store enabled (`hybrid` and `client` modes), the server always hands an unknown key to the browser, which prompts the user to accept or reject it; `unknownKeyAction` has no effect there.
 
 | Action | Behavior |
 |--------|----------|
