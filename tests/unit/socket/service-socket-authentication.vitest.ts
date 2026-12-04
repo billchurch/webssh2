@@ -36,7 +36,8 @@ const createStubPipeline = (): { pipeline: UnifiedAuthPipeline; store: Record<st
     setManualCredentials: vi.fn((login: SshLogin) => {
       storedCredentials = login
     }),
-    getCredentials: vi.fn(() => storedCredentials)
+    getCredentials: vi.fn(() => storedCredentials),
+    getWithheldCredentialSource: vi.fn(() => null)
   }
 
   return { pipeline: pipeline as UnifiedAuthPipeline, store: { get: () => storedCredentials } }

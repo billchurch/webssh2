@@ -77,7 +77,7 @@ export class ServiceSocketAdapter {
     private readonly services: Services,
     private readonly protocol: ProtocolType = 'ssh'
   ) {
-    this.authPipeline = new UnifiedAuthPipeline(socket.request, config)
+    this.authPipeline = new UnifiedAuthPipeline(socket.request, config, protocol)
 
     const state = createAdapterSharedState()
     const clientDetails = extractClientDetails(socket)

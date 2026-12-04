@@ -257,7 +257,11 @@ export function buildTempConfig(
   Object.assign(tempConfig, buildConnectionMode(opts))
   // Default term first; a session-supplied ssh fragment overwrites it wholesale.
   Object.assign(tempConfig, buildTermConfig(cfg, isTelnet))
-  Object.assign(tempConfig, buildSshCredentials(req.session, req, cfg.ssh.term))
+  // Session credentials are SSH-only: a telnet page never auto-connects
+  // with them, nor takes the stored SSH target
+  if (!isTelnet) {
+    Object.assign(tempConfig, buildSshCredentials(req.session, req, cfg.ssh.term))
+  }
   Object.assign(tempConfig, buildHeaderConfig(cfg, req.session))
   Object.assign(tempConfig, buildTerminalConfig(cfg))
   if (!isTelnet) {

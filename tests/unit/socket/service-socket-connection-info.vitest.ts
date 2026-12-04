@@ -76,7 +76,8 @@ function setup(options: {
     setManualCredentials: vi.fn((login: SshLogin) => {
       stored = login
     }),
-    getCredentials: vi.fn(() => stored)
+    getCredentials: vi.fn(() => stored),
+    getWithheldCredentialSource: vi.fn(() => null)
   } as unknown as UnifiedAuthPipeline
   const socket = {
     id: 'socket-1',

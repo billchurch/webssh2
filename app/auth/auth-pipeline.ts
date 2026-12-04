@@ -7,6 +7,7 @@ import type { SshLogin } from '../validation/ssh-target.js'
 import { maskSensitive } from '../utils/data-masker.js'
 import type { Config } from '../types/config.js'
 import type { AuthSession } from './auth-utils.js'
+import type { ProtocolType } from '../services/interfaces.js'
 import { isConfigCredentialSource, isConfiguredSshTarget } from '../middleware/auth-processor.js'
 import { isBasicAuthTargetAllowed } from './basic-auth-target.js'
 import { parseStoredLogin } from './providers/stored-login.js'
@@ -22,6 +23,12 @@ export type { AuthProvider, AuthMethod } from './providers/index.js'
 
 const debug = createNamespacedDebug('auth-pipeline')
 
+/**
+ * Where credentials an HTTP route stored in the session came from: Basic
+ * Auth, server config (ssh.user.*), or a POST body (SSO form or headers)
+ */
+export type SessionCredentialSource = 'basicAuth' | 'config' | 'post'
+
 type ExtendedRequest = IncomingMessage & {
   session?: AuthSession
   res?: unknown
@@ -33,10 +40,12 @@ type ExtendedRequest = IncomingMessage & {
  */
 export class UnifiedAuthPipeline {
   private provider: AuthProvider | null = null
+  private withheldSource: SessionCredentialSource | null = null
 
   constructor(
     private readonly req: ExtendedRequest,
-    private readonly config: Config
+    private readonly config: Config,
+    private readonly protocol: ProtocolType = 'ssh'
   ) {
     this.detectAuthProvider()
   }
@@ -49,6 +58,17 @@ export class UnifiedAuthPipeline {
     // This ensures fresh credentials are prompted instead of reusing cached failed ones
     if (this.req.session?.authFailed === true) {
       debug('Skipping Basic Auth due to recent auth failure, using Manual Auth provider')
+      this.provider = new ManualAuthProvider()
+      return
+    }
+
+    // Session credentials are only ever stored by the SSH routes, for SSH.
+    // The telnet namespace never logs in with them: it asks the user.
+    if (this.protocol === 'telnet') {
+      this.withheldSource = this.storedCredentialSource()
+      if (this.withheldSource !== null) {
+        debug('Withholding %s session credentials from telnet, using Manual Auth provider', this.withheldSource)
+      }
       this.provider = new ManualAuthProvider()
       return
     }
@@ -88,6 +108,25 @@ export class UnifiedAuthPipeline {
     this.provider = new ManualAuthProvider()
   }
 
+  /**
+   * The source of the session's stored credentials, or null when the
+   * session holds none that a provider would auto-connect with
+   */
+  private storedCredentialSource(): SessionCredentialSource | null {
+    const session = this.req.session
+    const creds = session?.sshCredentials
+    if (session === undefined || creds == null) {
+      return null
+    }
+    if (isConfigCredentialSource(creds)) {
+      return 'config'
+    }
+    if (session.usedBasicAuth === true) {
+      return 'basicAuth'
+    }
+    return session.authMethod === 'POST' ? 'post' : null
+  }
+
   private hasUnpinnedConfigCredentials(): boolean {
     const creds = this.req.session?.sshCredentials
     if (creds == null || !isConfigCredentialSource(creds)) {
@@ -104,6 +143,14 @@ export class UnifiedAuthPipeline {
     }
     const login = parseStoredLogin(creds, this.config)
     return login !== null && !isBasicAuthTargetAllowed(this.config, login.target.host, login.target.port)
+  }
+
+  /**
+   * The source of session credentials this pipeline refused to use for the
+   * socket's protocol, or null when none were withheld
+   */
+  getWithheldCredentialSource(): SessionCredentialSource | null {
+    return this.withheldSource
   }
 
   /**

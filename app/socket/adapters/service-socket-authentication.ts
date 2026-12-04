@@ -84,6 +84,7 @@ export class ServiceSocketAuthentication {
 
     debug(`Checking initial auth state for client ${socket.id}`)
     this.context.state.requestedKeyboardInteractive = false
+    this.logWithheldSessionCredentials()
 
     if (authPipeline.isAuthenticated()) {
       const login = authPipeline.getCredentials()
@@ -112,6 +113,29 @@ export class ServiceSocketAuthentication {
     }
 
     this.requestAuthentication()
+  }
+
+  /**
+   * Log that the auth pipeline refused to auto-connect with credentials an
+   * HTTP route stored in the session (telnet never uses them). Logs the
+   * source only, never the username, password or stored target.
+   */
+  private logWithheldSessionCredentials(): void {
+    const source = this.context.authPipeline.getWithheldCredentialSource()
+    if (source === null) {
+      return
+    }
+    emitSocketLog(
+      this.context,
+      'warn',
+      'policy_block',
+      'Session credentials withheld from telnet; prompting for credentials',
+      {
+        status: 'failure',
+        reason: 'session_credentials_withheld',
+        data: { protocol: this.context.protocol, credentialSource: source }
+      }
+    )
   }
 
   requestAuthentication(): void {

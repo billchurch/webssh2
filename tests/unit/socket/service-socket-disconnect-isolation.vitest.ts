@@ -54,7 +54,8 @@ const stubPipeline = (): UnifiedAuthPipeline => {
     setManualCredentials: vi.fn((login: SshLogin) => {
       stored = login
     }),
-    getCredentials: vi.fn(() => stored)
+    getCredentials: vi.fn(() => stored),
+    getWithheldCredentialSource: vi.fn(() => null)
   }
   return pipeline as UnifiedAuthPipeline
 }

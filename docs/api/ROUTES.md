@@ -311,6 +311,7 @@ fetch('/ssh', {
 - **Features:**
   - SSO form submission for telnet connections
   - Same integration patterns as SSH POST auth
+  - Credentials are never kept for a telnet auto-login: the telnet connection always prompts for them, and it never uses credentials the SSH routes kept in the session (see [Telnet Configuration](../configuration/CONFIG-JSON.md#telnet-configuration))
 
 #### Request Body
 

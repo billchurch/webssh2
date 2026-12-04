@@ -1209,6 +1209,8 @@ WebSSH2 includes optional telnet support for connecting to legacy devices and sy
 
 > **Security:** Empty `ssh.allowedSubnets` / `telnet.allowedSubnets` lists allow connections to ANY host (open proxy / SSRF exposure) and the server logs a startup warning until they are restricted. See [Default security posture](../../SECURITY.md#default-security-posture).
 
+> **Telnet always asks for credentials.** Credentials kept in the browser session by the SSH routes (HTTP Basic Auth on `/ssh/host/:host`, `ssh.user.*` from the config, or a `POST /ssh` login) are for SSH only. A telnet page never connects on load with them and never shows the stored SSH host; the telnet connection prompts for a username and password, and only what the user types is sent. When a session holds such credentials, the server logs a `policy_block` event with `reason: "session_credentials_withheld"` and the credential source (`basicAuth`, `config` or `post`), never the username, password or host.
+
 > `lockedHost`/`lockedPort` (set when a page is opened at `/ssh/host/:host`) are a browser convenience, not a security boundary: the server does not enforce them. Server-configured credentials are pinned to `ssh.host`/`ssh.port` ([#586](https://github.com/billchurch/webssh2/issues/586)), Basic Auth credentials auto-connect only to the targets `ssh.basicAuthAllowedHosts` allows, and `allowedSubnets` is the access control once it is set (empty, the default, allows any host).
 
 #### Default Telnet Configuration

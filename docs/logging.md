@@ -120,7 +120,7 @@ Configure it in [CONFIG-JSON.md](./configuration/CONFIG-JSON.md#ssh-algorithm-au
 
 | Event | Description |
 | --- | --- |
-| `policy_block` | Action denied by security policy |
+| `policy_block` | Action denied by security policy. `reason: "session_credentials_withheld"`: a telnet socket did not use the SSH credentials kept in the session and prompted instead; `data.credentialSource` is `basicAuth`, `config` or `post` |
 | `csp_violation` | Content-Security-Policy violation report received at `/ssh/csp-report` (report-only or enforce mode); rate-limited; logged at warn level |
 | `error` | Unexpected system failure (include `error_code` and `reason`) |
 | `socket_payload_invalid` | Client socket event payload failed validation and was rejected; `data.socket_event` names the event, `reason` the validation error (never the payload) |
