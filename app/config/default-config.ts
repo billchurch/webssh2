@@ -128,6 +128,7 @@ export const DEFAULT_CONFIG_BASE: Omit<Config, 'session'> & { session: Omit<Conf
         enabled: true,
       },
     },
+    algorithmAudit: { enabled: false },
   },
   header: { text: null, background: null },
   options: {
@@ -224,6 +225,9 @@ function buildSshConfig(): Config['ssh'] {
   }
   if (base.sftp !== undefined) {
     result.sftp = cloneSftpConfig(base.sftp)
+  }
+  if (base.algorithmAudit !== undefined) {
+    result.algorithmAudit = { enabled: base.algorithmAudit.enabled }
   }
 
   return result

@@ -1,4 +1,4 @@
-import type { Client } from 'ssh2'
+import type { Client, NegotiatedAlgorithms } from 'ssh2'
 import type { SSHConfig, SSHConnection } from '../interfaces.js'
 import type { ConnectionPool } from './connection-pool.js'
 import type { SessionStore } from '../../state/store.js'
@@ -6,6 +6,8 @@ import type { LogStatus } from '../../logging/log-context.js'
 import type { ConnectionLogger } from './connection-logger.js'
 import type { AlgorithmCapture, CapturedAlgorithms } from './algorithm-capture.js'
 import { normalizeSSHErrorMessage } from './error-normalizer.js'
+import type { AlgorithmAuditConfig } from '../../types/config.js'
+import { auditNegotiatedAlgorithms } from './algorithm-audit.js'
 
 type DebugLogger = (message?: unknown, ...params: unknown[]) => void
 
@@ -22,6 +24,8 @@ export interface ConnectionHandlerDependencies {
   readonly connectionLogger: ConnectionLogger
   readonly debug: DebugLogger
   readonly algorithmCapture?: AlgorithmCapture | null
+  /** ssh.algorithmAudit; the handshake event is logged only when enabled */
+  readonly algorithmAudit?: AlgorithmAuditConfig | undefined
 }
 
 export interface RegisterConnectionHandlersInput {
@@ -45,6 +49,37 @@ export function registerConnectionHandlers(
   input.client.on('ready', createReadyHandler(deps, input))
   input.client.on('error', createErrorHandler(deps, input))
   input.client.on('close', createCloseHandler(deps, input))
+  if (deps.algorithmAudit?.enabled === true) {
+    // The initial handshake only: a rekey renegotiates from the same lists
+    input.client.once('handshake', createHandshakeHandler(deps, input, deps.algorithmAudit))
+  }
+}
+
+function createHandshakeHandler(
+  deps: ConnectionHandlerDependencies,
+  input: RegisterConnectionHandlersInput,
+  audit: AlgorithmAuditConfig
+): (negotiated: NegotiatedAlgorithms) => void {
+  return (negotiated) => {
+    const outcome = auditNegotiatedAlgorithms(negotiated, audit.profile)
+    if (!outcome.ok) {
+      deps.debug('Negotiated algorithms not logged:', outcome.error)
+      return
+    }
+    const { level, message, data } = outcome.value
+    deps.connectionLogger.log(
+      deps.connectionLogger.baseFromConnection(input.connection),
+      level,
+      'ssh_algorithms_negotiated',
+      message,
+      {
+        connectionId: input.connection.id,
+        status: 'success',
+        reason: level === 'warn' ? 'algorithms_out_of_profile' : undefined,
+        data
+      }
+    )
+  }
 }
 
 function createReadyHandler(

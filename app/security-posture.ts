@@ -12,9 +12,12 @@ export interface SecurityPostureWarning {
     | 'csp_not_enforced'
     | 'csp_disabled'
     | 'csp_connect_src_wildcard'
+    | 'ssh_weak_algorithms_allowed'
   readonly configKey: string
   readonly message: string
   readonly remediation: string
+  /** The algorithms a ssh_weak_algorithms_allowed warning names */
+  readonly algorithms?: readonly string[]
 }
 
 // Structural view of the fields this audit inspects. Everything is optional
@@ -23,6 +26,12 @@ interface SecurityPostureView {
   readonly ssh?: {
     readonly hostKeyVerification?: { readonly enabled?: boolean }
     readonly allowedSubnets?: readonly string[]
+    readonly algorithms?: {
+      readonly kex?: readonly string[]
+      readonly serverHostKey?: readonly string[]
+      readonly cipher?: readonly string[]
+      readonly hmac?: readonly string[]
+    }
   }
   readonly telnet?: {
     readonly enabled?: boolean
@@ -100,6 +109,46 @@ const CSP_CONNECT_WILDCARD_WARNING: SecurityPostureWarning = {
     'origins to csp.connectSrc. See SECURITY.md.'
 }
 
+// SHA-1 key exchange, host key signatures and MACs, and CBC-mode ciphers
+const isSha1Kex = (name: string): boolean => name.endsWith('-sha1')
+const isSha1HostKey = (name: string): boolean => name === 'ssh-rsa' || name === 'ssh-dss'
+const isSha1Mac = (name: string): boolean => name.startsWith('hmac-sha1')
+const isCbcCipher = (name: string): boolean => name.includes('-cbc')
+
+/**
+ * The SHA-1 and CBC algorithms the effective ssh.algorithms lists allow,
+ * in kex, host key, cipher, MAC order.
+ * @pure
+ */
+export function findWeakAlgorithms(algorithms: {
+  readonly kex?: readonly string[]
+  readonly serverHostKey?: readonly string[]
+  readonly cipher?: readonly string[]
+  readonly hmac?: readonly string[]
+}): string[] {
+  return [
+    ...(algorithms.kex ?? []).filter(isSha1Kex),
+    ...(algorithms.serverHostKey ?? []).filter(isSha1HostKey),
+    ...(algorithms.cipher ?? []).filter(isCbcCipher),
+    ...(algorithms.hmac ?? []).filter(isSha1Mac)
+  ]
+}
+
+function weakAlgorithmsWarning(weak: readonly string[]): SecurityPostureWarning {
+  return {
+    check: 'ssh_weak_algorithms_allowed',
+    configKey: 'ssh.algorithms',
+    message:
+      'SECURITY WARNING: the SSH algorithm lists allow SHA-1 or CBC algorithms, ' +
+      `which a server offering nothing stronger will negotiate: ${weak.join(', ')}.`,
+    remediation:
+      'Remove them from ssh.algorithms, or set ssh.algorithms.preset ' +
+      '(WEBSSH2_SSH_ALGORITHMS_PRESET) to cnsa1. To see which servers still ' +
+      'negotiate them, enable ssh.algorithmAudit (docs/logging.md).',
+    algorithms: [...weak]
+  }
+}
+
 function isSubnetListEmpty(subnets: readonly string[] | undefined): boolean {
   return subnets === undefined || subnets.filter((s) => s.trim().length > 0).length === 0
 }
@@ -124,6 +173,11 @@ export function auditSecurityPosture(config: Config): SecurityPostureWarning[] {
     warnings.push(CSP_DISABLED_WARNING)
   } else if (view.csp?.mode === 'report-only') {
     warnings.push(CSP_NOT_ENFORCED_WARNING)
+  }
+
+  const weak = findWeakAlgorithms(view.ssh?.algorithms ?? {})
+  if (weak.length > 0) {
+    warnings.push(weakAlgorithmsWarning(weak))
   }
 
   const origins = view.http?.origins ?? []

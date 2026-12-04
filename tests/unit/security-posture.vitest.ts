@@ -5,6 +5,8 @@ import { describe, it, expect } from 'vitest'
 import { createDefaultConfig } from '../../app/config/config-processor.js'
 import { auditSecurityPosture, type SecurityPostureWarning } from '../../app/security-posture.js'
 import type { Config } from '../../app/types/config.js'
+import { ALGORITHM_PRESETS } from '../../app/config/algorithm-presets.js'
+import { findWeakAlgorithms } from '../../app/security-posture.js'
 import { TEST_SUBNETS } from '../test-constants.js'
 
 function findWarning(
@@ -23,14 +25,19 @@ function createHardenedConfig(): Config {
   }
   config.csp.mode = 'enforce'
   config.http.origins = ['gw.example:443']
+  const cnsa1 = ALGORITHM_PRESETS['cnsa1']
+  if (cnsa1 !== undefined) {
+    config.ssh.algorithms = { ...cnsa1 }
+  }
   return config
 }
 
 describe('auditSecurityPosture', () => {
-  it('flags host key verification, ssh subnets, and non-enforced CSP on the default config', () => {
+  it('flags host key verification, ssh subnets, non-enforced CSP and weak algorithms on the default config', () => {
     const warnings = auditSecurityPosture(createDefaultConfig())
 
-    expect(warnings).toHaveLength(3)
+    expect(warnings).toHaveLength(4)
+    expect(findWarning(warnings, 'ssh_weak_algorithms_allowed')).toBeDefined()
     expect(findWarning(warnings, 'host_key_verification_disabled')).toBeDefined()
     expect(findWarning(warnings, 'ssh_allowed_subnets_empty')).toBeDefined()
     expect(findWarning(warnings, 'csp_not_enforced')).toBeDefined()
@@ -227,5 +234,55 @@ describe('csp posture warnings', () => {
     const warnings = auditSecurityPosture(config)
 
     expect(warnings.some((w) => w.check === 'csp_connect_src_wildcard')).toBe(false)
+  })
+})
+
+describe('weak SSH algorithm posture', () => {
+  it('names each SHA-1 and CBC algorithm the default lists allow', () => {
+    const warning = findWarning(
+      auditSecurityPosture(createDefaultConfig()),
+      'ssh_weak_algorithms_allowed'
+    )
+
+    expect(warning?.configKey).toBe('ssh.algorithms')
+    expect(warning?.algorithms).toEqual(
+      expect.arrayContaining(['diffie-hellman-group14-sha1', 'ssh-rsa', 'aes256-cbc', 'hmac-sha1'])
+    )
+    for (const name of warning?.algorithms ?? []) {
+      expect(warning?.message).toContain(name)
+    }
+  })
+
+  it('finds SHA-1 kex, host keys and MACs and CBC ciphers, in that order', () => {
+    expect(
+      findWeakAlgorithms({
+        kex: ['curve25519-sha256', 'diffie-hellman-group14-sha1', 'diffie-hellman-group1-sha1'],
+        serverHostKey: ['ssh-ed25519', 'ssh-rsa', 'ssh-dss', 'rsa-sha2-512'],
+        cipher: ['aes256-gcm@openssh.com', 'aes128-cbc', '3des-cbc'],
+        hmac: ['hmac-sha2-256', 'hmac-sha1', 'hmac-sha1-etm@openssh.com']
+      })
+    ).toEqual([
+      'diffie-hellman-group14-sha1',
+      'diffie-hellman-group1-sha1',
+      'ssh-rsa',
+      'ssh-dss',
+      'aes128-cbc',
+      '3des-cbc',
+      'hmac-sha1',
+      'hmac-sha1-etm@openssh.com'
+    ])
+  })
+
+  it('does not flag the cnsa1 preset', () => {
+    const cnsa1 = ALGORITHM_PRESETS['cnsa1']
+    expect(cnsa1).toBeDefined()
+    expect(findWeakAlgorithms(cnsa1 ?? {})).toEqual([])
+  })
+
+  it('does not change the algorithm lists', () => {
+    const config = createDefaultConfig()
+    const before = structuredClone(config.ssh.algorithms)
+    auditSecurityPosture(config)
+    expect(config.ssh.algorithms).toEqual(before)
   })
 })
