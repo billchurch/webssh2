@@ -8,18 +8,25 @@ import {
   type StructuredLoggerOptions,
   type StructuredLogger
 } from './logging/structured-logger.js'
-import { createStdoutTransport, type LogTransport } from './logging/stdout-transport.js'
-import { createCompositeTransport, createNoopTransport } from './logging/composite-transport.js'
-import { createLevelFilteredTransport } from './logging/transport-filters.js'
-import { createSyslogTransport } from './logging/syslog-transport.js'
+import { buildLogTransport as buildTransport, shutdownLogSinks } from './logging/log-sinks.js'
+import { createRateLimitBucketStore } from './logging/rate-limit-store.js'
+import type { Result } from './types/result.js'
 import type { LogContext } from './logging/log-context.js'
 import type { Config, LoggingConfig } from './types/config.js'
 import type { SecurityPostureWarning } from './security-posture.js'
 import type { ExtractedCspReport } from './security/csp-report.js'
 
+/**
+ * Rate-limit buckets for `logging.controls.rateLimit`, shared by every
+ * logger and keyed by rule and client address, so that a new socket does not
+ * start with a new allowance. Bounded (least recently used entries go first).
+ */
+const sharedRateLimitStore = createRateLimitBucketStore()
+
 let defaultStructuredLogger = createStructuredLogger({
   namespace: 'webssh2:app',
-  minimumLevel: 'info'
+  minimumLevel: 'info',
+  rateLimitStore: sharedRateLimitStore
 })
 
 export interface AppStructuredLoggerOptions extends StructuredLoggerOptions {
@@ -56,6 +63,7 @@ export function createAppStructuredLogger(
     namespace,
     ...(minimumLevel === undefined ? {} : { minimumLevel }),
     ...(controls === undefined ? {} : { controls }),
+    rateLimitStore: options.rateLimitStore ?? sharedRateLimitStore,
     transport
   })
 }
@@ -352,86 +360,25 @@ export function applyLoggingConfiguration(logging?: LoggingConfig): void {
     namespace: logging?.namespace ?? 'webssh2:app',
     minimumLevel: logging?.minimumLevel ?? 'info',
     ...(logging?.controls === undefined ? {} : { controls: logging.controls }),
+    rateLimitStore: sharedRateLimitStore,
     transport: buildTransport({
       ...(logging === undefined ? {} : { loggingConfig: logging })
     })
   })
 }
 
+/**
+ * Closes the process's log sinks (the syslog connection and its timers) and
+ * clears the shared rate-limit state. Call it once, when the server shuts
+ * down.
+ */
+export function shutdownLogging(): Result<void> {
+  sharedRateLimitStore.clear()
+  return shutdownLogSinks()
+}
+
 export { createStructuredLogger } from './logging/structured-logger.js'
 export type { StructuredLogger, StructuredLoggerOptions, StructuredLoggerMetrics } from './logging/structured-logger.js'
-
-interface BuildTransportOptions {
-  readonly loggingConfig?: LoggingConfig
-  readonly customTransport?: LogTransport
-}
-
-function buildTransport(options: BuildTransportOptions): LogTransport {
-  const transports: LogTransport[] = []
-
-  if (options.customTransport !== undefined) {
-    transports.push(options.customTransport)
-  }
-
-  const stdoutTransport = createStdoutTransportIfEnabled(options.loggingConfig?.stdout)
-  if (stdoutTransport !== undefined) {
-    transports.push(stdoutTransport)
-  }
-
-  const syslogTransport = createSyslogTransportIfEnabled(options.loggingConfig?.syslog)
-  if (syslogTransport !== undefined) {
-    transports.push(syslogTransport)
-  }
-
-  if (transports.length === 0) {
-    return createNoopTransport()
-  }
-
-  return createCompositeTransport(transports)
-}
-
-function createStdoutTransportIfEnabled(config: LoggingConfig['stdout'] | undefined): LogTransport | undefined {
-  if (config?.enabled === false) {
-    return undefined
-  }
-
-  let transport: LogTransport = createStdoutTransport()
-  if (config?.minimumLevel !== undefined) {
-    transport = createLevelFilteredTransport(transport, config.minimumLevel)
-  }
-  return transport
-}
-
-function createSyslogTransportIfEnabled(
-  config: LoggingConfig['syslog'] | undefined
-): LogTransport | undefined {
-  if (config?.enabled !== true) {
-    return undefined
-  }
-
-  if (config.host === undefined || config.port === undefined) {
-    process.stderr.write('Syslog transport disabled: host and port are required\n')
-    return undefined
-  }
-
-  const transportResult = createSyslogTransport({
-    host: config.host,
-    port: config.port,
-    ...(config.appName === undefined ? {} : { appName: config.appName }),
-    ...(config.enterpriseId === undefined ? {} : { enterpriseId: config.enterpriseId }),
-    ...(config.bufferSize === undefined ? {} : { bufferSize: config.bufferSize }),
-    ...(config.flushIntervalMs === undefined ? {} : { flushIntervalMs: config.flushIntervalMs }),
-    ...(config.includeJson === undefined ? {} : { includeJson: config.includeJson }),
-    ...(config.tls === undefined ? {} : { tls: config.tls })
-  })
-
-  if (transportResult.ok) {
-    return transportResult.value
-  }
-
-  process.stderr.write(`Syslog transport disabled: ${transportResult.error.message}\n`)
-  return undefined
-}
 
 function resolveNamespace(
   explicit: StructuredLoggerOptions['namespace'],

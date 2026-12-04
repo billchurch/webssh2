@@ -175,7 +175,8 @@ Event payloads should be defined in TypeScript using discriminated unions so the
 2. **Syslog transport (optional)**
    - Implements RFC 5424 structured data, with TLS per RFC 5425 and octet-counted framing per RFC 6587.
    - Adds structured data block `[webssh2@<enterprise-id> ...]` with high-signal attributes.
-   - Reconnects with exponential backoff and surfaces health via metrics.
+   - One connection per process, shared by every logger and closed when the server shuts down.
+   - Reconnects with exponential backoff while records are waiting, and reports connection errors on stderr at most once per 30 seconds.
 
 Transports must be pluggable; attaching or detaching one cannot impact the core log formatting pipeline.
 
@@ -200,7 +201,7 @@ Structured logging can now be tuned at runtime through `logging` entries in the 
 
 - `logging.minimumLevel`: adjusts the inclusive severity threshold across every structured logger.
 - `logging.controls.sampling`: accepts a `defaultSampleRate` and optional `rules[]` keyed by event name (or `*`) to drop high-volume events deterministically.
-- `logging.controls.rateLimit`: provides `rules[]` with `limit`, `intervalMs`, and optional `burst` tokens for per-event or wildcard throttling.
+- `logging.controls.rateLimit`: provides `rules[]` with `limit`, `intervalMs`, and optional `burst` tokens for per-event or wildcard throttling. Buckets are kept once per process and per client address (`client_ip`, which comes from `X-Forwarded-For` only when the connection is from a proxy trusted by `http.trustProxy`), so they hold across Socket.IO connections; at most 10,000 buckets are kept, least recently used first out.
 
 Environment overrides keep these controls in sync without touching `config.json`:
 
@@ -249,7 +250,7 @@ Key behaviours:
 - Severity is derived from the structured `level` and emitted under facility `local0` by default.
 - Structured data includes event metadata (`session_id`, `username`, `client_ip`, `connection_id`).
 - When `WEBSSH2_LOGGING_SYSLOG_INCLUDE_JSON=true`, the JSON payload is appended after the structured data block for downstream enrichment.
-- Buffered queue (`WEBSSH2_LOGGING_SYSLOG_BUFFER_SIZE`) and flush cadence (`WEBSSH2_LOGGING_SYSLOG_FLUSH_INTERVAL_MS`) guard against slow collectors; if the queue is exhausted the logger records a `TransportBackpressureError` and drops new events non-fatally.
+- Buffered queue (`WEBSSH2_LOGGING_SYSLOG_BUFFER_SIZE`) and flush cadence (`WEBSSH2_LOGGING_SYSLOG_FLUSH_INTERVAL_MS`) guard against slow collectors. Each record is sent at most once; if the queue is exhausted the logger records a `TransportBackpressureError`, drops new events non-fatally and reports the number dropped on stderr (within 5 seconds of the first drop, and when the server shuts down).
 - TLS credentials are read during transport initialisation; invalid paths leave syslog disabled with a warning on stderr.
 
 ## Implementation Milestones

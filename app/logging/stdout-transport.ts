@@ -19,6 +19,11 @@ export interface LogTransport {
   flush(): Result<void>
 }
 
+/** A transport that holds a resource (a connection, timers) until closed. */
+export interface ClosableLogTransport extends LogTransport {
+  close(): Result<void>
+}
+
 export interface StdoutTransportOptions {
   readonly stream?: Writable
   readonly lineSeparator?: string
@@ -47,10 +52,10 @@ export function createStdoutTransport(options: StdoutTransportOptions = {}): Log
       return writeResult
     }
 
-      if (!writeResult.value) {
-        waitingForDrain = true
-        attachDrainListener()
-      }
+    if (!writeResult.value) {
+      waitingForDrain = true
+      attachDrainListener()
+    }
 
     return ok(undefined)
   }
@@ -62,9 +67,10 @@ export function createStdoutTransport(options: StdoutTransportOptions = {}): Log
     }
 
     while (queue.length > 0) {
-      const nextPayload = queue[0]
+      // A write that returns false has still buffered the record: take it off
+      // the queue first so that it is written once, and only pause for drain
+      const nextPayload = queue.shift()
       if (nextPayload === undefined) {
-        queue.shift()
         continue
       }
       const writeResult = writePayloadToStream(stream, lineSeparator, nextPayload)
@@ -77,7 +83,6 @@ export function createStdoutTransport(options: StdoutTransportOptions = {}): Log
         attachDrainListener()
         return ok(undefined)
       }
-      queue.shift()
     }
 
     waitingForDrain = false

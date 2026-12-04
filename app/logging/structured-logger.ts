@@ -13,10 +13,12 @@ import {
 } from './stdout-transport.js'
 import type { LoggingControlsConfig } from '../types/config.js'
 import {
-  createLoggingControlState,
   evaluateLoggingControls,
-  type LoggingControlState
+  type LoggingControlMetrics,
+  type LoggingControlState,
+  type RateLimitBucketUpdate
 } from '../services/logging/controls.js'
+import { createRateLimitBucketStore, type RateLimitBucketStore } from './rate-limit-store.js'
 
 export interface StructuredLoggerOptions {
   readonly minimumLevel?: LogLevel
@@ -25,6 +27,11 @@ export interface StructuredLoggerOptions {
   readonly clock?: () => Date
   readonly controls?: LoggingControlsConfig
   readonly random?: () => number
+  /**
+   * Rate-limit buckets. Pass the process-wide store so that limits hold
+   * across loggers (one per socket); by default the logger keeps its own.
+   */
+  readonly rateLimitStore?: RateLimitBucketStore
 }
 
 export interface StructuredLoggerMetrics {
@@ -48,12 +55,20 @@ export interface StructuredLogger {
 
 const DEFAULT_MINIMUM_LEVEL: LogLevel = 'info'
 
+const INITIAL_METRICS: LoggingControlMetrics = {
+  published: 0,
+  droppedBySampling: 0,
+  droppedByRateLimit: 0
+}
+
 export function createStructuredLogger(options: StructuredLoggerOptions = {}): StructuredLogger {
   const minimumLevel = options.minimumLevel ?? DEFAULT_MINIMUM_LEVEL
   const transport = options.transport ?? createStdoutTransport()
   const randomFn = options.random ?? Math.random
   let controlsConfig = options.controls
-  let controlState: LoggingControlState = createLoggingControlState()
+  const ownsRateLimitStore = options.rateLimitStore === undefined
+  const rateLimitStore = options.rateLimitStore ?? createRateLimitBucketStore()
+  let metrics: LoggingControlMetrics = INITIAL_METRICS
   let queueDropCount = 0
   let lastPublishError: Error | undefined
 
@@ -67,7 +82,7 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
     const preparation = prepareLogEntry({
       entry,
       controls: controlsConfig,
-      state: controlState,
+      state: { rateLimitBuckets: rateLimitStore, metrics },
       random: randomFn,
       clock: baseClock,
       ...(options.namespace === undefined ? {} : { namespace: options.namespace })
@@ -78,39 +93,46 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
     }
 
     const prepared = preparation.value
-    controlState = prepared.state
+    metrics = prepared.state.metrics
+    storeBucket(rateLimitStore, prepared.bucketUpdate)
 
     if (prepared.skip === true || prepared.payload === undefined) {
       return ok(undefined)
     }
 
-    const publishResult = transport.publish(prepared.payload)
-    if (publishResult.ok === false) {
-      if (publishResult.error instanceof TransportBackpressureError) {
-        queueDropCount += 1
-        controlState = rollbackPublished(controlState)
-        lastPublishError = publishResult.error
-        return ok(undefined)
-      }
-      lastPublishError = publishResult.error
-      return err(publishResult.error)
-    }
+    return publish(prepared.payload)
+  }
 
-    lastPublishError = undefined
-    return ok(undefined)
+  const publish = (payload: string): Result<void> => {
+    const publishResult = transport.publish(payload)
+    if (publishResult.ok) {
+      lastPublishError = undefined
+      return ok(undefined)
+    }
+    lastPublishError = publishResult.error
+    if (publishResult.error instanceof TransportBackpressureError) {
+      queueDropCount += 1
+      metrics = rollbackPublished(metrics)
+      return ok(undefined)
+    }
+    return err(publishResult.error)
   }
 
   const flush = (): Result<void> => transport.flush()
 
   const updateControls = (config: LoggingControlsConfig | undefined): void => {
     controlsConfig = config
-    controlState = createLoggingControlState()
+    metrics = INITIAL_METRICS
+    // A shared store is not this logger's to reset
+    if (ownsRateLimitStore) {
+      rateLimitStore.clear()
+    }
   }
 
   const snapshotMetrics = (): StructuredLoggerMetrics => ({
-    published: controlState.metrics.published,
-    droppedBySampling: controlState.metrics.droppedBySampling,
-    droppedByRateLimit: controlState.metrics.droppedByRateLimit,
+    published: metrics.published,
+    droppedBySampling: metrics.droppedBySampling,
+    droppedByRateLimit: metrics.droppedByRateLimit,
     droppedByQueue: queueDropCount,
     ...(lastPublishError === undefined ? {} : { lastError: lastPublishError })
   })
@@ -127,17 +149,17 @@ export function createStructuredLogger(options: StructuredLoggerOptions = {}): S
   }
 }
 
-function rollbackPublished(state: LoggingControlState): LoggingControlState {
-  const metrics = state.metrics
-  const published = metrics.published > 0 ? metrics.published - 1 : 0
+function storeBucket(store: RateLimitBucketStore, update: RateLimitBucketUpdate | undefined): void {
+  if (update !== undefined) {
+    store.set(update.key, update.bucket)
+  }
+}
 
+function rollbackPublished(metrics: LoggingControlMetrics): LoggingControlMetrics {
   return {
-    rateLimitBuckets: state.rateLimitBuckets,
-    metrics: {
-      published,
-      droppedBySampling: metrics.droppedBySampling,
-      droppedByRateLimit: metrics.droppedByRateLimit
-    }
+    published: metrics.published > 0 ? metrics.published - 1 : 0,
+    droppedBySampling: metrics.droppedBySampling,
+    droppedByRateLimit: metrics.droppedByRateLimit
   }
 }
 
@@ -145,6 +167,7 @@ interface PreparedLogEntry {
   readonly skip: boolean
   readonly payload?: string
   readonly state: LoggingControlState
+  readonly bucketUpdate?: RateLimitBucketUpdate
 }
 
 interface PrepareLogEntryOptions {
@@ -168,12 +191,16 @@ function prepareLogEntry(options: PrepareLogEntryOptions): Result<PreparedLogEnt
     nowMs: timestamp,
     ...(options.controls === undefined ? {} : { config: options.controls }),
     state: options.state,
-    random: options.random
+    random: options.random,
+    ...(options.entry.context?.clientIp === undefined
+      ? {}
+      : { scope: options.entry.context.clientIp })
   })
 
   const updatedState = decision.updatedState
+  const bucketUpdate = decision.bucketUpdate === undefined ? {} : { bucketUpdate: decision.bucketUpdate }
   if (decision.allow === false) {
-    return ok({ skip: true, state: updatedState })
+    return ok({ skip: true, state: updatedState, ...bucketUpdate })
   }
 
   const formatOptions: FormatStructuredLogOptions = {
@@ -186,5 +213,5 @@ function prepareLogEntry(options: PrepareLogEntryOptions): Result<PreparedLogEnt
     return err(formatted.error)
   }
 
-  return ok({ skip: false, payload: formatted.value, state: updatedState })
+  return ok({ skip: false, payload: formatted.value, state: updatedState, ...bucketUpdate })
 }

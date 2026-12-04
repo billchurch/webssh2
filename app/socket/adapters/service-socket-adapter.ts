@@ -42,6 +42,7 @@ import {
   ignorePayload
 } from './socket-event-guard.js'
 import { validatePromptResponse } from '../handlers/prompt-validator.js'
+import { getClientAddressResolver } from '../../utils/client-address.js'
 
 const debug = createNamespacedDebug('socket:service-adapter')
 
@@ -80,7 +81,7 @@ export class ServiceSocketAdapter {
     this.authPipeline = new UnifiedAuthPipeline(socket.request, config, protocol)
 
     const state = createAdapterSharedState()
-    const clientDetails = extractClientDetails(socket)
+    const clientDetails = extractClientDetails(socket, config)
     state.clientIp = clientDetails.ip
     state.clientPort = clientDetails.port
     state.clientSourcePort = clientDetails.sourcePort
@@ -254,39 +255,59 @@ export function resolveTargetDefaults(config: Config, protocol: ProtocolType): S
   return config
 }
 
+/**
+ * Client address, ports and user agent for the socket's log records. The
+ * address is the TCP peer's unless the peer is a proxy trusted by
+ * http.trustProxy (the same rule as req.ip for HTTP requests); X-Forwarded-*
+ * headers from anyone else are ignored.
+ */
 function extractClientDetails(
-  socket: Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>
+  socket: Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>,
+  config: Config
 ): ClientDetails {
   const handshakeLike = (socket as unknown as { handshake?: SocketHandshakeLike }).handshake
   const headersRecord = handshakeLike?.headers ?? {}
+  const request = socket.request as PeerRequestLike | undefined
 
-  const forwardedFor = headersRecord['x-forwarded-for']
-  const forwardedPort = headersRecord['x-forwarded-port']
-  const userAgentHeader = headersRecord['user-agent']
+  const peerAddress = resolvePeerAddress(request, handshakeLike)
+  const remotePort = resolveRemotePort(request)
+  const userAgent = normaliseUserAgent(headersRecord['user-agent'])
 
-  let ip = normaliseForwardedValue(forwardedFor)
-  const fallbackAddress = typeof handshakeLike?.address === 'string' ? handshakeLike.address : null
-  if (ip === null && fallbackAddress !== null) {
-    ip = fallbackAddress
+  if (peerAddress === null) {
+    return { ip: null, port: null, userAgent, sourcePort: remotePort }
   }
 
-  const port = parsePort(forwardedPort)
-  const sourcePort = parseSourcePort(socket.request as { connection?: { remotePort?: number | null } } | undefined, port)
-  const userAgent = normaliseUserAgent(userAgentHeader)
+  const resolved = getClientAddressResolver(config.http)({
+    peerAddress,
+    ...(headersRecord['x-forwarded-for'] === undefined
+      ? {}
+      : { forwardedFor: headersRecord['x-forwarded-for'] })
+  })
+  const port = resolved.peerTrusted ? parsePort(headersRecord['x-forwarded-port']) : null
 
-  return { ip, port, userAgent, sourcePort }
+  return { ip: resolved.address, port, userAgent, sourcePort: port ?? remotePort }
 }
 
-function normaliseForwardedValue(value: HeaderValue): NullableString {
-  if (typeof value === 'string' && value !== '') {
-    return value.split(',')[0]?.trim() ?? null
-  }
+interface PeerRequestLike {
+  socket?: { remoteAddress?: string | null; remotePort?: number | null } | null
+  connection?: { remoteAddress?: string | null; remotePort?: number | null } | null
+}
 
-  if (Array.isArray(value) && value.length > 0) {
-    return value[0]?.split(',')[0]?.trim() ?? null
+function resolvePeerAddress(
+  request: PeerRequestLike | undefined,
+  handshake: SocketHandshakeLike | undefined
+): NullableString {
+  const fromSocket = request?.socket?.remoteAddress ?? request?.connection?.remoteAddress
+  if (typeof fromSocket === 'string' && fromSocket !== '') {
+    return fromSocket
   }
+  const fromHandshake = handshake?.address
+  return typeof fromHandshake === 'string' && fromHandshake !== '' ? fromHandshake : null
+}
 
-  return null
+function resolveRemotePort(request: PeerRequestLike | undefined): NullableNumber {
+  const remotePort = request?.socket?.remotePort ?? request?.connection?.remotePort
+  return typeof remotePort === 'number' ? remotePort : null
 }
 
 function parsePort(value: HeaderValue): NullableNumber {
@@ -307,18 +328,6 @@ function parsePort(value: HeaderValue): NullableNumber {
   }
 
   return null
-}
-
-function parseSourcePort(
-  request: { connection?: { remotePort?: number | null } } | undefined,
-  forwardedPort: number | null
-): NullableNumber {
-  if (forwardedPort !== null) {
-    return forwardedPort
-  }
-
-  const remotePort = request?.connection?.remotePort ?? null
-  return typeof remotePort === 'number' ? remotePort : null
 }
 
 function normaliseUserAgent(value: HeaderValue): NullableString {

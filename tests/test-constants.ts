@@ -181,7 +181,9 @@ export const TEST_NETWORK = {
   FORWARDED_IP: '203.0.113.5', //NOSONAR
   HANDSHAKE_IP: '203.0.113.10', //NOSONAR
   SSH_TARGET_IP: '192.168.1.19', //NOSONAR
-  FORWARDED_PORT: 51234
+  FORWARDED_PORT: 51234,
+  /** Prefix for generated X-Forwarded-For values (TEST-NET-3) */
+  FORWARDED_IP_PREFIX: '203.0.113.' //NOSONAR
 } as const
 
 export const TEST_USER_AGENTS = {
@@ -367,6 +369,7 @@ export const TEST_PORTS = {
   sshServerUnit: 2222,  // Unit test SSH server port
   alternateWebssh2: 2290,
   invalid: 9999,  // Non-existent port for failure tests
+  syslog: 6514,  // Syslog collector port in transport unit tests (never contacted)
   // E2E test ports (different to avoid conflicts)
   e2eWeb: Number(process.env.E2E_WEB_PORT ?? 4444),
   e2eSsh: Number(process.env.E2E_SSH_PORT ?? 4422),

@@ -3,26 +3,22 @@
 
 import net from 'node:net'
 import tls from 'node:tls'
-import fs from 'node:fs'
-import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { TransportBackpressureError, type LogTransport } from './stdout-transport.js'
+import { TransportBackpressureError, type ClosableLogTransport } from './stdout-transport.js'
 import type { Result } from '../types/result.js'
 import { ok, err } from '../utils/result.js'
 import { formatSyslogMessage, type SyslogFormatterOptions } from './syslog-formatter.js'
+import { createTlsCredentials, type SyslogTlsOptions, type TlsCredentials } from './syslog-tls.js'
+
+export type { SyslogTlsOptions } from './syslog-tls.js'
 
 const DEFAULT_BUFFER_SIZE = 1000
 const DEFAULT_FLUSH_INTERVAL_MS = 1000
 const DEFAULT_RECONNECT_DELAY_MS = 1000
 const MAX_RECONNECT_DELAY_MS = 30000
-
-export interface SyslogTlsOptions {
-  readonly enabled: boolean
-  readonly caFile?: string
-  readonly certFile?: string
-  readonly keyFile?: string
-  readonly rejectUnauthorized?: boolean
-}
+const ERROR_REPORT_INTERVAL_MS = 30000
+/** Drops are summed for this long, then always reported (never suppressed) */
+export const DROP_REPORT_INTERVAL_MS = 5000
+const CLOSE_GRACE_MS = 2000
 
 export interface SyslogTransportOptions {
   readonly host?: string
@@ -34,11 +30,30 @@ export interface SyslogTransportOptions {
   readonly includeJson?: boolean
   readonly bufferSize?: number
   readonly flushIntervalMs?: number
+  readonly reconnectDelayMs?: number
+  readonly maxReconnectDelayMs?: number
   readonly tls?: SyslogTlsOptions
   readonly socketFactory?: () => net.Socket | tls.TLSSocket
+  /** Receives transport errors, at most one per 30 s; stderr by default. */
+  readonly reportError?: (message: string) => void
+  readonly now?: () => number
 }
 
-export function createSyslogTransport(options: SyslogTransportOptions): Result<LogTransport> {
+export interface SyslogTransportStats {
+  /** Records handed to the connection, each exactly once */
+  readonly sent: number
+  /** Records dropped because the queue was full or the transport was closed */
+  readonly dropped: number
+  readonly queued: number
+  readonly connected: boolean
+  readonly connectAttempts: number
+}
+
+export interface SyslogTransport extends ClosableLogTransport {
+  stats(): SyslogTransportStats
+}
+
+export function createSyslogTransport(options: SyslogTransportOptions): Result<SyslogTransport> {
   const validated = validateSyslogOptions(options)
   if (!validated.ok) {
     return validated
@@ -51,12 +66,20 @@ export function createSyslogTransport(options: SyslogTransportOptions): Result<L
 
   type BaseSyslogTransportState = Omit<SyslogTransportState, 'tls' | 'socketFactory'>
 
+  const reconnectDelayMs = options.reconnectDelayMs ?? DEFAULT_RECONNECT_DELAY_MS
   const baseState: BaseSyslogTransportState = {
     host: validated.value.host,
     port: validated.value.port,
     formatter: createFormatterOptions(options),
     bufferSize: options.bufferSize ?? DEFAULT_BUFFER_SIZE,
-    flushIntervalMs: options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS
+    flushIntervalMs: options.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
+    reconnectDelayMs,
+    maxReconnectDelayMs: Math.max(
+      options.maxReconnectDelayMs ?? MAX_RECONNECT_DELAY_MS,
+      reconnectDelayMs
+    ),
+    reportError: options.reportError ?? writeToStderr,
+    now: options.now ?? Date.now
   }
 
   const withTls: Omit<SyslogTransportState, 'socketFactory'> =
@@ -93,260 +116,330 @@ function validateSyslogOptions(
   return ok({ host, port })
 }
 
-interface TlsCredentials {
-  readonly enabled: boolean
-  readonly ca?: Buffer
-  readonly cert?: Buffer
-  readonly key?: Buffer
-  readonly rejectUnauthorized: boolean
-}
-
-function createTlsCredentials(options: SyslogTlsOptions | undefined): Result<TlsCredentials | undefined> {
-  if (options?.enabled !== true) {
-    return ok(undefined)
-  }
-
-  try {
-    const credentialParts = [
-      readOptionalFile(options.caFile),
-      readOptionalFile(options.certFile, 'cert'),
-      readOptionalFile(options.keyFile, 'key')
-    ].filter((part): part is Partial<TlsCredentials> => part !== undefined)
-
-    const credentials = credentialParts.reduce<TlsCredentials>(
-      (acc, part) => ({ ...acc, ...part }),
-      {
-        enabled: true,
-        rejectUnauthorized: options.rejectUnauthorized ?? true
-      }
-    )
-    return ok(credentials)
-  } catch (error) {
-    const failure = error instanceof Error ? error : new Error('Failed to read syslog TLS credentials')
-    return err(failure)
-  }
-}
-
-/* eslint-disable security/detect-non-literal-fs-filename */
-function readOptionalFile(
-  filePath: string | undefined,
-  key: 'ca' | 'cert' | 'key' = 'ca'
-): Partial<TlsCredentials> | undefined {
-  if (filePath === undefined) {
-    return undefined
-  }
-
-  const resolved = path.resolve(filePath)
-  if (!path.isAbsolute(resolved) || resolved.includes('..')) {
-    throw new Error('Syslog TLS credential paths must be absolute without traversal')
-  }
-
-  const fileUrl = pathToFileURL(resolved)
-  const data = fs.readFileSync(fileUrl)
-  return { [key]: data }
-}
-/* eslint-enable security/detect-non-literal-fs-filename */
-
 interface SyslogTransportState {
   readonly host: string
   readonly port: number
   readonly formatter: SyslogFormatterOptions
   readonly bufferSize: number
   readonly flushIntervalMs: number
+  readonly reconnectDelayMs: number
+  readonly maxReconnectDelayMs: number
+  readonly reportError: (message: string) => void
+  readonly now: () => number
   readonly tls?: TlsCredentials
   readonly socketFactory?: () => net.Socket | tls.TLSSocket
 }
 
-class SyslogTransportImpl implements LogTransport {
-  private readonly host: string
-  private readonly port: number
-  private readonly formatter: SyslogFormatterOptions
-  private readonly bufferSize: number
-  private readonly flushIntervalMs: number
-  private readonly tls: TlsCredentials | null
-  private readonly socketFactory: (() => net.Socket | tls.TLSSocket) | null
+type SyslogSocket = net.Socket | tls.TLSSocket
 
+/**
+ * One connection to the collector, shared by every logger in the process.
+ *
+ * - Each record leaves the queue when it is handed to `write()`: a `false`
+ *   return means "buffered, wait for drain", so the record is never written
+ *   twice. Records that do not fit in the queue are dropped and counted;
+ *   the count reaches stderr within DROP_REPORT_INTERVAL_MS of the first
+ *   drop, and at close().
+ * - A lost connection is re-established only while records are waiting, at
+ *   most once per back-off interval (doubling up to the maximum).
+ * - `close()` writes what is queued, ends the connection and stops timers.
+ */
+class SyslogTransportImpl implements SyslogTransport {
   private readonly queue: string[] = []
-  private socket: net.Socket | tls.TLSSocket | null = null
-  private connecting = false
+  private socket: SyslogSocket | null = null
+  private connected = false
+  private waitingForDrain = false
+  private closed = false
   private flushTimer: ReturnType<typeof setInterval> | null = null
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
-  private reconnectDelay = DEFAULT_RECONNECT_DELAY_MS
+  private dropReportTimer: ReturnType<typeof setTimeout> | null = null
+  private reconnectDelay: number
+  private connectAttempts = 0
+  private sent = 0
+  private dropped = 0
+  private droppedSinceReport = 0
+  private lastErrorReportMs: number | null = null
+  private suppressedErrors = 0
 
-  constructor(state: SyslogTransportState) {
-    this.host = state.host
-    this.port = state.port
-    this.formatter = state.formatter
-    this.bufferSize = state.bufferSize
-    this.flushIntervalMs = state.flushIntervalMs
-    this.tls = state.tls ?? null
-    this.socketFactory = state.socketFactory ?? null
-
+  constructor(private readonly state: SyslogTransportState) {
+    this.reconnectDelay = state.reconnectDelayMs
     this.ensureConnection()
   }
 
   publish(payload: string): Result<void> {
-    const formatted = formatSyslogMessage(payload, this.formatter)
+    if (this.closed) {
+      this.countDrop()
+      return err(new TransportBackpressureError('Syslog transport is closed'))
+    }
+
+    const formatted = formatSyslogMessage(payload, this.state.formatter)
     if (!formatted.ok) {
       return formatted
     }
 
-    if (this.queue.length >= this.bufferSize) {
+    if (this.queue.length >= this.state.bufferSize) {
+      this.countDrop()
       return err(new TransportBackpressureError('Syslog transport buffer is full'))
     }
 
     this.queue.push(frameMessage(formatted.value))
-    this.ensureConnection()
-
-    const flushResult = this.flushQueue()
-    if (!flushResult.ok) {
-      return flushResult
-    }
-
+    this.flushQueue()
     if (this.queue.length > 0) {
       this.scheduleFlush()
     }
-
     return ok(undefined)
   }
 
   flush(): Result<void> {
-    return this.flushQueue()
+    this.flushQueue()
+    return ok(undefined)
+  }
+
+  close(): Result<void> {
+    if (this.closed) {
+      return ok(undefined)
+    }
+    this.closed = true
+    this.clearTimers()
+
+    const socket = this.socket
+    this.socket = null
+    if (socket !== null && this.connected) {
+      // Writes after a false return are still buffered; end() sends them
+      this.writeQueued(socket)
+      socket.end()
+      setTimeout(() => { socket.destroy() }, CLOSE_GRACE_MS).unref()
+    } else {
+      this.countDrop(this.queue.length)
+      this.queue.length = 0
+      socket?.destroy()
+    }
+    this.connected = false
+    this.reportDrops()
+    return ok(undefined)
+  }
+
+  stats(): SyslogTransportStats {
+    return {
+      sent: this.sent,
+      dropped: this.dropped,
+      queued: this.queue.length,
+      connected: this.connected,
+      connectAttempts: this.connectAttempts
+    }
+  }
+
+  private countDrop(count = 1): void {
+    if (count <= 0) {
+      return
+    }
+    this.dropped += count
+    this.droppedSinceReport += count
+    if (this.dropReportTimer === null) {
+      const timer = setTimeout(() => {
+        this.dropReportTimer = null
+        this.reportDrops()
+      }, DROP_REPORT_INTERVAL_MS)
+      timer.unref()
+      this.dropReportTimer = timer
+    }
   }
 
   private ensureConnection(): void {
-    if (this.socket !== null || this.connecting) {
+    if (this.closed || this.socket !== null || this.reconnectTimer !== null) {
       return
     }
 
-    this.connecting = true
-
-    if (this.socketFactory !== null) {
-      this.connectUsingFactory()
-      return
-    }
-
-    if (this.tls?.enabled === true) {
-      this.bindSocket(
-        tls.connect({
-          host: this.host,
-          port: this.port,
-          rejectUnauthorized: this.tls.rejectUnauthorized,
-          ...(this.tls.ca === undefined ? {} : { ca: this.tls.ca }),
-          ...(this.tls.cert === undefined ? {} : { cert: this.tls.cert }),
-          ...(this.tls.key === undefined ? {} : { key: this.tls.key })
-        })
-      )
-      return
-    }
-
-    this.bindSocket(net.connect({ host: this.host, port: this.port }))
-  }
-
-  private connectUsingFactory(): void {
+    this.connectAttempts += 1
     try {
-      if (this.socketFactory === null) {
-        return
+      const factory = this.state.socketFactory
+      if (factory === undefined) {
+        this.bindSocket(this.openSocket(), false)
+      } else {
+        this.bindSocket(factory(), true)
       }
-      const createdSocket = this.socketFactory()
-      this.bindSocket(createdSocket)
-      this.connecting = false
-      this.reconnectDelay = DEFAULT_RECONNECT_DELAY_MS
-      this.flushQueue()
     } catch (error) {
-      this.connecting = false
       const reason = error instanceof Error ? error : new Error(String(error))
-      process.stderr.write(`Syslog transport error: ${reason.message}\n`)
+      this.reportError(reason.message)
+      this.socket = null
+      this.scheduleReconnect()
     }
   }
 
-  private bindSocket(nextSocket: net.Socket | tls.TLSSocket): void {
+  private openSocket(): SyslogSocket {
+    const { host, port } = this.state
+    const credentials = this.state.tls
+    if (credentials?.enabled !== true) {
+      return net.connect({ host, port })
+    }
+    return tls.connect({
+      host,
+      port,
+      rejectUnauthorized: credentials.rejectUnauthorized,
+      ...(credentials.ca === undefined ? {} : { ca: credentials.ca }),
+      ...(credentials.cert === undefined ? {} : { cert: credentials.cert }),
+      ...(credentials.key === undefined ? {} : { key: credentials.key })
+    })
+  }
+
+  private bindSocket(nextSocket: SyslogSocket, connectedAlready: boolean): void {
     this.socket = nextSocket
-    if (nextSocket instanceof tls.TLSSocket) {
-      nextSocket.once('secureConnect', () => this.handleConnected(nextSocket))
-    } else {
-      nextSocket.once('connect', () => this.handleConnected(nextSocket))
+    this.waitingForDrain = false
+    const connectEvent = nextSocket instanceof tls.TLSSocket ? 'secureConnect' : 'connect'
+    nextSocket.once(connectEvent, () => { this.handleConnected(nextSocket) })
+    nextSocket.on('error', (error: Error) => { this.handleSocketError(nextSocket, error) })
+    nextSocket.on('close', () => { this.handleSocketGone(nextSocket) })
+    nextSocket.on('drain', () => { this.handleDrain(nextSocket) })
+    if (connectedAlready) {
+      this.handleConnected(nextSocket)
     }
-    nextSocket.on('error', (error: Error) => this.handleSocketError(error))
-    nextSocket.on('close', () => this.handleSocketClose())
-    nextSocket.on('drain', () => this.flushQueue())
   }
 
-  private handleConnected(connectedSocket: net.Socket | tls.TLSSocket): void {
-    if (this.socket !== connectedSocket) {
+  private handleConnected(connectedSocket: SyslogSocket): void {
+    if (this.socket !== connectedSocket || this.connected) {
       return
     }
-    this.connecting = false
-    this.reconnectDelay = DEFAULT_RECONNECT_DELAY_MS
+    this.connected = true
+    this.reconnectDelay = this.state.reconnectDelayMs
     this.flushQueue()
   }
 
-  private handleSocketError(error: Error): void {
-    this.connecting = false
-    this.socket = null
-    if (this.socketFactory === null) {
-      this.scheduleReconnect()
+  private handleDrain(drainedSocket: SyslogSocket): void {
+    if (this.socket !== drainedSocket) {
+      return
     }
-    process.stderr.write(`Syslog transport error: ${error.message}\n`)
+    this.waitingForDrain = false
+    this.flushQueue()
   }
 
-  private handleSocketClose(): void {
-    this.connecting = false
+  private handleSocketError(failedSocket: SyslogSocket, error: Error): void {
+    if (this.socket === failedSocket) {
+      this.reportError(error.message)
+    }
+    this.handleSocketGone(failedSocket)
+  }
+
+  private handleSocketGone(goneSocket: SyslogSocket): void {
+    if (this.socket !== goneSocket) {
+      return
+    }
     this.socket = null
-    if (this.socketFactory === null) {
+    this.connected = false
+    this.waitingForDrain = false
+    goneSocket.destroy()
+    if (this.queue.length > 0) {
       this.scheduleReconnect()
     }
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimer !== null) {
+    if (this.closed || this.reconnectTimer !== null) {
       return
     }
-    this.reconnectTimer = setTimeout(() => {
+    const timer = setTimeout(() => {
       this.reconnectTimer = null
       this.ensureConnection()
-      this.reconnectDelay = Math.min(this.reconnectDelay * 2, MAX_RECONNECT_DELAY_MS)
     }, this.reconnectDelay)
+    timer.unref()
+    this.reconnectTimer = timer
+    this.reconnectDelay = Math.min(this.reconnectDelay * 2, this.state.maxReconnectDelayMs)
   }
 
   private scheduleFlush(): void {
-    if (this.flushTimer !== null) {
+    if (this.flushTimer !== null || this.closed) {
       return
     }
-    this.flushTimer = setInterval(() => {
+    const timer = setInterval(() => {
       if (this.queue.length === 0) {
-        if (this.flushTimer !== null) {
-          clearInterval(this.flushTimer)
-          this.flushTimer = null
-        }
+        this.clearFlushTimer()
         return
       }
       this.flushQueue()
-    }, this.flushIntervalMs)
+    }, this.state.flushIntervalMs)
+    timer.unref()
+    this.flushTimer = timer
   }
 
-  private flushQueue(): Result<void> {
-    if (this.socket === null) {
+  private clearFlushTimer(): void {
+    if (this.flushTimer !== null) {
+      clearInterval(this.flushTimer)
+      this.flushTimer = null
+    }
+  }
+
+  private clearTimers(): void {
+    this.clearFlushTimer()
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    if (this.dropReportTimer !== null) {
+      clearTimeout(this.dropReportTimer)
+      this.dropReportTimer = null
+    }
+  }
+
+  private flushQueue(): void {
+    const socket = this.socket
+    if (socket === null || !this.connected) {
       this.ensureConnection()
-      return ok(undefined)
+      return
+    }
+    if (this.waitingForDrain) {
+      return
     }
 
     while (this.queue.length > 0) {
-      const nextPayload = this.queue[0]
+      const nextPayload = this.queue.shift()
       if (nextPayload === undefined) {
-        this.queue.shift()
         continue
       }
-
-      const writeOk = this.socket.write(nextPayload)
-      if (!writeOk) {
-        return ok(undefined)
+      this.sent += 1
+      if (!socket.write(nextPayload)) {
+        this.waitingForDrain = true
+        return
       }
-      this.queue.shift()
     }
-
-    return ok(undefined)
   }
+
+  private writeQueued(socket: SyslogSocket): void {
+    for (const payload of this.queue.splice(0)) {
+      this.sent += 1
+      socket.write(payload)
+    }
+  }
+
+  private reportDrops(): void {
+    if (this.droppedSinceReport === 0) {
+      return
+    }
+    const count = this.droppedSinceReport
+    this.droppedSinceReport = 0
+    // Not rate-limited like reportError: a drop count must never be lost
+    this.state.reportError(
+      `Syslog transport dropped ${count} record(s) (${this.dropped} in total): ` +
+        'queue full or transport closed'
+    )
+  }
+
+  /** Writes at most one stderr line per interval, with a count of the rest. */
+  private reportError(message: string): void {
+    const nowMs = this.state.now()
+    const last = this.lastErrorReportMs
+    if (last !== null && nowMs - last < ERROR_REPORT_INTERVAL_MS) {
+      this.suppressedErrors += 1
+      return
+    }
+    const suppressed = this.suppressedErrors
+    this.lastErrorReportMs = nowMs
+    this.suppressedErrors = 0
+    const suffix = suppressed > 0 ? ` (${suppressed} earlier message(s) suppressed)` : ''
+    this.state.reportError(`Syslog transport error: ${message}${suffix}`)
+  }
+}
+
+function writeToStderr(message: string): void {
+  process.stderr.write(`${message}\n`)
 }
 
 function frameMessage(message: string): string {

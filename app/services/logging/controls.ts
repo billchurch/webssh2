@@ -6,6 +6,18 @@ import type {
   LoggingRateLimitRule,
   LoggingSamplingRule
 } from '../../types/config.js'
+import type {
+  RateLimitBucketState,
+  RateLimitBucketView
+} from '../../logging/rate-limit-store.js'
+
+export type { RateLimitBucketState, RateLimitBucketView }
+
+/**
+ * Longest scope (client address) kept in a bucket key. An address is at most
+ * 45 characters; anything longer is truncated so a bucket key stays small.
+ */
+export const MAX_RATE_LIMIT_SCOPE_LENGTH = 64
 
 export interface LoggingControlMetrics {
   readonly published: number
@@ -14,8 +26,14 @@ export interface LoggingControlMetrics {
 }
 
 export interface LoggingControlState {
-  readonly rateLimitBuckets: ReadonlyMap<string, RateLimitBucketState>
+  readonly rateLimitBuckets: RateLimitBucketView
   readonly metrics: LoggingControlMetrics
+}
+
+/** A bucket the caller must store; the evaluation itself does not write. */
+export interface RateLimitBucketUpdate {
+  readonly key: string
+  readonly bucket: RateLimitBucketState
 }
 
 export interface LoggingControlDecisionDetails {
@@ -30,6 +48,7 @@ export interface LoggingControlDecision {
   readonly allow: boolean
   readonly reason?: 'sampling' | 'rate_limit'
   readonly details?: LoggingControlDecisionDetails
+  readonly bucketUpdate?: RateLimitBucketUpdate
   readonly updatedState: LoggingControlState
 }
 
@@ -39,11 +58,16 @@ export interface EvaluateLoggingControlsOptions {
   readonly config?: LoggingControlsConfig
   readonly state?: LoggingControlState
   readonly random?: () => number
+  /**
+   * Partition for rate-limit buckets, normally the client address. Events
+   * without one share the rule's process-wide bucket.
+   */
+  readonly scope?: string
 }
 
 interface RateLimitEvaluationResult {
   readonly allow: boolean
-  readonly buckets: ReadonlyMap<string, RateLimitBucketState>
+  readonly bucketUpdate?: RateLimitBucketUpdate
   readonly appliedRule?: LoggingRateLimitRule
   readonly remainingTokens?: number
 }
@@ -51,11 +75,6 @@ interface RateLimitEvaluationResult {
 interface SamplingEvaluationResult {
   readonly allow: boolean
   readonly appliedRate: number
-}
-
-interface RateLimitBucketState {
-  readonly tokens: number
-  readonly lastRefillMs: number
 }
 
 const INITIAL_METRICS: LoggingControlMetrics = {
@@ -78,7 +97,7 @@ export function evaluateLoggingControls(
   const randomFn = options.random ?? Math.random
 
   if (options.config === undefined) {
-    return permit(baseState, baseState.rateLimitBuckets)
+    return permit(baseState)
   }
 
   const samplingResult = evaluateSampling(options.event, options.config.sampling, randomFn)
@@ -90,7 +109,8 @@ export function evaluateLoggingControls(
     options.event,
     options.nowMs,
     options.config.rateLimit,
-    baseState.rateLimitBuckets
+    baseState.rateLimitBuckets,
+    options.scope
   )
 
   if (rateResult.allow === false) {
@@ -98,7 +118,7 @@ export function evaluateLoggingControls(
   }
 
   const details = createSuccessDetails(samplingResult, rateResult)
-  return permit(baseState, rateResult.buckets, details)
+  return permit(baseState, rateResult.bucketUpdate, details)
 }
 
 function evaluateSampling(
@@ -149,25 +169,26 @@ function evaluateRateLimit(
   event: string,
   nowMs: number,
   config: LoggingControlsConfig['rateLimit'],
-  buckets: ReadonlyMap<string, RateLimitBucketState>
+  buckets: RateLimitBucketView,
+  scope: string | undefined
 ): RateLimitEvaluationResult {
   if (config?.rules === undefined || config.rules.length === 0) {
-    return { allow: true, buckets }
+    return { allow: true }
   }
 
   const rule = selectRateLimitRule(config.rules, event)
   if (rule === undefined) {
-    return { allow: true, buckets }
+    return { allow: true }
   }
 
-  const bucketKey = rule.target === '*' ? '*' : event
+  const bucketKey = createRateLimitBucketKey(rule.target === '*' ? '*' : event, scope)
   const capacity = rule.limit + (rule.burst ?? 0)
 
   if (capacity <= 0) {
     return {
       allow: false,
       appliedRule: rule,
-      buckets: upsertBucket(buckets, bucketKey, { tokens: 0, lastRefillMs: nowMs }),
+      bucketUpdate: { key: bucketKey, bucket: { tokens: 0, lastRefillMs: nowMs } },
       remainingTokens: 0
     }
   }
@@ -179,7 +200,7 @@ function evaluateRateLimit(
     return {
       allow: false,
       appliedRule: rule,
-      buckets: upsertBucket(buckets, bucketKey, refilled),
+      bucketUpdate: { key: bucketKey, bucket: refilled },
       remainingTokens: refilled.tokens
     }
   }
@@ -192,7 +213,7 @@ function evaluateRateLimit(
   return {
     allow: true,
     appliedRule: rule,
-    buckets: upsertBucket(buckets, bucketKey, updated),
+    bucketUpdate: { key: bucketKey, bucket: updated },
     remainingTokens: updated.tokens
   }
 }
@@ -243,26 +264,28 @@ function refillBucket(
   }
 }
 
-function upsertBucket(
-  buckets: ReadonlyMap<string, RateLimitBucketState>,
-  key: string,
-  value: RateLimitBucketState
-): ReadonlyMap<string, RateLimitBucketState> {
-  const next = new Map(buckets)
-  next.set(key, value)
-  return next
+/**
+ * Key of a rate-limit bucket: the rule's bucket name, plus the scope (client
+ * address) when there is one, so a client keeps its bucket across sockets.
+ */
+export function createRateLimitBucketKey(ruleKey: string, scope: string | undefined): string {
+  if (scope === undefined || scope === '') {
+    return ruleKey
+  }
+  return `${ruleKey}|${scope.slice(0, MAX_RATE_LIMIT_SCOPE_LENGTH)}`
 }
 
 function permit(
   state: LoggingControlState,
-  buckets: ReadonlyMap<string, RateLimitBucketState>,
+  bucketUpdate?: RateLimitBucketUpdate,
   details?: LoggingControlDecisionDetails
 ): LoggingControlDecision {
   return {
     allow: true,
     ...(details === undefined ? {} : { details }),
+    ...(bucketUpdate === undefined ? {} : { bucketUpdate }),
     updatedState: {
-      rateLimitBuckets: buckets,
+      rateLimitBuckets: state.rateLimitBuckets,
       metrics: incrementPublished(state.metrics)
     }
   }
@@ -301,8 +324,9 @@ function dropForRateLimit(
     allow: false,
     reason: 'rate_limit',
     ...(details === undefined ? {} : { details }),
+    ...(result.bucketUpdate === undefined ? {} : { bucketUpdate: result.bucketUpdate }),
     updatedState: {
-      rateLimitBuckets: result.buckets,
+      rateLimitBuckets: state.rateLimitBuckets,
       metrics: incrementDroppedByRateLimit(state.metrics)
     }
   }

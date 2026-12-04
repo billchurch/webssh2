@@ -183,10 +183,10 @@ const createConfig = (): Config => ({
 
 type TestSocket = Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>
 
-const createSocket = (): TestSocket => {
+const createSocket = (forwardedFor: string = TEST_NETWORK.FORWARDED_IP): TestSocket => {
   const headers = {
     'user-agent': TEST_USER_AGENTS.SERVICE_SOCKET,
-    'x-forwarded-for': TEST_NETWORK.FORWARDED_IP,
+    'x-forwarded-for': forwardedFor,
     'x-forwarded-port': String(TEST_NETWORK.FORWARDED_PORT),
     [REMOTE_PASSWORD_HEADER]: SESSION_CREDENTIALS_KEY
   }
@@ -233,9 +233,10 @@ describe('ServiceSocketAdapter', () => {
     expect(event).toBe('session_init')
     expect(message).toBe('Socket session initialised')
 
-    expect(context.state.clientIp).toBe(TEST_NETWORK.FORWARDED_IP)
-    expect(context.state.clientPort).toBe(TEST_NETWORK.FORWARDED_PORT)
-    expect(context.state.clientSourcePort).toBe(TEST_NETWORK.FORWARDED_PORT)
+    // No proxy is trusted: X-Forwarded-* from the client are ignored
+    expect(context.state.clientIp).toBe(TEST_NETWORK.HANDSHAKE_IP)
+    expect(context.state.clientPort).toBeNull()
+    expect(context.state.clientSourcePort).toBeNull()
     expect(context.state.userAgent).toBe(TEST_USER_AGENTS.SERVICE_SOCKET)
 
     expect(options?.data).toMatchObject({
@@ -244,6 +245,36 @@ describe('ServiceSocketAdapter', () => {
       allow_reconnect: true
     })
   })
+
+  it('takes X-Forwarded-* from a peer trusted by http.trustProxy', async () => {
+    const { ServiceSocketAdapter } = await import('../../../app/socket/adapters/service-socket-adapter.js')
+    const base = createConfig()
+    const config: Config = { ...base, http: { ...base.http, trustProxy: [TEST_NETWORK.HANDSHAKE_IP] } }
+
+    const adapter = new ServiceSocketAdapter(createSocket(), config, {} as Services)
+    expect(adapter).toBeInstanceOf(ServiceSocketAdapter)
+
+    const [context]: Parameters<EmitSocketLogFn> = emitSocketLogMock.mock.calls[0]
+    expect(context.state.clientIp).toBe(TEST_NETWORK.FORWARDED_IP)
+    expect(context.state.clientPort).toBe(TEST_NETWORK.FORWARDED_PORT)
+    expect(context.state.clientSourcePort).toBe(TEST_NETWORK.FORWARDED_PORT)
+  })
+
+  it.each([',', '', ' , ', 'garbage'])(
+    'logs session_init with the peer address when X-Forwarded-For is %j',
+    async (forwardedFor) => {
+      const { ServiceSocketAdapter } = await import('../../../app/socket/adapters/service-socket-adapter.js')
+      const base = createConfig()
+      const config: Config = { ...base, http: { ...base.http, trustProxy: true } }
+
+      const adapter = new ServiceSocketAdapter(createSocket(forwardedFor), config, {} as Services)
+      expect(adapter).toBeInstanceOf(ServiceSocketAdapter)
+
+      const [context, , event]: Parameters<EmitSocketLogFn> = emitSocketLogMock.mock.calls[0]
+      expect(event).toBe('session_init')
+      expect(context.state.clientIp).toBe(TEST_NETWORK.HANDSHAKE_IP)
+    }
+  )
 
   it('emits permissions with hostKeyVerification on construction', async () => {
     const { ServiceSocketAdapter } = await import('../../../app/socket/adapters/service-socket-adapter.js')

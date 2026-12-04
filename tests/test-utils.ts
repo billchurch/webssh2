@@ -560,6 +560,7 @@ export function createMockSocketConfig(overrides: Record<string, any> = {}): unk
     },
     user: overrides.user ?? {},
     header: overrides.header ?? null,
+    http: { origins: [], ...overrides.http },
   }
 }
 

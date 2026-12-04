@@ -12,7 +12,8 @@ import { handleError, ConfigError } from './errors.js'
 import {
   createNamespacedDebug,
   applyLoggingConfiguration,
-  logSecurityPostureWarning
+  logSecurityPostureWarning,
+  shutdownLogging
 } from './logger.js'
 import { auditSecurityPosture } from './security-posture.js'
 import { MESSAGES } from './constants/index.js'
@@ -71,6 +72,19 @@ export function createAppAsync(appConfig: Config): {
   }
 }
 
+/**
+ * The log sinks (one syslog connection for the process) live as long as the
+ * HTTP server.
+ */
+function closeLoggingWithServer(server: HttpServer): void {
+  server.once('close', () => {
+    const closed = shutdownLogging()
+    if (!closed.ok) {
+      debug('Closing log transports failed: %s', closed.error.message)
+    }
+  })
+}
+
 export async function initializeServerAsync(): Promise<{
   server: HttpServer
   io: IOServer
@@ -104,6 +118,7 @@ export async function initializeServerAsync(): Promise<{
 
     const { app, sessionMiddleware } = createAppAsync(appConfig)
     const server = createServer(app)
+    closeLoggingWithServer(server)
     const cfgForIO = appConfig as unknown as {
       getCorsConfig: () => { origin: string[]; methods: string[]; credentials: boolean }
     }
