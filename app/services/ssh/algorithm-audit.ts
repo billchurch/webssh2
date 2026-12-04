@@ -6,7 +6,7 @@ import type { NegotiatedAlgorithms } from 'ssh2'
 import { ok, err } from '../../utils/result.js'
 import type { Result } from '../../types/result.js'
 import type { AlgorithmAuditProfile } from '../../types/config.js'
-import type { AuditCategory } from '../../config/algorithm-audit.js'
+import { AUDIT_CATEGORIES, type AuditCategory } from '../../config/algorithm-audit.js'
 import type { LogLevel } from '../../logging/levels.js'
 
 /**
@@ -89,8 +89,6 @@ function valuesFor(set: NegotiatedAlgorithmSet, category: AuditCategory): Readon
   }
 }
 
-const CATEGORIES: readonly AuditCategory[] = ['kex', 'serverHostKey', 'cipher', 'mac']
-
 /**
  * The categories whose negotiated algorithm falls outside the profile. A
  * category with an empty profile list is not checked, and a null MAC (AEAD
@@ -101,7 +99,7 @@ export function findOutOfProfile(
   set: NegotiatedAlgorithmSet,
   profile: AlgorithmAuditProfile
 ): readonly AuditCategory[] {
-  return CATEGORIES.filter((category) => {
+  return AUDIT_CATEGORIES.filter((category) => {
     // eslint-disable-next-line security/detect-object-injection -- category is from a fixed list
     const allowed = profile[category]
     if (allowed.length === 0) {

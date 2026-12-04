@@ -1,6 +1,7 @@
 // server
 // app/logger.ts
 
+import type { AlgorithmAuditConfigWarning } from './config/env-mapper.js'
 import createDebug, { type Debugger } from 'debug'
 import {
   createStructuredLogger,
@@ -176,11 +177,6 @@ export function logAlgorithmPresetConfigWarning(warning: AlgorithmPresetConfigWa
   if (!result.ok) {
     console.warn('Failed to emit algorithm preset config warning log:', result.error)
   }
-}
-
-export interface AlgorithmAuditConfigWarning {
-  readonly source: string
-  readonly reason: string
 }
 
 export function logAlgorithmAuditConfigWarning(warning: AlgorithmAuditConfigWarning): void {

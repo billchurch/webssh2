@@ -20,18 +20,21 @@ export interface SecurityPostureWarning {
   readonly algorithms?: readonly string[]
 }
 
+/** The ssh.algorithms lists the weak-algorithm check reads */
+interface AlgorithmListsView {
+  readonly kex?: readonly string[]
+  readonly serverHostKey?: readonly string[]
+  readonly cipher?: readonly string[]
+  readonly hmac?: readonly string[]
+}
+
 // Structural view of the fields this audit inspects. Everything is optional
 // so the audit tolerates partial or hand-built configs without crashing.
 interface SecurityPostureView {
   readonly ssh?: {
     readonly hostKeyVerification?: { readonly enabled?: boolean }
     readonly allowedSubnets?: readonly string[]
-    readonly algorithms?: {
-      readonly kex?: readonly string[]
-      readonly serverHostKey?: readonly string[]
-      readonly cipher?: readonly string[]
-      readonly hmac?: readonly string[]
-    }
+    readonly algorithms?: AlgorithmListsView
   }
   readonly telnet?: {
     readonly enabled?: boolean
@@ -120,12 +123,7 @@ const isCbcCipher = (name: string): boolean => name.includes('-cbc')
  * in kex, host key, cipher, MAC order.
  * @pure
  */
-export function findWeakAlgorithms(algorithms: {
-  readonly kex?: readonly string[]
-  readonly serverHostKey?: readonly string[]
-  readonly cipher?: readonly string[]
-  readonly hmac?: readonly string[]
-}): string[] {
+export function findWeakAlgorithms(algorithms: AlgorithmListsView): string[] {
   return [
     ...(algorithms.kex ?? []).filter(isSha1Kex),
     ...(algorithms.serverHostKey ?? []).filter(isSha1HostKey),

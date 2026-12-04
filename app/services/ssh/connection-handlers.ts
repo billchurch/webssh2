@@ -75,7 +75,7 @@ function createHandshakeHandler(
       {
         connectionId: input.connection.id,
         status: 'success',
-        reason: level === 'warn' ? 'algorithms_out_of_profile' : undefined,
+        ...(level === 'warn' ? { reason: 'algorithms_out_of_profile' } : {}),
         data
       }
     )

@@ -583,7 +583,8 @@ continues.
 ### SSH Algorithm Audit (`ssh.algorithmAudit`)
 
 Off by default. When enabled, every SSH connection logs an
-`ssh_algorithms_negotiated` event once its handshake completes, naming the
+`ssh_algorithms_negotiated` event once its handshake (key exchange, before
+authentication) completes, naming the
 negotiated key exchange, host key, cipher, MAC and compression, the target
 host and port, and the connection id (never credentials). Sent through
 syslog, it gives an inventory of what each target actually negotiates.

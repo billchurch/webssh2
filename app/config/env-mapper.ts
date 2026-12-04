@@ -30,7 +30,8 @@ import {
   ALGORITHM_AUDIT_ENABLED_ENV,
   ALGORITHM_AUDIT_PROFILE_ENV,
   ALGORITHM_AUDIT_SETTING,
-  resolveAlgorithmAudit
+  parseAlgorithmAuditEnabled,
+  parseAlgorithmAuditProfile
 } from './algorithm-audit.js'
 import {
   BASIC_AUTH_ALLOWED_HOSTS_SETTING,
@@ -514,22 +515,30 @@ interface AlgorithmAuditEnvResolution {
 function resolveAlgorithmAuditEnv(
   env: Record<string, string | undefined>
 ): AlgorithmAuditEnvResolution {
-  const enabled = resolveAlgorithmAudit(readEnvString(env, ALGORITHM_AUDIT_ENABLED_ENV), undefined)
-  const profile = resolveAlgorithmAudit(undefined, readEnvString(env, ALGORITHM_AUDIT_PROFILE_ENV))
   const entries: ConfigEntry[] = []
-  if (enabled.enabled !== undefined) {
-    entries.push([`${ALGORITHM_AUDIT_SETTING}.enabled`, enabled.enabled])
+  const warnings: AlgorithmAuditConfigWarning[] = []
+
+  const rawEnabled = readEnvString(env, ALGORITHM_AUDIT_ENABLED_ENV)
+  if (rawEnabled !== undefined && rawEnabled !== '') {
+    const enabled = parseAlgorithmAuditEnabled(rawEnabled)
+    // An invalid value turns the audit off, overriding config.json (ADR 0002)
+    entries.push([`${ALGORITHM_AUDIT_SETTING}.enabled`, enabled.ok ? enabled.value : false])
+    if (!enabled.ok) {
+      warnings.push({ source: ALGORITHM_AUDIT_ENABLED_ENV, reason: enabled.error })
+    }
   }
-  if (profile.profile !== undefined) {
-    entries.push([`${ALGORITHM_AUDIT_SETTING}.profile`, profile.profile])
+
+  const rawProfile = readEnvString(env, ALGORITHM_AUDIT_PROFILE_ENV)
+  if (rawProfile !== undefined && rawProfile.trim() !== '') {
+    const profile = parseAlgorithmAuditProfile(rawProfile)
+    if (profile.ok) {
+      entries.push([`${ALGORITHM_AUDIT_SETTING}.profile`, profile.value])
+    } else {
+      warnings.push({ source: ALGORITHM_AUDIT_PROFILE_ENV, reason: profile.error })
+    }
   }
-  return {
-    entries,
-    warnings: [
-      ...enabled.warnings.map((reason) => ({ source: ALGORITHM_AUDIT_ENABLED_ENV, reason })),
-      ...profile.warnings.map((reason) => ({ source: ALGORITHM_AUDIT_PROFILE_ENV, reason }))
-    ]
-  }
+
+  return { entries, warnings }
 }
 
 /**

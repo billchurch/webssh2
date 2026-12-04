@@ -74,7 +74,9 @@ The `connection_failure` event includes an `errorType` field with one of:
 | --- | --- |
 | `ssh_algorithms_negotiated` | An SSH handshake completed. Logged only with `ssh.algorithmAudit.enabled`; `info`, or `warn` with `reason: algorithms_out_of_profile` when the negotiated set falls outside `ssh.algorithmAudit.profile` |
 
-The event's context carries `connectionId`, `targetHost`, `targetPort`,
+It is logged when key exchange completes, before authentication, so a
+connection whose login then fails is still logged; `status: success` means
+the handshake succeeded, not the login. The event's context carries `connectionId`, `targetHost`, `targetPort`,
 `sessionId` and `username`; never a password or key. Its `data`:
 
 - `kex`, `serverHostKey`, `cipher`, `mac`, `compress`: the negotiated
