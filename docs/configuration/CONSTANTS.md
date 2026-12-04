@@ -21,7 +21,7 @@ Location: `app/constants.ts`
   - `WEBSSH2_CLIENT_PATH`, `CLIENT_FILE`
   - `MAX_AUTH_ATTEMPTS`
   - `SESSION_COOKIE_NAME`
-  - `SSO_HEADERS` – default inbound SSO header names (username, password, session)
+  - `SSO_HEADERS` – the fixed inbound SSO header names (username, password, session); `sso.headerMapping` does not override them
 
 ## ENV_LIMITS
 

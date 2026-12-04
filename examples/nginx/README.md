@@ -164,11 +164,12 @@ In a browser, Chrome's DevTools **Security** panel shows the connection's key ex
 - **Origins**: Update `WEBSSH2_HTTP_ORIGINS` in `docker-compose.yml` so it matches the external scheme/host exactly (`https://your-domain.example`).
 - **Trusted proxies**: Adjust `WEBSSH2_SSO_TRUSTED_PROXIES` to include the IPs of any reverse proxies that will inject SSO headers.
 - **Ports**: Change the `ports` mapping under the `nginx` service if you need to expose a different host port (e.g., `8443:443`), and add that port to `WEBSSH2_HTTP_ORIGINS` (`https://localhost:8443`).
-- **Nginx image version**: Both `certgen` and `nginx` use the same LinuxServer image, pinned as `tag@sha256:digest` so every run gets exactly the image that was tested (currently `1.30.8-r0-ls387`, with OpenSSL 3.5.9). `ghcr.io/billchurch/webssh2:latest` is deliberately not pinned: the example tracks WebSSH2's own latest release. To bump the nginx image:
+- **Nginx image version**: Both `certgen` and `nginx` use the same LinuxServer image, pinned as `tag@sha256:digest` so every run gets exactly the image that was tested (currently `1.30.8-r0-ls387`, with OpenSSL 3.5.9). To bump the nginx image:
   1. Pick a release from [linuxserver/docker-nginx releases](https://github.com/linuxserver/docker-nginx/releases) that is at least 7 days old (this repository's supply-chain quarantine).
   2. Get its multi-arch digest from the registry: `docker buildx imagetools inspect ghcr.io/linuxserver/nginx:<tag>` (the `Digest:` line of the index).
   3. Check its nginx and OpenSSL versions and group names (see [Versions](#versions)).
   4. Replace the `image:` line of **both** services with `ghcr.io/linuxserver/nginx:<tag>@sha256:<digest>`, then run `docker compose pull && docker compose up -d` and check `https://localhost/ssh` and the `s_client` checks above.
+- **WebSSH2 image version**: The `webssh2` service pins the latest WebSSH2 release by digest (currently `6.3.0`). WebSSH2's own releases don't wait out the 7-day quarantine, so move to each new [release](https://github.com/billchurch/webssh2/releases) when it ships: get the index digest with `docker buildx imagetools inspect ghcr.io/billchurch/webssh2:<version>` and replace the `image:` line with `ghcr.io/billchurch/webssh2:<version>@sha256:<digest>`.
 
 ## Earlier versions of this example
 

@@ -87,7 +87,7 @@ interface HostKeyMismatchPayload {
 
 ### HostKeyAlertPayload
 
-Sent by the server with `hostkey:alert` when the key is unknown and the server is configured with `unknownKeyAction: 'alert'`. This is informational only -- the connection proceeds.
+Sent by the server with `hostkey:alert` when the key is unknown, the client store is disabled, and the server is configured with `unknownKeyAction: 'alert'`. This is informational only -- the connection proceeds.
 
 ```typescript
 interface HostKeyAlertPayload {
@@ -101,7 +101,7 @@ interface HostKeyAlertPayload {
 
 ### HostKeyRejectedPayload
 
-Sent by the server with `hostkey:rejected` when the key is unknown and the server is configured with `unknownKeyAction: 'reject'`. The connection is refused.
+Sent by the server with `hostkey:rejected` when the key is unknown, the client store is disabled, and the server is configured with `unknownKeyAction: 'reject'`. The connection is refused.
 
 ```typescript
 interface HostKeyRejectedPayload {
@@ -136,7 +136,9 @@ interface HostKeyVerifyResponse {
 
 ### Server-Only Mode
 
-Server store is enabled; client store is disabled.
+Server store is enabled; client store is disabled. This is the only
+configuration in which `unknownKeyAction` applies (see
+[Verification Flow](#verification-flow)).
 
 #### Key Found (Trusted)
 
@@ -221,7 +223,9 @@ sequenceDiagram
 
 ### Client-Only Mode
 
-Server store is disabled; client store is enabled.
+Server store is disabled; client store is enabled. The server sends every
+key to the client, and `unknownKeyAction` is not consulted: the browser
+prompts the user for any key its store doesn't have.
 
 ```mermaid
 sequenceDiagram
@@ -287,6 +291,10 @@ A server-side mismatch is always fatal. The client is not consulted.
 
 #### Server Unknown, Falls Through to Client
 
+A key the server store doesn't have always goes to the client;
+`unknownKeyAction` is not consulted. The client answers `trusted` if its
+own store has the key, and otherwise prompts the user.
+
 ```mermaid
 sequenceDiagram
     participant SSH as SSH Server
@@ -340,9 +348,10 @@ flowchart TD
 **Key rules:**
 
 1. A server-side mismatch is always fatal. The client is never consulted.
-2. The client is only prompted via `hostkey:verify` when the server store does not have the key (or is disabled) and either the client store is enabled or `unknownKeyAction` is `'prompt'`.
-3. Both `'accept'` and `'trusted'` responses from the client are treated identically by the server -- both result in `verify(true)` and a `hostkey:verified` event with `source: 'client'`.
-4. A `'reject'` response results in `verify(false)` with no additional events emitted to the client.
+2. `hostkey:verify` is sent only when the server store does not have the key (or is disabled), and then either the client store is enabled or `unknownKeyAction` is `'prompt'`.
+3. `unknownKeyAction` applies only when the client store is disabled (`server` mode, or `clientStore.enabled: false`). With the client store enabled (`hybrid` and `client` modes), an unknown key always goes to the client, which prompts the user; `'alert'` and `'reject'` have no effect. To enforce them, disable the client store.
+4. Both `'accept'` and `'trusted'` responses from the client are treated identically by the server -- both result in `verify(true)` and a `hostkey:verified` event with `source: 'client'`.
+5. A `'reject'` response results in `verify(false)` with no additional events emitted to the client.
 
 ## Timeout Behavior
 
@@ -379,9 +388,9 @@ The timeout is passed as the `timeout` option to `createHostKeyVerifier()`. It c
 
 **`hostkey:mismatch`** -- The connection has already been refused by the server. The client should display a prominent warning to the user, including both the `presentedFingerprint` and `storedFingerprint`. This is a potential man-in-the-middle indicator.
 
-**`hostkey:alert`** -- Informational warning. The key is unknown but the server allowed the connection (configured with `unknownKeyAction: 'alert'`). The client may display a notice or log the fingerprint. No response is required.
+**`hostkey:alert`** -- Informational warning. The key is unknown but the server allowed the connection (client store disabled and `unknownKeyAction: 'alert'`). The client may display a notice or log the fingerprint. No response is required.
 
-**`hostkey:rejected`** -- The connection has been refused because the key is unknown and server policy does not allow unknown keys (`unknownKeyAction: 'reject'`). The client should display an appropriate error.
+**`hostkey:rejected`** -- The connection has been refused because the key is unknown and server policy does not allow unknown keys (client store disabled and `unknownKeyAction: 'reject'`). The client should display an appropriate error.
 
 ### Action Values Summary
 

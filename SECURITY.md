@@ -65,7 +65,8 @@ presets and the roadmap.
 ## Default security posture
 
 Several defaults ship intentionally permissive and are kept that way for
-backward compatibility. Each is audited when the server starts and emits
+backward compatibility, and some settings copied from examples are just as
+risky. Each is audited when the server starts and emits
 warn-level structured logs (`event: security_posture`) until you harden
 them. Review this section before exposing any deployment beyond a trusted
 network.
@@ -117,6 +118,16 @@ To harden, set `ssh.algorithms.preset` to `cnsa1` (or remove them from the
 lists). To find the targets that still negotiate them first, enable
 `ssh.algorithmAudit` (see
 [SSH Algorithm Audit](docs/configuration/CONFIG-JSON.md#ssh-algorithm-audit-sshalgorithmaudit)).
+
+### A session secret copied from the examples
+
+| Config key | Default | Exposure |
+| --- | --- | --- |
+| `session.secret` | A random secret generated at each start when none is set | A secret copied from the WebSSH2 examples or documentation (such as `change-this-secret`) is public, so anyone can forge session cookies. A `security_posture` warning (`reason: session_secret_example_value`) is logged at startup when the secret is one of them |
+
+To harden, set `WEBSSH2_SESSION_SECRET` to a random value, for example from
+`openssl rand -hex 32`, and keep it in your secret store. The example
+`docker-compose.yml` refuses to start until it is set.
 
 ### Content-Security-Policy is report-only by default
 

@@ -5,12 +5,13 @@ import { describe, it, expect } from 'vitest'
 import { createDefaultConfig } from '../../app/config/config-processor.js'
 import {
   auditSecurityPosture,
+  EXAMPLE_SESSION_SECRETS,
   findWeakAlgorithms,
   type SecurityPostureWarning
 } from '../../app/security-posture.js'
 import type { Config } from '../../app/types/config.js'
 import { ALGORITHM_PRESETS } from '../../app/config/algorithm-presets.js'
-import { TEST_SUBNETS } from '../test-constants.js'
+import { TEST_SESSION_SECRET, TEST_SUBNETS } from '../test-constants.js'
 
 function findWarning(
   warnings: SecurityPostureWarning[],
@@ -122,6 +123,43 @@ describe('auditSecurityPosture', () => {
     const warnings = auditSecurityPosture(config)
 
     expect(warnings).toHaveLength(0)
+  })
+
+  it.each([...EXAMPLE_SESSION_SECRETS])(
+    'flags the published example session secret %s',
+    (secret) => {
+      const config = createHardenedConfig()
+      config.session.secret = secret
+
+      const warning = findWarning(auditSecurityPosture(config), 'session_secret_example_value')
+
+      expect(warning?.configKey).toBe('session.secret')
+      expect(warning?.message).toMatch(/^SECURITY WARNING: the session secret is a value published/)
+    }
+  )
+
+  it('flags an example session secret regardless of case and surrounding whitespace', () => {
+    const config = createHardenedConfig()
+    config.session.secret = ' Change-This-Secret\n'
+
+    expect(
+      findWarning(auditSecurityPosture(config), 'session_secret_example_value')
+    ).toBeDefined()
+  })
+
+  it('does not flag a session secret that is not a published example', () => {
+    const config = createHardenedConfig()
+    config.session.secret = TEST_SESSION_SECRET
+
+    expect(
+      findWarning(auditSecurityPosture(config), 'session_secret_example_value')
+    ).toBeUndefined()
+  })
+
+  it('does not flag a generated default session secret', () => {
+    const warnings = auditSecurityPosture(createDefaultConfig())
+
+    expect(findWarning(warnings, 'session_secret_example_value')).toBeUndefined()
   })
 
   it('does not crash on a partial hand-built config', () => {

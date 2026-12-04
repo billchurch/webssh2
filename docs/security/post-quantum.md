@@ -234,7 +234,8 @@ the key exchange.
 
 - **Verify host keys, and reject unknown ones.** Host key verification is
   off by default. Turn it on, pre-seed the server store with
-  `npm run hostkeys`, and reject keys that aren't in it, so a
+  `npm run hostkeys` (`npm run hostkeys:prod` in the Docker image), and
+  reject keys that aren't in it, so a
   man-in-the-middle can't stand in for a target:
 
   ```json
