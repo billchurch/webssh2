@@ -177,9 +177,22 @@ WEBSSH2_SSH_ALGORITHMS_HMAC="hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@ope
 WEBSSH2_SSH_ALGORITHMS_SERVER_HOST_KEY="ecdsa-sha2-nistp384,rsa-sha2-512"
 ```
 
+## Default Order
+
+WebSSH2 sends its own preference lists to ssh2, and the SSH server picks
+the first algorithm in WebSSH2's list that it also supports. The default
+key exchange, cipher and MAC lists are ordered strongest first (CNSA 1.0
+algorithms such as `ecdh-sha2-nistp384`, `aes256-gcm@openssh.com` and
+`hmac-sha2-512-etm@openssh.com` first; SHA-1 and CBC last). The host key
+list keeps its earlier order, with `ssh-ed25519` first. See
+[Default algorithm lists](../configuration/CONFIG-JSON.md#default-algorithm-lists)
+for the full lists and how to restore the order used before 6.3.
+
 ## Algorithm Presets
 
-WebSSH2 provides built-in presets for common use cases:
+WebSSH2 provides built-in presets for common use cases (see
+[ENVIRONMENT-VARIABLES.md](../configuration/ENVIRONMENT-VARIABLES.md#ssh-algorithms)
+for `cnsa1` and `strongest-first`):
 
 ### `modern` (Recommended)
 

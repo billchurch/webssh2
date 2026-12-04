@@ -529,9 +529,9 @@ Notes:
 
 `ssh.algorithms.preset` names a predefined set of SSH algorithms, the same
 presets as `WEBSSH2_SSH_ALGORITHMS_PRESET`: `modern`, `legacy`, `strict`,
-`cnsa1` and `strongest-first`. It is unset by default, and with no preset the
-algorithm lists and their order don't change; an empty string counts as
-unset.
+`cnsa1` and `strongest-first`. It is unset by default, and with no preset
+the [default lists](#default-algorithm-lists) apply; an empty string counts
+as unset.
 
 ```json
 {
@@ -549,10 +549,10 @@ unset.
   and `aes256-ctr`; `hmac-sha2-512-etm@openssh.com` and `hmac-sha2-512`;
   `ecdsa-sha2-nistp384` and `rsa-sha2-512` host keys; no compression. A
   server without any of these in a category fails to connect, by design.
-- **`strongest-first`** keeps every default algorithm, adds DH groups 16 and
-  18, and orders each list strongest first: CNSA algorithms ahead of the
-  rest, SHA-1 and CBC last. It connects wherever the default does, and
-  negotiates CNSA algorithms where the server offers them.
+- **`strongest-first`** is the default with the host key list ordered
+  strongest first too (P-384 ECDSA and `rsa-sha2-512` first, `ssh-rsa`
+  last). A server with several host keys may then present a different key
+  than under the default, which host key verification treats as unknown.
 - **`strict`** is P-256 only, so it isn't strict in CNSA terms; use `cnsa1`.
 
 **Precedence.** The preset supplies all five lists (`cipher`, `kex`, `hmac`,
@@ -579,6 +579,75 @@ An unknown preset name (or a value that isn't a string) logs an
 `algorithm_preset_config_invalid` warning and is ignored: any lists set
 beside it still apply, and the rest fall back to the defaults. Startup
 continues.
+
+### Default algorithm lists
+
+With no preset and no lists set, the key exchange, cipher and MAC lists are
+ordered strongest first, so a connection negotiates the strongest algorithm
+both sides support: CNSA 1.0 algorithms first, then other modern ones, SHA-1
+and CBC last.
+
+| Category | Default, in order of preference |
+| --- | --- |
+| `kex` | `ecdh-sha2-nistp384`, `ecdh-sha2-nistp521`, `diffie-hellman-group18-sha512`, `diffie-hellman-group16-sha512`, `curve25519-sha256`, `curve25519-sha256@libssh.org`, `ecdh-sha2-nistp256`, `diffie-hellman-group-exchange-sha256`, `diffie-hellman-group14-sha256`, `diffie-hellman-group14-sha1` |
+| `cipher` | `aes256-gcm@openssh.com`, `aes256-gcm`, `aes256-ctr`, `chacha20-poly1305@openssh.com`, `aes128-gcm@openssh.com`, `aes128-gcm`, `aes192-ctr`, `aes128-ctr`, `aes256-cbc` |
+| `hmac` | `hmac-sha2-512-etm@openssh.com`, `hmac-sha2-512`, `hmac-sha2-256-etm@openssh.com`, `hmac-sha2-256`, `hmac-sha1-etm@openssh.com`, `hmac-sha1` |
+| `serverHostKey` | `ssh-ed25519`, `rsa-sha2-512`, `rsa-sha2-256`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`, `ssh-rsa` |
+| `compress` | `none`, `zlib@openssh.com`, `zlib` |
+
+The host key list keeps its earlier order, so a server with several host
+keys presents the same key it did before, and saved host keys still match.
+
+**Upgrading from 6.2 or earlier.** Earlier releases put `curve25519-sha256`,
+ChaCha20-Poly1305 and SHA-256 MACs first. The lists now hold every
+algorithm they held before, plus `diffie-hellman-group16-sha512` and
+`diffie-hellman-group18-sha512`, so every server that connected still
+connects; what is negotiated may change (for example `ecdh-sha2-nistp384`
+and `aes256-gcm@openssh.com` instead of `curve25519-sha256` and
+`chacha20-poly1305@openssh.com` with OpenSSH). To keep the old order, set
+the lists explicitly:
+
+```json
+{
+  "ssh": {
+    "algorithms": {
+      "kex": [
+        "curve25519-sha256",
+        "curve25519-sha256@libssh.org",
+        "ecdh-sha2-nistp256",
+        "ecdh-sha2-nistp384",
+        "ecdh-sha2-nistp521",
+        "diffie-hellman-group14-sha256",
+        "diffie-hellman-group-exchange-sha256",
+        "diffie-hellman-group14-sha1"
+      ],
+      "cipher": [
+        "chacha20-poly1305@openssh.com",
+        "aes128-gcm",
+        "aes128-gcm@openssh.com",
+        "aes256-gcm",
+        "aes256-gcm@openssh.com",
+        "aes128-ctr",
+        "aes192-ctr",
+        "aes256-ctr",
+        "aes256-cbc"
+      ],
+      "hmac": [
+        "hmac-sha2-256-etm@openssh.com",
+        "hmac-sha2-512-etm@openssh.com",
+        "hmac-sha1-etm@openssh.com",
+        "hmac-sha2-256",
+        "hmac-sha2-512",
+        "hmac-sha1"
+      ]
+    }
+  }
+}
+```
+
+Or with environment variables: `WEBSSH2_SSH_ALGORITHMS_KEX`,
+`WEBSSH2_SSH_ALGORITHMS_CIPHER` and `WEBSSH2_SSH_ALGORITHMS_HMAC` set to
+the same lists, comma-separated.
 
 ### Basic Auth Allowed Hosts (`ssh.basicAuthAllowedHosts`)
 
