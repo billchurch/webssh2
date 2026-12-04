@@ -1,5 +1,15 @@
 # Changelog
 
+## [6.3.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.2.1...webssh2-server-v6.3.0) (2026-12-04)
+
+
+### Features
+
+* **client:** opt-in connection info showing the negotiated SSH key exchange ([#687](https://github.com/billchurch/webssh2/issues/687)) ([1a91fdf](https://github.com/billchurch/webssh2/commit/1a91fdff23ae58d9303c6a50be0d97e3ae463915))
+* **logging:** opt-in negotiated SSH algorithm event and weak-algorithm posture warning ([#684](https://github.com/billchurch/webssh2/issues/684)) ([7be3671](https://github.com/billchurch/webssh2/commit/7be3671d1803158562639d76b4704825b43601a1))
+* **ssh:** default to strongest-first order for key exchange, cipher and MAC ([#685](https://github.com/billchurch/webssh2/issues/685)) ([d0c3661](https://github.com/billchurch/webssh2/commit/d0c36619b5874001bb2ca40dc7f4000daf8acc28))
+* **ssh:** opt-in cnsa1 and strongest-first algorithm presets, settable in config.json ([#680](https://github.com/billchurch/webssh2/issues/680)) ([dd3b725](https://github.com/billchurch/webssh2/commit/dd3b72508becdbfefc9cd27280aa0773413f64cc))
+
 ## [6.2.1](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.2.0...webssh2-server-v6.2.1) (2026-12-03)
 
 
