@@ -41,7 +41,7 @@ COPY scripts ./scripts
 # build directory is trimmed to the one addon (as a prebuilt would ship it)
 # and loaded once.
 RUN --mount=type=cache,target=/root/.npm \
-    apk add --no-cache python3 make g++ \
+    apk add --no-cache g++ make python3 \
   && npm ci --audit=false --fund=false --ignore-scripts \
   && npm_config_build_from_source=true npm_config_nodedir=/usr/local \
        npm rebuild better-sqlite3 \
