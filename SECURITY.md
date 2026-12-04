@@ -342,6 +342,32 @@ What covers the client now:
   length can differ between clones, so builds from different checkouts can
   differ in the banner.
 
+## Docker image build inputs
+
+Every input the image build fetches is pinned, and checked against a hash
+recorded in the repository or in the lockfile:
+
+- **Base image and Dockerfile frontend by digest.** `BASE_IMAGE` and the
+  `# syntax=docker/dockerfile:1.7@sha256:…` line both carry a digest.
+  Renovate opens a PR for each digest change, held for seven days, and none
+  merges on its own.
+- **npm dependencies through the lockfile.** `npm ci --ignore-scripts`
+  checks each tarball against the lockfile's integrity hash, and no lifecycle
+  script runs.
+- **better-sqlite3 compiled from source.** Its install script would run
+  `prebuild-install`, which downloads a prebuilt `better_sqlite3.node` from
+  GitHub with no checksum that the lockfile covers. The deps stage compiles
+  it instead, from the sources in the npm tarball (SQLite's amalgamation
+  included), against the base image's own Node headers, so node-gyp downloads
+  nothing. The build fails if a prebuilt slips through. The compiler toolchain
+  stays in the deps stage; the runtime image gets only the compiled addon.
+- **The npm CLI by SHA-256.** The runtime stage fetches the pinned npm
+  release with `npm pack` and checks it against `NPM_SHA256` before
+  installing it. To bump npm, change `NPM_VERSION` and `NPM_SHA256` together
+  (`npm pack npm@<version>`, then `sha256sum` the `.tgz`, and compare it with
+  the registry's `dist.integrity`).
+- **Alpine packages** come from Alpine's signed repositories.
+
 ## Credential POST CSRF protection
 
 WebSSH2 accepts credentials on four POST routes, so that an outside
@@ -1023,9 +1049,10 @@ and `undici`, so moving past the quarantine would not have cleared anything.
 - `undici`'s flaw is in WebSocket subprotocol handling. npm never opens
   WebSocket connections.
 
-**Re-evaluate on each npm release:** bump the Dockerfile npm pin once a
-release vendors brace-expansion >= 5.0.11 and undici >= 6.28.1, then remove
-the three `.trivyignore` entries.
+**Re-evaluate on each npm release:** bump the Dockerfile npm pin
+(`NPM_VERSION` and `NPM_SHA256`) once a release vendors
+brace-expansion >= 5.0.11 and undici >= 6.28.1, then remove the three
+`.trivyignore` entries.
 
 **Resolved 2026-11-30:** the npm pin moved to 11.21.2, which vendors
 brace-expansion 5.0.12 and undici 6.29.1. The CVE-2026-102276,
@@ -1102,8 +1129,9 @@ used by node-gyp to download Node headers when compiling native addons. The
 runtime image never compiles addons, and the application never loads code from
 `/usr/local/lib/node_modules/npm`.
 
-**Re-evaluate on each npm release:** bump the Dockerfile npm pin once a
-release vendors `undici` >= 6.29.1, then remove the `.trivyignore` entry.
+**Re-evaluate on each npm release:** bump the Dockerfile npm pin
+(`NPM_VERSION` and `NPM_SHA256`) once a release vendors `undici` >= 6.29.1,
+then remove the `.trivyignore` entry.
 
 **Resolved 2026-11-30:** the npm pin moved to 11.21.2, which vendors
 `undici` 6.29.1. The CVE-2026-109869 entry was removed from `.trivyignore`.
