@@ -15,8 +15,9 @@ services:
     networks:
       - webssh
 
-  # One-shot init: generates certs/fullchain.pem and certs/privkey.pem for
-  # localhost if they are missing, using the openssl already in the nginx image.
+  # One-shot init: generates the self-signed localhost pairs in certs/ (RSA,
+  # ECDSA P-384 and ML-DSA-87) that are missing, using the openssl (3.5) already
+  # in the nginx image.
   certgen:
     # Same pinned image as nginx below; bump both together (see README).
     image: ghcr.io/linuxserver/nginx:1.30.8-r0-ls387@sha256:0b57538c31292eb86ad19e7e4212ea105052b00342d63c069abdde8f3e0c8e57
@@ -42,7 +43,9 @@ services:
       PGID: ${PGID:-1000}
       TZ: America/New_York
     volumes:
-      - ./nginx.conf:/config/nginx/site-confs/default.conf:ro
+      # NGINX_CONF picks the TLS profile (see README): nginx.conf, the
+      # post-quantum browser-compatible default, or nginx-cnsa2.conf.
+      - ./${NGINX_CONF:-nginx.conf}:/config/nginx/site-confs/default.conf:ro
       - ./certs:/certs:ro
     ports:
       - '443:443'
