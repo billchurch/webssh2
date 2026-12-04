@@ -92,8 +92,8 @@ behind a TLS-terminating reverse proxy (see
 so post-quantum TLS goes there. The advisory asks for TLS 1.3, post-quantum
 settings where available, hybrid key exchange per RFC 10024 when a hybrid
 is needed, and weaker curves and deprecated Diffie-Hellman groups removed.
-Where TLS 1.3 isn't possible it falls back to TLS 1.2 with CNSA 1.0; both
-profiles below are TLS 1.3 only and refuse TLS 1.2 clients.
+Where TLS 1.3 isn't possible, the advisory accepts TLS 1.2 with CNSA 1.0;
+both profiles below are TLS 1.3 only and refuse TLS 1.2 clients.
 
 The [nginx example](../../examples/nginx/README.md#tls-profiles) ships two
 tested profiles:
