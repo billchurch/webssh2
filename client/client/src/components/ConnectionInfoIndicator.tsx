@@ -66,7 +66,7 @@ export const ConnectionInfoIndicator: Component = () => {
             {/* Non-modal: a native <dialog open>, as in HostKeyStatusIndicator */}
             <dialog
               open
-              class="absolute right-0 bottom-full left-auto z-200 mx-0 mt-0 mb-2 w-80 rounded-lg border border-slate-600 bg-slate-900 p-3 text-sm text-slate-100 shadow-xl"
+              class="absolute right-0 bottom-full left-auto z-200 mx-0 mt-0 mb-2 w-96 max-w-[90vw] rounded-lg border border-slate-600 bg-slate-900 p-3 text-sm text-slate-100 shadow-xl"
               aria-label="Connection details"
             >
               <div class="mb-2 text-xs font-semibold tracking-wide text-slate-400 uppercase">

@@ -1,0 +1,99 @@
+/**
+ * E2E: the opt-in connection info in the status bar (#679).
+ *
+ * Each scenario needs its own options.connectionInfo and algorithm preset,
+ * so each starts a private gateway on a dedicated port, against the SSH
+ * test container.
+ */
+import { test, expect, type Page } from '@playwright/test'
+import { TEST_CONFIG } from './constants.js'
+import { connectWithBasicAuth, waitForV2Prompt } from './v2-helpers.js'
+import { startGateway, stopGateway, type Gateway } from './utils/gateway.js'
+
+const E2E_ENABLED = process.env.ENABLE_E2E_SSH === '1'
+
+// Dedicated ports, distinct from the shared webServer, the SSH container
+// and transport-fallback.spec.ts (4301-4303)
+const ENABLED_PORT = 4311
+const CNSA1_PORT = 4312
+const DISABLED_PORT = 4313
+
+const UNSET = ['WEBSSH2_OPTIONS_CONNECTION_INFO', 'WEBSSH2_SSH_ALGORITHMS_PRESET']
+
+async function connect(page: Page, gateway: Gateway): Promise<void> {
+  await connectWithBasicAuth(
+    page,
+    gateway.baseUrl,
+    TEST_CONFIG.validUsername,
+    TEST_CONFIG.validPassword,
+    TEST_CONFIG.sshHost,
+    TEST_CONFIG.sshPort
+  )
+  await waitForV2Prompt(page)
+}
+
+test.describe('connection info in the status bar (#679)', () => {
+  // Reason: requires a live Docker SSH test server; opt-in only via ENABLE_E2E_SSH=1.
+  test.skip(!E2E_ENABLED, 'Set ENABLE_E2E_SSH=1 to run this test')
+
+  test('shows the negotiated algorithms, tagged classical, when enabled', async ({ page }, testInfo) => {
+    const gateway = await startGateway(
+      ENABLED_PORT,
+      { WEBSSH2_OPTIONS_CONNECTION_INFO: 'true' },
+      UNSET
+    )
+    try {
+      await connect(page, gateway)
+
+      const tag = page.getByRole('button', { name: /^Connection security:/ })
+      await expect(tag).toHaveText('classical')
+      await tag.click()
+
+      const details = page.getByRole('dialog', { name: 'Connection details' })
+      await expect(details).toBeVisible()
+      await expect(details).toContainText('Key exchange')
+      await expect(details).toContainText('Host key')
+      await expect(details).toContainText('Cipher')
+      const shot = testInfo.outputPath('connection-info-classical.png')
+      await page.screenshot({ path: shot })
+      await testInfo.attach('connection-info-classical', { path: shot, contentType: 'image/png' })
+
+      await page.keyboard.press('Escape')
+      await expect(details).toBeHidden()
+    } finally {
+      stopGateway(gateway)
+    }
+  })
+
+  test('tags a cnsa1-preset session CNSA 1.0', async ({ page }, testInfo) => {
+    const gateway = await startGateway(
+      CNSA1_PORT,
+      { WEBSSH2_OPTIONS_CONNECTION_INFO: 'true', WEBSSH2_SSH_ALGORITHMS_PRESET: 'cnsa1' },
+      UNSET
+    )
+    try {
+      await connect(page, gateway)
+
+      const tag = page.getByRole('button', { name: /^Connection security:/ })
+      await expect(tag).toHaveText('CNSA 1.0')
+      await tag.click()
+      const details = page.getByRole('dialog', { name: 'Connection details' })
+      await expect(details).toContainText('ecdh-sha2-nistp384')
+      const shot = testInfo.outputPath('connection-info-cnsa1.png')
+      await page.screenshot({ path: shot })
+      await testInfo.attach('connection-info-cnsa1', { path: shot, contentType: 'image/png' })
+    } finally {
+      stopGateway(gateway)
+    }
+  })
+
+  test('shows nothing when the option is off', async ({ page }) => {
+    const gateway = await startGateway(DISABLED_PORT, {}, UNSET)
+    try {
+      await connect(page, gateway)
+      await expect(page.getByTestId('connection-info')).toHaveCount(0)
+    } finally {
+      stopGateway(gateway)
+    }
+  })
+})
