@@ -47,6 +47,21 @@ When deploying WebSSH2:
 - Review and follow security guidance in our [documentation](README.md)
 - Use environment variables for sensitive configuration (see [ENV_VARIABLES.md](docs/ENV_VARIABLES.md))
 
+## Post-quantum readiness
+
+NSA advisory PP-26-4956 asks for an immediate move to post-quantum
+cryptography. The browser connection can be post-quantum today, with TLS
+1.3 and hybrid ML-KEM key exchange at the reverse proxy. The SSH connection
+from WebSSH2 to the target is classical only until the `ssh2` library gains
+ML-KEM ([#676](https://github.com/billchurch/webssh2/issues/676)); its
+strongest option is the `cnsa1` algorithm preset. A recorded SSH session is
+therefore exposed to "harvest now, decrypt later"; isolate WebSSH2 and its
+targets, restrict egress, and verify host keys.
+
+See [Post-quantum readiness](docs/security/post-quantum.md) for the
+advisory's six actions applied to WebSSH2, the TLS profiles, the SSH
+presets and the roadmap.
+
 ## Default security posture
 
 Several defaults ship intentionally permissive and are kept that way for

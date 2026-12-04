@@ -37,6 +37,11 @@ Explore WebSSH2 capabilities:
 - **[Environment Forwarding](./features/ENVIRONMENT-FORWARDING.md)** - Pass environment variables to SSH sessions
 - **[SSO Integration](./features/SSO.md)** - Single Sign-On configuration
 
+### 🔒 Security
+
+- **[Security Policy](../SECURITY.md)** - Reporting vulnerabilities and the default security posture
+- **[Post-quantum Readiness](./security/post-quantum.md)** - NSA's post-quantum advisory applied to WebSSH2: TLS profiles, SSH presets and the roadmap
+
 ### 🔌 API Reference
 
 Technical API documentation:

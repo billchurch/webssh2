@@ -274,6 +274,7 @@ DEBUG=webssh2:* npm start
 ## See Also
 
 - [Environment Variables](../configuration/ENVIRONMENT-VARIABLES.md#ssh-algorithms) - Algorithm configuration
+- [Post-quantum Readiness](../security/post-quantum.md) - CNSA guidance and what is post-quantum today
 - [SSH2 Library](https://github.com/mscdex/ssh2) - Underlying SSH implementation
 - [RFC 4253](https://tools.ietf.org/html/rfc4253) - SSH Transport Layer Protocol
 - [NIST SP 800-131A](https://csrc.nist.gov/publications/detail/sp/800-131a/rev-2/final) - Cryptographic algorithm guidance

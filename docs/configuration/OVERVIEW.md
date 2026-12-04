@@ -162,6 +162,7 @@ Security-related settings:
 - SSO integration
 - HTTPS enforcement
 - Host key verification and target-host restrictions (permissive by default — see [Default security posture](../../SECURITY.md#default-security-posture))
+- SSH algorithm presets such as `cnsa1`, and post-quantum TLS at the reverse proxy (see [Post-quantum readiness](../security/post-quantum.md))
 
 [Learn more →](./ENVIRONMENT-VARIABLES.md#security-configuration)
 
@@ -301,6 +302,7 @@ for the full contract.
 ## Related Documentation
 
 - [Security Policy — Default security posture](../../SECURITY.md#default-security-posture)
+- [Post-quantum readiness](../security/post-quantum.md)
 - [Environment Variables Reference](./ENVIRONMENT-VARIABLES.md)
 - [config.json Schema](./CONFIG-JSON.md)
 - [URL Parameters](./URL-PARAMETERS.md)
