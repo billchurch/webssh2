@@ -52,8 +52,17 @@ const PREVIOUS_DEFAULTS: Readonly<Record<Category, readonly string[]>> = {
   ],
 }
 
+type Ssh2SupportedList =
+  | 'SUPPORTED_KEX'
+  | 'SUPPORTED_CIPHER'
+  | 'SUPPORTED_MAC'
+  | 'SUPPORTED_SERVER_HOST_KEY'
+  | 'SUPPORTED_COMPRESSION'
+
+// ssh2 ships its protocol constants as CommonJS only, so they are loaded
+// with createRequire, as in algorithm-presets.vitest.ts.
 const ssh2Constants = createRequire(import.meta.url)('ssh2/lib/protocol/constants.js') as Record<
-  'SUPPORTED_KEX' | 'SUPPORTED_CIPHER' | 'SUPPORTED_MAC' | 'SUPPORTED_SERVER_HOST_KEY' | 'SUPPORTED_COMPRESSION',
+  Ssh2SupportedList,
   string[]
 >
 
@@ -85,7 +94,10 @@ describe('DEFAULT_SSH_ALGORITHMS', () => {
 
   it.each(CATEGORIES)('removes no %s algorithm from the earlier defaults', (category) => {
     // eslint-disable-next-line security/detect-object-injection -- category is from a fixed list
-    expect(DEFAULT_SSH_ALGORITHMS[category]).toEqual(expect.arrayContaining([...PREVIOUS_DEFAULTS[category]]))
+    expect(DEFAULT_SSH_ALGORITHMS[category]).toEqual(
+      // eslint-disable-next-line security/detect-object-injection -- category is from a fixed list
+      expect.arrayContaining([...PREVIOUS_DEFAULTS[category]])
+    )
   })
 
   it('adds only diffie-hellman-group16/18-sha512', () => {
@@ -113,8 +125,10 @@ describe('DEFAULT_SSH_ALGORITHMS', () => {
     expect(DEFAULT_SSH_ALGORITHMS.hmac[0]).toBe('hmac-sha2-512-etm@openssh.com')
   })
 
-  it('does not share arrays with the preset or the shared order', () => {
-    expect(DEFAULT_SSH_ALGORITHMS.kex).not.toBe(STRONGEST_FIRST_ORDER.kex)
-    expect(DEFAULT_SSH_ALGORITHMS.kex).not.toBe(strongestFirst?.kex)
+  it.each(REORDERED)('does not share its %s array with the preset', (category) => {
+    // eslint-disable-next-line security/detect-object-injection -- category is from a fixed list
+    expect(DEFAULT_SSH_ALGORITHMS[category]).not.toBe(STRONGEST_FIRST_ORDER[category])
+    // eslint-disable-next-line security/detect-object-injection -- category is from a fixed list
+    expect(DEFAULT_SSH_ALGORITHMS[category]).not.toBe(strongestFirst?.[category])
   })
 })

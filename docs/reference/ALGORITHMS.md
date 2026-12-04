@@ -186,7 +186,7 @@ algorithms such as `ecdh-sha2-nistp384`, `aes256-gcm@openssh.com` and
 `hmac-sha2-512-etm@openssh.com` first; SHA-1 and CBC last). The host key
 list keeps its earlier order, with `ssh-ed25519` first. See
 [Default algorithm lists](../configuration/CONFIG-JSON.md#default-algorithm-lists)
-for the full lists and how to restore the order used before 6.3.
+for the full lists and how to restore the order earlier releases used.
 
 ## Algorithm Presets
 

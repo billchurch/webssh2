@@ -30,7 +30,8 @@ const CNSA_KEX = new Set([
 const noFile: ConfigFileResolution = { location: 'currentWorkingDirectory', exists: false }
 
 async function negotiateWithPreset(preset: string | undefined): Promise<NegotiatedAlgorithms> {
-  const env: Record<string, string> = preset === undefined ? {} : { [ALGORITHM_ENV_VARS.PRESET]: preset }
+  const env: Record<string, string> =
+    preset === undefined ? {} : { [ALGORITHM_ENV_VARS.PRESET]: preset }
   const loaded = await loadEnhancedConfig(noFile, TEST_SESSION_SECRET, env)
   if (!loaded.ok) {
     throw new Error(JSON.stringify(loaded.error))

@@ -598,7 +598,7 @@ and CBC last.
 The host key list keeps its earlier order, so a server with several host
 keys presents the same key it did before, and saved host keys still match.
 
-**Upgrading from 6.2 or earlier.** Earlier releases put `curve25519-sha256`,
+**Upgrading from an earlier release.** Earlier releases put `curve25519-sha256`,
 ChaCha20-Poly1305 and SHA-256 MACs first. The lists now hold every
 algorithm they held before, plus `diffie-hellman-group16-sha512` and
 `diffie-hellman-group18-sha512`, so every server that connected still
