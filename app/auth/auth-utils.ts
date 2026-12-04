@@ -40,6 +40,8 @@ export interface AuthSession {
   userHash?: string
   /** Prevents auto-reconnect with cached failed credentials after auth failure */
   authFailed?: boolean
+  /** Socket.IO handshake token put in the client page (app/security/socket-token.ts) */
+  socketToken?: string
   [k: string]: unknown
 }
 

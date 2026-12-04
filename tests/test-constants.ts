@@ -380,7 +380,10 @@ export const TEST_PORTS = {
   e2eTransportDefault: 4303,
   e2eConnectionInfoEnabled: 4311,
   e2eConnectionInfoCnsa1: 4312,
-  e2eConnectionInfoDisabled: 4313
+  e2eConnectionInfoDisabled: 4313,
+  // Host-rewriting proxy and a same-site page on another port (socket handshake spec)
+  e2eHostRewriteProxy: 4331,
+  e2eSameSitePage: 4332
 } as const
 
 // ============================================================================

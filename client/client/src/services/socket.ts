@@ -45,6 +45,7 @@ import { createDebouncedResizeEmitter } from '../utils/terminalResize.js'
 import { mergeAuthPayload } from '../utils/auth-payload.js'
 import { readInjectedConfig } from '../utils/injected-config.js'
 import { resolveTransports } from '../utils/transports.js'
+import { resolveHandshakeAuth } from '../utils/handshake-auth.js'
 import { parseConnectionInfo } from '../utils/connection-info.js'
 import {
   RESIZE_DEBOUNCE_DELAY,
@@ -284,16 +285,17 @@ export class SocketService {
     const socketPath = this.getSocketIOPath()
     debug('Socket connection details', { url: socketUrl, path: socketPath })
 
-    const transports = resolveTransports(
-      readInjectedConfig()?.socket?.transports
-    )
+    const injectedSocket = readInjectedConfig()?.socket
+    const transports = resolveTransports(injectedSocket?.transports)
+    const auth = resolveHandshakeAuth(injectedSocket?.token)
 
     const newSocket = io(socketUrl, {
       path: socketPath,
       withCredentials: true,
       reconnection: false,
       timeout: 20000,
-      transports
+      transports,
+      ...(auth === undefined ? {} : { auth })
     }) as Socket<ServerToClientEvents, ClientToServerEvents>
 
     setSocket(newSocket)

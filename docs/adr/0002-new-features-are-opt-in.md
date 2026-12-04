@@ -39,6 +39,13 @@ Exceptions:
   the setting, replay only ever sends a password the user typed for the
   current connection, never the server-configured `user.password` (also
   when the SSO middleware fills it in).
+- (e) Added 2026-12-04: a security fix may tighten a default in a minor or
+  patch release when leaving it permissive would expose users. The Socket.IO
+  handshake check is one: a browser handshake must come from an origin
+  listed in `http.origins` or present the token that the gateway put in its
+  own page. A page that opens the socket without being
+  served by the gateway now needs its origin in `http.origins`; the upgrade
+  note in `docs/configuration/CONFIG-JSON.md` says so.
 
 The Socket.IO transport follows the same rule. Only the operator sets it;
 there is no per-request override, and an invalid value is dropped with a

@@ -120,7 +120,12 @@ export function isPostOriginCheckActive(config: PostOriginCheckConfig): boolean 
   return allowed.length > 0 || (config.sso.enabled && config.sso.csrfProtection)
 }
 
-function isListedOrigin(origin: string, allowedOrigins: readonly string[]): boolean {
+/**
+ * True when a request Origin, normalized like an allowlist entry, is one of
+ * the normalized `allowedOrigins`. Shared with the Socket.IO handshake check
+ * (app/security/socket-origin.ts).
+ */
+export function isListedOrigin(origin: string, allowedOrigins: readonly string[]): boolean {
   const normalized = normalizeAllowedPostOrigin(origin)
   return normalized.ok && allowedOrigins.includes(normalized.value)
 }

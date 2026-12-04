@@ -125,6 +125,7 @@ Configure it in [CONFIG-JSON.md](./configuration/CONFIG-JSON.md#ssh-algorithm-au
 | `csp_violation` | Content-Security-Policy violation report received at `/ssh/csp-report` (report-only or enforce mode); rate-limited; logged at warn level |
 | `error` | Unexpected system failure (include `error_code` and `reason`) |
 | `socket_payload_invalid` | Client socket event payload failed validation and was rejected; `data.socket_event` names the event, `reason` the validation error (never the payload) |
+| `socket_origin_rejected` | A browser Socket.IO handshake (polling or WebSocket, SSH or telnet) was refused: its `Origin` is not listed in `http.origins` and it did not present a valid page token, or its `Origin` is `null` or malformed; `data` has `path`, `origin`, `secFetchSite` and `step` (`null-origin`, `malformed-origin`, `unverified-cross-site`, `missing-token`, `no-session-token`, `token-mismatch`, `token-expired`), `reason` is `socket_origin_<step>`; the token and cookie are never logged |
 | `socket_handler_error` | A socket event handler threw or rejected; the client gets a generic `ssherror` |
 | `process_error` | An exception or promise rejection reached the process level; `reason` is `uncaught_exception` (the server exits with code 1 for its supervisor to restart) or `unhandled_rejection` (the server keeps running) |
 

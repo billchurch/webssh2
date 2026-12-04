@@ -40,7 +40,7 @@ WEBSSH2_HEADER_TEXT="Production Environment"
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `WEBSSH2_HTTP_ORIGINS` | array | `["*:*"]` | CORS allowed origins (comma-separated or JSON) |
+| `WEBSSH2_HTTP_ORIGINS` | array | `["*:*"]` | Origins whose pages may open the Socket.IO connection without the gateway's page token (CORS and the handshake check); wildcards match nothing (comma-separated or JSON) |
 | `WEBSSH2_HTTP_ALLOWED_POST_ORIGINS` | array | unset | Origins allowed to POST credentials cross-site to the `/ssh` and `/telnet` POST routes (comma-separated or JSON). See [Credential POST origin allowlist](#credential-post-origin-allowlist) |
 | `WEBSSH2_HTTP_TRUST_PROXY` | boolean, number or array | unset | Which proxies may set `X-Forwarded-*` headers (Express `trust proxy`). `true`/`false`, a hop count, or a comma-separated list of IPs, CIDR ranges and `loopback`/`linklocal`/`uniquelocal`. See [Running behind a reverse proxy](./CONFIG-JSON.md#running-behind-a-reverse-proxy-httptrustproxy) |
 

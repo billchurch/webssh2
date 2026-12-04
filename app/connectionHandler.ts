@@ -13,6 +13,7 @@ import type { AuthSession } from './auth/auth-utils.js'
 import type { Config, ThemingConfig } from './types/config.js'
 import { getConfig } from './config.js'
 import { getClientPublicPath } from './client-path.js'
+import { isWellFormedSocketToken, issueSocketToken } from './security/socket-token.js'
 
 const debug = createNamespacedDebug('connectionHandler')
 
@@ -56,11 +57,16 @@ function buildSocketConfig(
   req: Request,
   isTelnet: boolean,
   cfg: Config,
+  socketToken: string | undefined,
 ): Record<string, unknown> {
   const socketPath = isTelnet ? TELNET_DEFAULTS.IO_PATH : DEFAULTS.IO_PATH
   const socketFragment: Record<string, unknown> = {
     url: `${req.protocol}://${req.get('host')}`,
     path: socketPath,
+  }
+  if (socketToken !== undefined) {
+    // Sent back in the Socket.IO auth payload (app/security/socket-token.ts)
+    socketFragment['token'] = socketToken
   }
   const transport = cfg.options.transport
   if (Array.isArray(transport) && transport.length > 0) {
@@ -248,9 +254,15 @@ export function buildTempConfig(
   req: Request & { session?: Sess; sessionID?: string },
   cfg: Config,
   opts?: ConnectionOptions,
+  socketToken?: string,
 ): Partial<Config> {
   const isTelnet = opts?.protocol === 'telnet'
-  const tempConfig: Record<string, unknown> = buildSocketConfig(req as Request, isTelnet, cfg)
+  const tempConfig: Record<string, unknown> = buildSocketConfig(
+    req as Request,
+    isTelnet,
+    cfg,
+    socketToken,
+  )
   if (opts?.autoConnect === false) {
     tempConfig['autoConnect'] = false
   }
@@ -270,6 +282,28 @@ export function buildTempConfig(
   return tempConfig
 }
 
+/**
+ * The Socket.IO handshake token for this page (app/security/socket-token.ts).
+ *
+ * A session that holds data (credentials, options) is saved anyway, so its
+ * token is stored in it, created once and reused so every tab of the
+ * session keeps working. An empty session is left untouched, so an
+ * anonymous page view allocates no session and sets no cookie; its page
+ * gets a fresh signed token that opens only a socket with an empty session.
+ */
+function pageSocketToken(session: Sess, cfg: Config): string {
+  const hasData = Object.keys(session).some((key) => key !== 'cookie')
+  const existing = session.socketToken
+  if (hasData && isWellFormedSocketToken(existing)) {
+    return existing
+  }
+  const token = issueSocketToken(cfg.session.secret, Date.now())
+  if (hasData) {
+    session.socketToken = token
+  }
+  return token
+}
+
 export default async function handleConnection(
   req: Request & { session?: Sess; sessionID?: string },
   res: Response,
@@ -278,7 +312,8 @@ export default async function handleConnection(
   debug('Handling connection req.path:', (req as Request).path)
 
   const cfg = await getConfig()
-  const tempConfig = buildTempConfig(req, cfg, opts)
+  const socketToken = pageSocketToken(req.session, cfg)
+  const tempConfig = buildTempConfig(req, cfg, opts, socketToken)
 
   const isTelnet = opts?.protocol === 'telnet'
   const basePath = isTelnet ? '/telnet/assets/' : undefined

@@ -10,6 +10,7 @@ import { createServer, startServer } from './server.js'
 import { configureSocketIO, configureTelnetNamespace } from './io.js'
 import { handleError, ConfigError } from './errors.js'
 import {
+  createAppStructuredLogger,
   createNamespacedDebug,
   applyLoggingConfiguration,
   logSecurityPostureWarning,
@@ -122,13 +123,20 @@ export async function initializeServerAsync(): Promise<{
     const cfgForIO = appConfig as unknown as {
       getCorsConfig: () => { origin: string[]; methods: string[]; credentials: boolean }
     }
-    const io = configureSocketIO(server, sessionMiddleware, cfgForIO)
+    const ioDeps = {
+      logger: createAppStructuredLogger({ config: appConfig }),
+      tokenSecret: appConfig.session.secret,
+      ...(appConfig.session.sessionTimeout === undefined
+        ? {}
+        : { tokenMaxAgeMs: appConfig.session.sessionTimeout })
+    }
+    const io = configureSocketIO(server, sessionMiddleware, cfgForIO, ioDeps)
 
     // Pass services to socket initialization (SSH)
     initSocket(io as Parameters<typeof initSocket>[0], appConfig, services, 'ssh')
 
     // Configure telnet namespace if enabled
-    const telnetIo = configureTelnetNamespace(server, sessionMiddleware, appConfig)
+    const telnetIo = configureTelnetNamespace(server, sessionMiddleware, appConfig, ioDeps)
     if (telnetIo !== null) {
       initSocket(telnetIo as Parameters<typeof initSocket>[0], appConfig, services, 'telnet')
       debug('Telnet Socket.IO namespace initialized')

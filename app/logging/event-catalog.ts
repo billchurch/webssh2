@@ -21,6 +21,7 @@ export const LOG_EVENT_NAMES = [
   // Socket boundary events
   'socket_payload_invalid',
   'socket_handler_error',
+  'socket_origin_rejected',
   // Process-level failures
   'process_error',
   // SFTP events

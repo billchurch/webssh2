@@ -70,6 +70,8 @@ export interface WebSocketConfig {
   transports?: string[]
   /** Extra hosts (host[:port]) socket.url may point at besides the page host */
   allowedHosts?: string[]
+  /** Per-session handshake token, sent back in the Socket.IO auth payload */
+  token?: string
 }
 
 export interface SSHConfigInput {

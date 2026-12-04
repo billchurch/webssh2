@@ -363,13 +363,81 @@ The policy shipped in Phase 2 removes `'unsafe-inline'` from `script-src` (made 
 
 The server injects runtime config only through the inert JSON config block, and the bundled client contains no executable inline script, so a normal page load produces no `csp_violation` reports. Every report is logged at `warn` level. The legacy `window.webssh2Config` inline script was removed in 6.0.0; a custom client build must read the JSON config block (client 5.1.0 or newer).
 
+### Socket.IO Origins (`http.origins`)
+
+`http.origins` lists the other sites whose pages may open the Socket.IO
+connection (`/ssh/socket.io`, and `/telnet/socket.io` when telnet is on).
+It sets the CORS headers for the polling transport and is part of the
+check that every Socket.IO handshake, polling or WebSocket, goes through.
+
+| Option | Type | Default | Env var |
+| --- | --- | --- | --- |
+| `http.origins` | `string[]` | `["*:*"]` | `WEBSSH2_HTTP_ORIGINS` |
+
+When the gateway serves the client page, it puts a handshake token in the
+page's config block, and the bundled client sends it back when it opens the
+socket. The token is random and signed with `session.secret`. If the
+visitor's session holds data (credentials from a login, options), the token
+is also stored in the session; an anonymous page view stores nothing and
+still creates no session. A handshake is accepted when:
+
+- it carries no `Origin` and no `Sec-Fetch-*` header (scripts and other
+  non-browser clients, as before);
+- its `Origin` is listed in `http.origins`; or
+- it presents a token: exactly its session's token when its session holds
+  data, or any token this gateway signed in the last
+  `session.sessionTimeout` when its session is empty.
+
+A page that has not loaded the gateway's own page cannot know the token,
+even when the browser sends it the session cookie. After a new login in
+another tab, or once the session expires, an open page needs a reload
+before it can open a new socket.
+
+Anything else is refused and logs a `socket_origin_rejected` warning that
+names the origin and the reason (never the token or the cookie).
+`Origin: null`, a malformed `Origin`, and a browser request without
+`Origin` that is not same-origin are refused even when listed or with a
+token.
+
+The check does not depend on the `Host` or `X-Forwarded-*` headers, so
+nothing needs configuring for it behind a reverse proxy.
+
+> [!WARNING]
+> Give the gateway a host name of its own. Browsers don't scope cookies by
+> port, so any other web server on the same host name (another port) is sent
+> the gateway's session cookie, and can use it to load the gateway page and
+> its token. The same applies to anything that can set cookies for the
+> gateway's host name. Run other services on other host names.
+
+Entries use the same format and matching as
+[`http.allowedPostOrigins`](#credential-post-origin-allowlist-httpallowedpostorigins)
+(`https://portal.example.com:8443`). A legacy `host[:port]` entry
+(`portal.example.com:8443`) matches that host over `http` and `https`.
+Wildcard entries such as the default `*:*` match nothing.
+
+**Upgrade note (releases after 6.3.0).** A page that opens the socket
+without being served by the gateway, such as a portal with its own copy of
+the client or a custom client, has no token. List that page's origin in
+`http.origins`:
+
+```json
+{
+  "http": {
+    "origins": ["https://portal.example.com"]
+  }
+}
+```
+
+The bundled client served by the gateway needs no change, including when
+it is shown in an `<iframe>` on another site (`csp.frameAncestors`).
+
 ### Credential POST Origin Allowlist (`http.allowedPostOrigins`)
 
 `http.allowedPostOrigins` lists the sites that may POST credentials to
 `POST /ssh`, `POST /ssh/host/:host`, `POST /telnet` and
 `POST /telnet/host/:host` from another origin. It protects those routes
 against cross-site request forgery. It is separate from `http.origins`,
-which controls Socket.IO CORS only.
+which controls the Socket.IO origin check.
 
 | Option | Type | Default | Env var |
 | --- | --- | --- | --- |
