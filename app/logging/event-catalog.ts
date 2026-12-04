@@ -44,6 +44,7 @@ export const LOG_EVENT_NAMES = [
   'theming_config_invalid',
   'transport_config_invalid',
   'terminal_config_invalid',
+  'connection_info_config_invalid',
   'basic_auth_hosts_config_invalid',
   'algorithm_preset_config_invalid',
   'algorithm_audit_config_invalid',

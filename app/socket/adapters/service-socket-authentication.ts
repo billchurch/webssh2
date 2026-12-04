@@ -30,6 +30,8 @@ import {
 import { analyzeAlgorithms } from '../../services/ssh/algorithm-analyzer.js'
 import { classifySshError } from '../../services/ssh/classify-ssh-error.js'
 import type { SSHConnectionError } from '../../services/ssh/connection-handlers.js'
+import type { NegotiatedAlgorithmSet } from '../../services/ssh/algorithm-audit.js'
+import { buildConnectionInfo } from '../../services/ssh/connection-info.js'
 import {
   writeSocketSession,
   type SocketSessionData,
@@ -50,6 +52,12 @@ const markAuthFailed = (session: SocketSessionData): void => {
   session['sshCredentials'] = undefined
   session['usedBasicAuth'] = false
   session['authFailed'] = true
+}
+
+/** A connected SSH or telnet session; only SSH carries a negotiated set */
+interface ConnectedTransport {
+  readonly id: string
+  readonly negotiated?: NegotiatedAlgorithmSet | undefined
 }
 
 /** The parts of a login that success logging and finalisation use */
@@ -299,7 +307,7 @@ export class ServiceSocketAuthentication {
         return
       }
 
-      this.finalizeAuthentication(toConnectedLogin(login), authResult.sessionId, connectionResult.id)
+      this.finalizeAuthentication(toConnectedLogin(login), authResult.sessionId, connectionResult)
     } catch (error) {
       this.releaseIssuedSession(issuedSessionId)
       this.handleAuthenticationError(error)
@@ -419,7 +427,7 @@ export class ServiceSocketAuthentication {
   private async connectSSH(
     request: AuthenticateRequest,
     sessionId: SessionId
-  ): Promise<{ id: string } | null> {
+  ): Promise<ConnectedTransport | null> {
     const { target } = request.login
     // Create keyboard-interactive options with our handler
     const keyboardInteractiveOptions: KeyboardInteractiveOptions = {
@@ -509,8 +517,9 @@ export class ServiceSocketAuthentication {
   private finalizeAuthentication(
     authCredentials: ConnectedLogin,
     sessionId: SessionId,
-    connectionId: string
+    connected: ConnectedTransport
   ): void {
+    const connectionId = connected.id
     // A reauthentication replaces the socket's session; free the old one
     const previousSessionId = this.context.state.sessionId
     if (previousSessionId !== null && previousSessionId !== sessionId) {
@@ -535,6 +544,7 @@ export class ServiceSocketAuthentication {
 
     this.logAuthSuccess(authCredentials, connectionId)
     this.emitAuthSuccess(authCredentials)
+    this.emitConnectionInfo(connected)
 
     const method = this.context.state.originalAuthMethod ?? 'manual'
     this.context.debug(`Authentication successful via ${method}, socket=${this.context.socket.id}`)
@@ -746,6 +756,23 @@ export class ServiceSocketAuthentication {
     const connectionString = `${protocolScheme}://${credentials.host}:${credentials.port}`
     socket.emit(SOCKET_EVENTS.UPDATE_UI, { element: 'footer', value: connectionString })
     socket.emit(SOCKET_EVENTS.UPDATE_UI, { element: 'status', value: 'Connected' })
+  }
+
+  /**
+   * Send the negotiated kex, host key and cipher after an SSH login, only
+   * when options.connectionInfo is enabled (#679, ADR 0002).
+   */
+  private emitConnectionInfo(connected: ConnectedTransport): void {
+    if (this.context.config.options.connectionInfo !== true) {
+      return
+    }
+    if (this.context.protocol !== 'ssh' || connected.negotiated === undefined) {
+      return
+    }
+    this.context.socket.emit(
+      SOCKET_EVENTS.CONNECTION_INFO,
+      buildConnectionInfo(connected.negotiated)
+    )
   }
 
   /**

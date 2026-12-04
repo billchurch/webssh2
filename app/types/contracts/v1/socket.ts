@@ -65,6 +65,30 @@ export interface ConnectionErrorPayload {
 }
 
 // =============================================================================
+// Connection Info
+// =============================================================================
+
+/**
+ * How the negotiated set is labelled: `post-quantum` when the key exchange
+ * is an ML-KEM method, `cnsa1` when every negotiated algorithm is in the
+ * cnsa1 preset, otherwise `classical`.
+ */
+export type ConnectionSecurityTag = 'post-quantum' | 'cnsa1' | 'classical'
+
+/**
+ * Payload of the 'connection-info' event: what the SSH session negotiated.
+ * Sent once after a successful SSH login, only when `options.connectionInfo`
+ * is enabled (#679).
+ */
+export interface ConnectionInfoPayload {
+  readonly kex: string
+  readonly serverHostKey: string
+  /** Client-to-server cipher */
+  readonly cipher: string
+  readonly tag: ConnectionSecurityTag
+}
+
+// =============================================================================
 // Prompt System Types
 // =============================================================================
 
@@ -261,6 +285,8 @@ export interface ServerToClientEvents {
   'sftp-progress': (response: SftpProgressResponse) => void
   'sftp-complete': (response: SftpCompleteResponse) => void
   'sftp-error': (response: SftpErrorResponse) => void
+  // Negotiated algorithms, after login (only with options.connectionInfo)
+  'connection-info': (payload: ConnectionInfoPayload) => void
   // Prompt system (with optional ack callback for delivery confirmation)
   prompt: (payload: PromptPayload, ack?: (response: PromptAck) => void) => void
 }
