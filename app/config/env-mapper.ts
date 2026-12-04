@@ -456,8 +456,8 @@ function resolveTransportEnv(env: Record<string, string | undefined>): Transport
 
 const SHIFT_ENTER_NEWLINE_ENV = 'WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE'
 
-/** The shiftEnterNewline assignment plus the warning raised while resolving it */
-interface TerminalResolution {
+/** An opt-in boolean assignment plus the warning raised while resolving it */
+interface BooleanOptionResolution {
   readonly entries: readonly ConfigEntry[]
   readonly warning: string | undefined
 }
@@ -469,7 +469,7 @@ interface TerminalResolution {
  * schema validation (#649).
  * @pure
  */
-function resolveTerminalEnv(env: Record<string, string | undefined>): TerminalResolution {
+function resolveTerminalEnv(env: Record<string, string | undefined>): BooleanOptionResolution {
   const raw = readEnvString(env, SHIFT_ENTER_NEWLINE_ENV)
   if (raw === undefined) {
     return { entries: [], warning: undefined }
@@ -485,7 +485,7 @@ function resolveTerminalEnv(env: Record<string, string | undefined>): TerminalRe
  * schema validation (ADR 0002).
  * @pure
  */
-function resolveConnectionInfoEnv(env: Record<string, string | undefined>): TerminalResolution {
+function resolveConnectionInfoEnv(env: Record<string, string | undefined>): BooleanOptionResolution {
   const raw = readEnvString(env, CONNECTION_INFO_ENV)
   if (raw === undefined) {
     return { entries: [], warning: undefined }

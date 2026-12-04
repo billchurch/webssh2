@@ -11,6 +11,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { TEST_CONFIG } from './constants.js'
 import { connectWithBasicAuth } from './v2-helpers.js'
+import { TEST_PORTS } from '../test-constants.js'
 import { startGateway, stopGateway } from './utils/gateway.js'
 
 const E2E_ENABLED = process.env.ENABLE_E2E_SSH === '1'
@@ -20,9 +21,9 @@ const TRANSPORT_UPGRADE_TIMEOUT = 15_000
 // Dedicated ports for this spec's private gateways. Distinct from the shared
 // webServer port (4444 by default) and the E2E SSH container port, so runs
 // never collide with the rest of the suite.
-const POLLING_ONLY_PORT = 4301
-const POLLING_UPGRADE_PORT = 4302
-const DEFAULT_TRANSPORT_PORT = 4303
+const POLLING_ONLY_PORT = TEST_PORTS.e2eTransportPollingOnly
+const POLLING_UPGRADE_PORT = TEST_PORTS.e2eTransportPollingUpgrade
+const DEFAULT_TRANSPORT_PORT = TEST_PORTS.e2eTransportDefault
 
 // Stripped before each scenario's overrides, so one that omits it (testing
 // the "unset" default) is hermetic whatever the shell/CI exports.

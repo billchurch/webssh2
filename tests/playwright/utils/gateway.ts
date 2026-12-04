@@ -46,7 +46,7 @@ export async function startGateway(
     stderrOutput += chunk.toString()
   })
 
-  const baseUrl = `http://localhost:${port}`
+  const baseUrl = `http://${TEST_CONFIG.sshHost}:${port}`
   try {
     await expect
       .poll(

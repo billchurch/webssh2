@@ -370,7 +370,14 @@ export const TEST_PORTS = {
   // E2E test ports (different to avoid conflicts)
   e2eWeb: Number(process.env.E2E_WEB_PORT ?? 4444),
   e2eSsh: Number(process.env.E2E_SSH_PORT ?? 4422),
-  clientDev: 3000
+  clientDev: 3000,
+  // Private per-spec gateways (tests/playwright/utils/gateway.ts)
+  e2eTransportPollingOnly: 4301,
+  e2eTransportPollingUpgrade: 4302,
+  e2eTransportDefault: 4303,
+  e2eConnectionInfoEnabled: 4311,
+  e2eConnectionInfoCnsa1: 4312,
+  e2eConnectionInfoDisabled: 4313
 } as const
 
 // ============================================================================

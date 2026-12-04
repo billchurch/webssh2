@@ -10,7 +10,9 @@ import type {
 } from '../../types/contracts/v1/socket.js'
 
 // ML-KEM hybrid key exchange names (mlkem768x25519-sha256,
-// mlkem768nistp256-sha256, mlkem1024nistp384-sha384)
+// mlkem768nistp256-sha256, mlkem1024nistp384-sha384). The issue scopes the
+// tag to ML-KEM: sntrup761x25519-sha512 is also a post-quantum hybrid but
+// stays "classical" here; ssh2 negotiates neither today (#676).
 const ML_KEM_KEX = /^mlkem\d+/i
 
 const CNSA1_PROFILE = parseAlgorithmAuditProfile('cnsa1')

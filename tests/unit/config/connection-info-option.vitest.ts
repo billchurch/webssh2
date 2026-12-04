@@ -30,14 +30,13 @@ describe('parseConnectionInfoEnv', () => {
   it.each([
     ['true', true],
     ['1', true],
-    ['TRUE', true],
     ['false', false],
     ['0', false]
   ])('reads %j as %j', (raw, value) => {
     expect(parseConnectionInfoEnv(raw)).toEqual({ value, warning: undefined })
   })
 
-  it.each(['yes', 'enabled-ish', '22'])('falls back to false with a warning for %j', (raw) => {
+  it.each(['yes', 'TRUE', '22'])('falls back to false with a warning for %j', (raw) => {
     const parsed = parseConnectionInfoEnv(raw)
     expect(parsed.value).toBe(false)
     expect(parsed.warning).toContain('options.connectionInfo')

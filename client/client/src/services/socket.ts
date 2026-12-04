@@ -527,6 +527,9 @@ export class SocketService {
           setConnectionStatusColor('orange')
           break
         case 'auth_result':
+          // A new login's connection-info, if any, follows this event; drop
+          // the previous session's so a reauth never shows stale values
+          setConnectionInfo(null)
           this.handleAuthResult({
             success: Boolean(data.success),
             ...(data.message != null && data.message !== ''

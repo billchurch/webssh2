@@ -8,15 +8,14 @@
 import { test, expect, type Page } from '@playwright/test'
 import { TEST_CONFIG } from './constants.js'
 import { connectWithBasicAuth, waitForV2Prompt } from './v2-helpers.js'
+import { TEST_PORTS } from '../test-constants.js'
 import { startGateway, stopGateway, type Gateway } from './utils/gateway.js'
 
 const E2E_ENABLED = process.env.ENABLE_E2E_SSH === '1'
 
-// Dedicated ports, distinct from the shared webServer, the SSH container
-// and transport-fallback.spec.ts (4301-4303)
-const ENABLED_PORT = 4311
-const CNSA1_PORT = 4312
-const DISABLED_PORT = 4313
+const ENABLED_PORT = TEST_PORTS.e2eConnectionInfoEnabled
+const CNSA1_PORT = TEST_PORTS.e2eConnectionInfoCnsa1
+const DISABLED_PORT = TEST_PORTS.e2eConnectionInfoDisabled
 
 const UNSET = ['WEBSSH2_OPTIONS_CONNECTION_INFO', 'WEBSSH2_SSH_ALGORITHMS_PRESET']
 
