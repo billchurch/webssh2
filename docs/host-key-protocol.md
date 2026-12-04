@@ -388,9 +388,9 @@ The timeout is passed as the `timeout` option to `createHostKeyVerifier()`. It c
 
 **`hostkey:mismatch`** -- The connection has already been refused by the server. The client should display a prominent warning to the user, including both the `presentedFingerprint` and `storedFingerprint`. This is a potential man-in-the-middle indicator.
 
-**`hostkey:alert`** -- Informational warning. The key is unknown but the server allowed the connection (configured with `unknownKeyAction: 'alert'`). The client may display a notice or log the fingerprint. No response is required.
+**`hostkey:alert`** -- Informational warning. The key is unknown but the server allowed the connection (client store disabled and `unknownKeyAction: 'alert'`). The client may display a notice or log the fingerprint. No response is required.
 
-**`hostkey:rejected`** -- The connection has been refused because the key is unknown and server policy does not allow unknown keys (`unknownKeyAction: 'reject'`). The client should display an appropriate error.
+**`hostkey:rejected`** -- The connection has been refused because the key is unknown and server policy does not allow unknown keys (client store disabled and `unknownKeyAction: 'reject'`). The client should display an appropriate error.
 
 ### Action Values Summary
 

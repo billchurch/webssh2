@@ -75,7 +75,7 @@ The header values are never used as SSH credentials: send the username
 and password as `username` and `password` POST form fields (see
 [BIG-IP APM Integration](#big-ip-apm-integration)). Make sure your proxy
 strips these headers from client requests, since any request that carries
-one skips the CSRF origin check.
+`x-apm-username` or `x-apm-session` skips the CSRF origin check.
 
 > `sso.headerMapping.*` and the `WEBSSH2_SSO_HEADER_USERNAME`,
 > `WEBSSH2_SSO_HEADER_PASSWORD` and `WEBSSH2_SSO_HEADER_SESSION`
