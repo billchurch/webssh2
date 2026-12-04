@@ -41,7 +41,7 @@ its own answer.
 | Connection | Protocol | Who controls it | Post-quantum today? |
 | --- | --- | --- | --- |
 | Browser to reverse proxy | TLS (HTTPS and the WebSocket) | The operator's reverse proxy; WebSSH2 does not terminate TLS | **Yes**: TLS 1.3 with hybrid ML-KEM key exchange |
-| WebSSH2 to SSH server | SSH | WebSSH2's `ssh.algorithms`, and what the SSH server offers | **No**: classical only; the strongest is `ecdh-sha2-nistp384` (P-384) or `diffie-hellman-group16/18-sha512` |
+| WebSSH2 to SSH server | SSH | WebSSH2's `ssh.algorithms`, and what the SSH server offers | **No**: classical only; the strongest CNSA-approved options are `ecdh-sha2-nistp384` (P-384) and `diffie-hellman-group16/18-sha512` |
 
 Between the reverse proxy and WebSSH2, traffic is plain HTTP; keep that hop
 on the same host or a private network.
@@ -51,8 +51,9 @@ on the same host or a private network.
 The advisory asks you to record, for each system, the algorithms it uses
 for key establishment, signatures and certificates, and to flag those that
 CNSA 2.0 or CNSA 1.0 don't approve (it names DSA, EdDSA, elliptic curves
-other than P-384 or P-521, and deprecated Diffie-Hellman groups). For
-WebSSH2:
+other than P-384 or P-521, and deprecated Diffie-Hellman groups). The
+Appendix's CNSA 1.0 table names P-384 only, which is why the `cnsa1` preset
+leaves P-521 out. For WebSSH2:
 
 | Fact | Value |
 | --- | --- |
@@ -91,6 +92,8 @@ behind a TLS-terminating reverse proxy (see
 so post-quantum TLS goes there. The advisory asks for TLS 1.3, post-quantum
 settings where available, hybrid key exchange per RFC 10024 when a hybrid
 is needed, and weaker curves and deprecated Diffie-Hellman groups removed.
+Where TLS 1.3 isn't possible it falls back to TLS 1.2 with CNSA 1.0; both
+profiles below are TLS 1.3 only and refuse TLS 1.2 clients.
 
 The [nginx example](../../examples/nginx/README.md#tls-profiles) ships two
 tested profiles:
@@ -115,7 +118,7 @@ Both need OpenSSL 3.5 or later in the proxy. Any reverse proxy built on it
 can apply the same settings; the example's README has the directives, the
 browser versions and how to check a deployment with `openssl s_client`.
 
-## 3. PQC certificate authorities and 4. certificates and PKI
+## 3 and 4. Certificate authorities, certificates and PKI
 
 WebSSH2 has no certificate authority or code signing of its own in the
 connection path. The certificates that matter are yours:
@@ -136,8 +139,9 @@ connection path. The certificates that matter are yours:
   the hybrid `mlkem768x25519-sha256` its default key exchange, so the
   servers' other SSH clients get post-quantum key exchange now, and WebSSH2
   can use it as soon as `ssh2` supports it.
-- **Keep WebSSH2 up to date.** When `ssh2` gains ML-KEM, a WebSSH2 release
-  will offer it ([#676](https://github.com/billchurch/webssh2/issues/676)).
+- **Keep WebSSH2 up to date.** ML-KEM key exchange for SSH is tracked in
+  [#676](https://github.com/billchurch/webssh2/issues/676); it needs `ssh2`
+  to support it first.
 - **Then restrict to the approved profile.** The advisory asks that, after
   an upgrade, a product use the approved profile exclusively rather than
   keep its defaults. For WebSSH2's SSH connections today, that profile is
@@ -146,15 +150,20 @@ connection path. The certificates that matter are yours:
 ## 6. Triage what can't be upgraded: isolate and detect
 
 The SSH connection can't be post-quantum yet, so treat it as the
-advisory's non-upgradable case: use CNSA 1.0 algorithms in the interim,
-isolate it, and watch for weak cryptography in live traffic.
+advisory's non-upgradable case: record it in your mitigation plan
+(WebSSH2's SSH connections, classical key exchange, the path forward being
+[#676](https://github.com/billchurch/webssh2/issues/676)), use CNSA 1.0
+algorithms in the interim, isolate it, and watch for weak cryptography in
+live traffic.
 
 ### Use the strongest classical algorithms
 
 WebSSH2's default key exchange, cipher and MAC lists are ordered strongest
-first, so a server that supports CNSA 1.0 algorithms negotiates them:
-`ecdh-sha2-nistp384` key exchange, `aes256-gcm@openssh.com`, and SHA-512
-MACs for non-AEAD ciphers. SHA-1 and CBC come last and are used only when a
+first: a server that offers `ecdh-sha2-nistp384` negotiates it, along with
+`aes256-gcm@openssh.com` and SHA-512 MACs for non-AEAD ciphers. The
+defaults put `ecdh-sha2-nistp521` second, so a server with P-521 but not
+P-384 negotiates P-521, which CNSA 1.0 doesn't list; use `cnsa1` to rule it
+out. SHA-1 and CBC come last and are used only when a
 server offers nothing better. See
 [Default algorithm lists](../configuration/CONFIG-JSON.md#default-algorithm-lists).
 

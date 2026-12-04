@@ -78,7 +78,6 @@ For contributors and developers:
 Additional resources:
 
 - **[Supported Algorithms](./reference/ALGORITHMS.md)** - SSH ciphers, HMACs, KEX, and FIPS mode
-- **[Post-quantum Readiness](./security/post-quantum.md)** - Where WebSSH2 stands on post-quantum cryptography
 - **[Troubleshooting Guide](./reference/TROUBLESHOOTING.md)** - Common issues and solutions
 - **[Breaking Changes](./reference/BREAKING-CHANGES.md)** - Version migration notes
 - **[Deprecated Features](./reference/DEPRECATED.md)** - Features being phased out
