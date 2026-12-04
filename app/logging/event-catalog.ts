@@ -44,6 +44,7 @@ export const LOG_EVENT_NAMES = [
   'transport_config_invalid',
   'terminal_config_invalid',
   'basic_auth_hosts_config_invalid',
+  'algorithm_preset_config_invalid',
   'security_posture',
   // Configuration / environment
   'env_var_deprecated',

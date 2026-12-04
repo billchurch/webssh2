@@ -155,6 +155,29 @@ export function logBasicAuthHostsConfigWarning(warning: BasicAuthHostsConfigWarn
   }
 }
 
+export interface AlgorithmPresetConfigWarning {
+  readonly source: string
+  readonly reason: string
+}
+
+export function logAlgorithmPresetConfigWarning(warning: AlgorithmPresetConfigWarning): void {
+  const result = defaultStructuredLogger.warn({
+    event: 'algorithm_preset_config_invalid',
+    message: 'SSH algorithm preset ignored',
+    context: {
+      status: 'failure',
+      reason: warning.reason
+    },
+    data: {
+      source: warning.source
+    }
+  })
+
+  if (!result.ok) {
+    console.warn('Failed to emit algorithm preset config warning log:', result.error)
+  }
+}
+
 export function logSecurityPostureWarning(warning: SecurityPostureWarning): void {
   const result = defaultStructuredLogger.warn({
     event: 'security_posture',

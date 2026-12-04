@@ -12,7 +12,7 @@ import {
   parseBase64JsonArrayEnv,
   type EnvValueType
 } from './env-parser.js'
-import { getAlgorithmPreset } from './algorithm-presets.js'
+import { resolveAlgorithmPreset } from './algorithm-presets.js'
 import { createSafeKey, safeGet, safePathToKeys, safeSetNested } from '../utils/index.js'
 import { ALGORITHM_ENV_VARS } from '../constants/algorithm-env-vars.js'
 import { THEME_NAME_REGEX } from '../services/theming/theme-name.js'
@@ -41,7 +41,10 @@ export interface EnvMapperHooks {
   readonly onTransportWarning?: (warning: string) => void
   readonly onTerminalWarning?: (warning: string) => void
   readonly onBasicAuthHostsWarning?: (warning: string) => void
+  readonly onAlgorithmPresetWarning?: (warning: string) => void
 }
+
+const ALGORITHMS_SETTING = 'ssh.algorithms'
 
 export interface EnvVarMap { 
   path: string
@@ -83,7 +86,7 @@ export const ENV_VAR_MAPPING: Record<string, EnvVarMap> = {
   [ALGORITHM_ENV_VARS.HMAC]: { path: 'ssh.algorithms.hmac', type: 'array' },
   [ALGORITHM_ENV_VARS.COMPRESS]: { path: 'ssh.algorithms.compress', type: 'array' },
   [ALGORITHM_ENV_VARS.SERVER_HOST_KEY]: { path: 'ssh.algorithms.serverHostKey', type: 'array' },
-  [ALGORITHM_ENV_VARS.PRESET]: { path: 'ssh.algorithms', type: 'preset' },
+  [ALGORITHM_ENV_VARS.PRESET]: { path: ALGORITHMS_SETTING, type: 'preset' },
   WEBSSH2_SSH_MAX_EXEC_OUTPUT_BYTES: { path: 'ssh.maxExecOutputBytes', type: 'number' },
   WEBSSH2_SSH_OUTPUT_RATE_LIMIT_BYTES_PER_SEC: { path: 'ssh.outputRateLimitBytesPerSec', type: 'number' },
   WEBSSH2_SSH_SOCKET_HIGH_WATER_MARK: { path: 'ssh.socketHighWaterMark', type: 'number' },
@@ -256,37 +259,32 @@ function readEnvString(
   return typeof value === 'string' ? value : undefined
 }
 
+interface PresetEnvEntries {
+  readonly entries: readonly ConfigEntry[]
+  readonly warning: string | undefined
+}
+
 /**
  * Resolve the algorithm preset into a base `ssh.algorithms` assignment.
- * Yields nothing when the preset is unset or unrecognized.
+ * Yields nothing when the preset is unset or empty, and a warning when it is
+ * unrecognized. The per-category variables, applied after it by
+ * mapEnvironmentVariables, override the categories they name: the same rule
+ * resolveAlgorithmPreset applies to config.json.
  * @pure
  */
-function collectPresetEntries(env: Record<string, string | undefined>): readonly ConfigEntry[] {
-  const presetVar = ALGORITHM_ENV_VARS.PRESET
-  const presetName = readEnvString(env, presetVar)
-  if (presetName === undefined) {
-    return []
+function resolveAlgorithmPresetEnv(
+  env: Record<string, string | undefined>
+): PresetEnvEntries {
+  const presetName = readEnvString(env, ALGORITHM_ENV_VARS.PRESET)
+  if (presetName === undefined || presetName === '') {
+    return { entries: [], warning: undefined }
   }
 
-  const preset = getAlgorithmPreset(presetName)
-  if (preset === undefined) {
-    return []
+  const resolved = resolveAlgorithmPreset(presetName, {})
+  return {
+    entries: resolved.algorithms === undefined ? [] : [[ALGORITHMS_SETTING, resolved.algorithms]],
+    warning: resolved.warning
   }
-
-  const presetMapping = safeGet(ENV_VAR_MAPPING, createSafeKey(presetVar)) as EnvVarMap | undefined
-  if (presetMapping === undefined) {
-    return []
-  }
-
-  // Clone the preset to avoid mutating the global ALGORITHM_PRESETS object
-  const presetClone = {
-    cipher: [...preset.cipher],
-    kex: [...preset.kex],
-    hmac: [...preset.hmac],
-    compress: [...preset.compress],
-    serverHostKey: [...preset.serverHostKey]
-  }
-  return [[presetMapping.path, presetClone]]
 }
 
 /**
@@ -519,10 +517,11 @@ export function mapEnvironmentVariables(
   const transport = resolveTransportEnv(env)
   const terminal = resolveTerminalEnv(env)
   const basicAuthHosts = resolveBasicAuthHostsEnv(env)
+  const algorithmPreset = resolveAlgorithmPresetEnv(env)
   // Order matters: the preset supplies base algorithm values, and the
   // individual variables applied after it overwrite the ones they name.
   const entries = [
-    ...collectPresetEntries(env),
+    ...algorithmPreset.entries,
     ...collectMappedEntries(env),
     ...collectTrustProxyEntries(env),
     ...theming.entries,
@@ -550,6 +549,10 @@ export function mapEnvironmentVariables(
 
   for (const warning of basicAuthHosts.warnings) {
     hooks?.onBasicAuthHostsWarning?.(warning)
+  }
+
+  if (algorithmPreset.warning !== undefined) {
+    hooks?.onAlgorithmPresetWarning?.(algorithmPreset.warning)
   }
 
   return config
