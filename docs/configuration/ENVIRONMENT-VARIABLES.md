@@ -187,7 +187,7 @@ These defaults are only used for the configured `WEBSSH2_SSH_HOST` and `WEBSSH2_
 |----------|------|---------|-------------|
 | `WEBSSH2_SSH_HOSTKEY_ENABLED` | boolean | `false` | Enable or disable SSH host key verification |
 | `WEBSSH2_SSH_HOSTKEY_MODE` | string | `hybrid` | Verification mode: `server`, `client`, or `hybrid` |
-| `WEBSSH2_SSH_HOSTKEY_UNKNOWN_ACTION` | string | `prompt` | Action for unknown keys: `prompt`, `alert`, or `reject` |
+| `WEBSSH2_SSH_HOSTKEY_UNKNOWN_ACTION` | string | `prompt` | Action for unknown keys: `prompt`, `alert`, or `reject`. Applies only when the client store is disabled (`server` mode, or `WEBSSH2_SSH_HOSTKEY_CLIENT_ENABLED=false`); with the client store enabled, the browser prompts the user |
 | `WEBSSH2_SSH_HOSTKEY_DB_PATH` | string | `/data/hostkeys.db` | Path to the SQLite host key database (opened read-only by the app) |
 | `WEBSSH2_SSH_HOSTKEY_SERVER_ENABLED` | boolean | *(from mode)* | Override: enable/disable server-side SQLite store |
 | `WEBSSH2_SSH_HOSTKEY_CLIENT_ENABLED` | boolean | *(from mode)* | Override: enable/disable client-side browser store |
@@ -472,8 +472,9 @@ is ignored; the server still starts.
   the rest, `ssh-rsa` last. That host-key order is its only difference from
   the default. A server with several host keys may present a different one
   than under the default (for example, RSA instead of Ed25519). Host key
-  verification stores keys per algorithm, so it treats that key as unknown
-  and applies `unknownKeyAction`.
+  verification stores keys per algorithm, so it treats that key as unknown:
+  the browser prompts for it when the client store is enabled, and
+  `unknownKeyAction` applies when it isn't.
 
 #### Option 2: Individual Algorithm Arrays
 
@@ -855,29 +856,31 @@ WEBSSH2_THEMING_DEFAULT_THEME="Acme Corp"
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `WEBSSH2_SSO_ENABLED` | boolean | `false` | Enable SSO authentication via trusted headers |
+| `WEBSSH2_SSO_ENABLED` | boolean | `false` | Enable SSO POST authentication |
 | `WEBSSH2_SSO_CSRF_PROTECTION` | boolean | `false` | With SSO enabled, run the credential POST origin check even when `WEBSSH2_HTTP_ALLOWED_POST_ORIGINS` is empty (same-origin POSTs only) |
-| `WEBSSH2_SSO_TRUSTED_PROXIES` | array | `[]` | IP addresses/subnets of trusted reverse proxies (comma-separated or JSON) |
-| `WEBSSH2_SSO_HEADER_USERNAME` | string | `null` | HTTP header containing the username |
-| `WEBSSH2_SSO_HEADER_PASSWORD` | string | `null` | HTTP header containing the password |
-| `WEBSSH2_SSO_HEADER_SESSION` | string | `null` | HTTP header containing the session identifier |
+| `WEBSSH2_SSO_TRUSTED_PROXIES` | array | `[]` | IP addresses of trusted reverse proxies (comma-separated or JSON). Each entry must equal the proxy's connecting address exactly; CIDR ranges are not supported |
+
+The SSO header names are fixed (`x-apm-username`, `x-apm-password`,
+`x-apm-session`), and only their presence is checked; see
+[SSO request headers](../features/SSO.md#sso-request-headers).
+`WEBSSH2_SSO_HEADER_USERNAME`, `WEBSSH2_SSO_HEADER_PASSWORD` and
+`WEBSSH2_SSO_HEADER_SESSION` are accepted for compatibility but have no
+effect.
 
 #### SSO Example
 
 ```bash
-# Enable SSO with header-based authentication behind a reverse proxy
+# Enable SSO POST authentication behind a reverse proxy
 WEBSSH2_SSO_ENABLED=true
 WEBSSH2_SSO_CSRF_PROTECTION=true
-WEBSSH2_SSO_TRUSTED_PROXIES="10.0.0.0/8,172.16.0.0/12"
-WEBSSH2_SSO_HEADER_USERNAME="X-Auth-Username"
-WEBSSH2_SSO_HEADER_PASSWORD="X-Auth-Password"
+WEBSSH2_SSO_TRUSTED_PROXIES="10.0.0.5,10.0.0.6"
 ```
 
 #### SSO Security Notes
 
-- **Trusted Proxies**: Only configure trusted proxy IPs/subnets. Requests from untrusted sources will have SSO headers ignored.
+- **Trusted Proxies**: Only configure trusted proxy IPs. Requests whose connecting address equals an entry exactly skip the CSRF origin check; CIDR ranges match nothing.
 - **CSRF Protection**: Keep enabled unless your reverse proxy handles CSRF protection. It checks the browser's `Origin` / `Sec-Fetch-Site` headers; add any portal that posts credentials from another site to `WEBSSH2_HTTP_ALLOWED_POST_ORIGINS`. Requests from trusted proxies or with the SSO username or session header skip the check.
-- **Header Security**: Ensure your reverse proxy strips incoming SSO headers from client requests to prevent header injection attacks.
+- **Header Security**: Ensure your reverse proxy strips incoming `x-apm-*` headers from client requests: with SSO enabled, a request from any address that carries `x-apm-username` or `x-apm-session` skips the CSRF origin check.
 
 ## Data Type Formats
 

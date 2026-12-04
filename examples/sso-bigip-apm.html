@@ -334,24 +334,10 @@
                         <li>Password field: <code>password</code></li>
                     </ul>
                 </li>
-                <li>Optional: Use custom headers (<code>X-APM-Username</code>, <code>X-APM-Password</code>) for header-based injection</li>
             </ol>
         </div>
         
-        <h3>Example iRule for Header Injection</h3>
-        <pre style="background: #f4f4f4; padding: 15px; border-radius: 4px; overflow-x: auto;">
-when HTTP_REQUEST {
-    if { [HTTP::uri] starts_with "/ssh/host/" } {
-        if { [ACCESS::session exists] } {
-            # Inject credentials as headers
-            HTTP::header insert "X-APM-Username" \
-                [ACCESS::session data get session.logon.last.username]
-            # Note: Handle password securely in production
-            HTTP::header insert "X-APM-Password" \
-                [ACCESS::session data get session.custom.ssh_password]
-        }
-    }
-}</pre>
+        <p>WebSSH2 reads credentials only from the <code>username</code> and <code>password</code> form fields. It does not read them from <code>X-APM-Username</code> / <code>X-APM-Password</code> headers, so injecting those headers does not log the user in.</p>
     </div>
 
     <script>

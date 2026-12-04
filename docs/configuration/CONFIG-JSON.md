@@ -996,11 +996,11 @@ SSH host key verification provides TOFU (Trust On First Use) protection against 
 
 - `ssh.hostKeyVerification.mode` (`'server'` | `'client'` | `'hybrid'`, default: `'hybrid'`): Operational mode. `server` uses only the SQLite store, `client` uses only the browser localStorage store, `hybrid` checks the server store first and falls back to the client store for unknown keys. The mode sets sensible defaults for which stores are enabled, but explicit store flags override mode defaults.
 
-- `ssh.hostKeyVerification.unknownKeyAction` (`'prompt'` | `'alert'` | `'reject'`, default: `'prompt'`): Action when an unknown key is encountered (no match in any enabled store). `prompt` asks the user to accept or reject, `alert` allows the connection with a warning, `reject` blocks the connection.
+- `ssh.hostKeyVerification.unknownKeyAction` (`'prompt'` | `'alert'` | `'reject'`, default: `'prompt'`): What the server does with a key that the server store doesn't have, **when the client store is disabled** (`server` mode, or `clientStore.enabled: false`). `prompt` asks the user to accept or reject, `alert` allows the connection with a warning, `reject` blocks the connection. When the client store is enabled (`hybrid` and `client` modes, the default), the server hands an unknown key to the browser instead, and the browser asks the user to accept or reject it whatever `unknownKeyAction` says; to enforce `alert` or `reject`, use `server` mode or set `clientStore.enabled` to `false`.
 
 - `ssh.hostKeyVerification.serverStore.enabled` (boolean): Whether the server-side SQLite store is active. Defaults are derived from `mode` but can be overridden explicitly.
 
-- `ssh.hostKeyVerification.serverStore.dbPath` (string, default: `'/data/hostkeys.db'`): Path to the SQLite database file. The application opens it read-only. Use `npm run hostkeys` to manage keys.
+- `ssh.hostKeyVerification.serverStore.dbPath` (string, default: `'/data/hostkeys.db'`): Path to the SQLite database file. The application opens it read-only. Use `npm run hostkeys` (from a source checkout) or `npm run hostkeys:prod` (in the Docker image) to manage keys; see [Seeding the Server Store](#seeding-the-server-store).
 
 - `ssh.hostKeyVerification.clientStore.enabled` (boolean): Whether the client-side browser localStorage store is active. Defaults are derived from `mode` but can be overridden explicitly.
 
@@ -1042,7 +1042,7 @@ SSH host key verification provides TOFU (Trust On First Use) protection against 
 }
 ```
 
-Server store is checked first. If the key is unknown on the server, the client's browser store is consulted. Unknown keys prompt the user.
+Server store is checked first. If the key is unknown on the server, the client's browser store is consulted. Keys unknown to both prompt the user, whatever `unknownKeyAction` is set to.
 
 **Server-only mode (centrally managed keys):**
 
@@ -1058,7 +1058,7 @@ Server store is checked first. If the key is unknown on the server, the client's
 }
 ```
 
-Only the server SQLite store is used. Unknown keys are rejected — administrators must pre-seed keys via `npm run hostkeys`.
+Only the server SQLite store is used. Unknown keys are rejected — administrators must pre-seed keys (see [Seeding the Server Store](#seeding-the-server-store)).
 
 **Client-only mode (no server database):**
 
@@ -1073,7 +1073,7 @@ Only the server SQLite store is used. Unknown keys are rejected — administrato
 }
 ```
 
-Only the client browser store is used. Users manage their own trusted keys via the settings UI.
+Only the client browser store is used. Users manage their own trusted keys via the settings UI. Unknown keys always prompt the user; `unknownKeyAction` has no effect in this mode.
 
 **Alert-only (log but don't block):**
 
@@ -1110,27 +1110,51 @@ Mode is `server` but `clientStore.enabled` is explicitly set to `true`, making i
 
 #### Seeding the Server Store
 
-Use the built-in CLI tool to manage the SQLite database:
+Use the built-in CLI tool to manage the SQLite database. From a source
+checkout (with dev dependencies installed), run `npm run hostkeys`:
 
 ```bash
 # Probe a host and add its key
 npm run hostkeys -- --host server1.example.com
 
 # Probe a host on a non-standard port
-npm run hostkeys -- --host server1.example.com:2222
+npm run hostkeys -- --host server1.example.com --port 2222
 
-# Import from OpenSSH known_hosts file
+# Preview the keys in an OpenSSH known_hosts file (dry run)
 npm run hostkeys -- --known-hosts ~/.ssh/known_hosts
+
+# Import them
+npm run hostkeys -- --known-hosts ~/.ssh/known_hosts --commit
 
 # List all stored keys
 npm run hostkeys -- --list
 
-# Remove keys for a host
-npm run hostkeys -- --remove server1.example.com
+# Remove the keys for a host and port
+npm run hostkeys -- --remove server1.example.com:22
 
 # Use a custom database path
 npm run hostkeys -- --db /custom/path/hostkeys.db --host server1.example.com
 ```
+
+**In the Docker image**, `npm run hostkeys` fails: it runs the TypeScript
+source through `tsx`, a dev dependency that the image doesn't include. The
+image ships the compiled CLI instead; run it with `npm run hostkeys:prod`,
+which takes the same options. Mount `/data` first, or the database is lost
+when the container is removed:
+
+```bash
+# Against a running container
+docker exec <container> npm run hostkeys:prod -- --host server1.example.com
+
+# One-shot, before the first start
+docker run --rm \
+  -v hostkeys-data:/data \
+  ghcr.io/billchurch/webssh2:latest \
+  npm run hostkeys:prod -- --host server1.example.com
+```
+
+See [Seeding from inside the production container](../../README.md#seeding-from-inside-the-production-container)
+for permissions and troubleshooting.
 
 #### Environment Variables
 

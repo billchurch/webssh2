@@ -7,9 +7,6 @@ services:
       WEBSSH2_LISTEN_PORT: 2222
       WEBSSH2_HTTP_ORIGINS: https://localhost
       WEBSSH2_SSO_TRUSTED_PROXIES: 127.0.0.1,172.20.0.18
-      WEBSSH2_SSO_HEADER_USERNAME: x-apm-username
-      WEBSSH2_SSO_HEADER_PASSWORD: x-apm-password
-      WEBSSH2_SSO_HEADER_SESSION: x-apm-session
     expose:
       - '2222'
     restart: unless-stopped
