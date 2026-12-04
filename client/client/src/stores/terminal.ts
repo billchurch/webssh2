@@ -2,7 +2,10 @@
 import { createStore } from 'solid-js/store'
 import { createSignal } from 'solid-js'
 import createDebug from 'debug'
-import type { ConnectionErrorPayload } from '../types/events.d'
+import type {
+  ConnectionErrorPayload,
+  ConnectionInfoPayload
+} from '../types/events.d'
 import type { ConnectionMode, ProtocolType } from '../types/config.d'
 
 const debug = createDebug('webssh2-client:state-solid')
@@ -88,6 +91,10 @@ export const [lockedPort, setLockedPort] = createSignal<number | null>(null)
 
 // Protocol state (ssh or telnet)
 export const [protocol, setProtocol] = createSignal<ProtocolType>('ssh')
+
+// Negotiated SSH algorithms, from the opt-in 'connection-info' event
+export const [connectionInfo, setConnectionInfo] =
+  createSignal<ConnectionInfoPayload | null>(null)
 
 // Host key verification state
 export const [hostKeyStatus, setHostKeyStatus] = createSignal<

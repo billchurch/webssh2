@@ -93,6 +93,7 @@ import { HostKeyPromptModal } from './components/HostKeyPromptModal'
 import { HostKeyMismatchModal } from './components/HostKeyMismatchModal'
 import { HostKeyRejectedModal } from './components/HostKeyRejectedModal'
 import { HostKeyStatusIndicator } from './components/HostKeyStatusIndicator'
+import { ConnectionInfoIndicator } from './components/ConnectionInfoIndicator'
 import { sftpStore } from './stores/sftp-store.js'
 import { promptStore } from './stores/prompt-store.js'
 
@@ -907,6 +908,7 @@ const App: Component = () => {
           </div>
           <Show when={protocol() !== 'telnet'}>
             <HostKeyStatusIndicator />
+            <ConnectionInfoIndicator />
           </Show>
           <output
             id="status"

@@ -111,4 +111,6 @@ export interface WebSSH2Config {
   /** Connection protocol: 'ssh' (default) or 'telnet' */
   protocol?: ProtocolType
   theming?: ClientThemingConfig
+  /** Present (true) only when the server enables options.connectionInfo */
+  connectionInfo?: boolean
 }
