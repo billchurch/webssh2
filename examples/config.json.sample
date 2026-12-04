@@ -23,8 +23,7 @@
   },
 
   "session": {
-    "_comment": "Session management",
-    "secret": "change-this-secret-in-production",
+    "_comment": "Session management. Set the secret with WEBSSH2_SESSION_SECRET from your secret store; without one, a random secret is generated at each start",
     "name": "webssh2.sid"
   },
 

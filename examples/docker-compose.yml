@@ -1,9 +1,9 @@
-version: '3.8'
-
 services:
   # Basic WebSSH2 service with environment variables
   webssh2:
-    build: .
+    # Builds the repository's production Dockerfile; run from examples/.
+    build:
+      context: ..
     ports:
       - "2222:2222"
     environment:
@@ -26,8 +26,10 @@ services:
       # CORS Configuration for development
       WEBSSH2_HTTP_ORIGINS: "http://localhost:*,https://localhost:*"
       
-      # Session Configuration
-      WEBSSH2_SESSION_SECRET: "development-secret-change-in-production"
+      # Session Configuration. There is no default here on purpose: set
+      # WEBSSH2_SESSION_SECRET in your shell or .env, for example with
+      # `openssl rand -hex 32`, and never reuse a value from documentation.
+      WEBSSH2_SESSION_SECRET: "${WEBSSH2_SESSION_SECRET:?set WEBSSH2_SESSION_SECRET to a random secret}"
       WEBSSH2_SESSION_NAME: "webssh2_dev"
       
       # UI Options
@@ -47,7 +49,8 @@ services:
     
     # Health check
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:2222/ssh"]
+      # The image has no curl; Node's fetch does the check.
+      test: ["CMD", "node", "-e", "fetch('http://localhost:2222/ssh').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -66,7 +69,8 @@ services:
 
   # Production-like configuration with strict security
   webssh2-production:
-    build: .
+    build:
+      context: ..
     ports:
       - "2223:2222"
     environment:
@@ -88,9 +92,10 @@ services:
       # Restricted CORS for production
       WEBSSH2_HTTP_ORIGINS: "https://ssh.example.com,https://admin.example.com"
       
-      # Session security
+      # Session security: load the secret from your secret manager into
+      # the environment that runs compose.
       WEBSSH2_SESSION_NAME: "webssh2_prod"
-      # SESSION_SECRET should be loaded from external secret management
+      WEBSSH2_SESSION_SECRET: "${WEBSSH2_SESSION_SECRET:?set WEBSSH2_SESSION_SECRET to a random secret}"
       
       # Disable some features for security
       WEBSSH2_OPTIONS_CHALLENGE_BUTTON: false
@@ -102,13 +107,10 @@ services:
       WEBSSH2_SSH_READY_TIMEOUT: 10000
       WEBSSH2_SSH_KEEPALIVE_INTERVAL: 60000
     
-    # Use secrets for production
-    secrets:
-      - webssh2_session_secret
-    
     # Production health check
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:2222/ssh"]
+      # The image has no curl; Node's fetch does the check.
+      test: ["CMD", "node", "-e", "fetch('http://localhost:2222/ssh').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -118,7 +120,8 @@ services:
 
   # Custom algorithm configuration example
   webssh2-custom:
-    build: .
+    build:
+      context: ..
     ports:
       - "2224:2222"
     environment:
@@ -136,14 +139,15 @@ services:
       WEBSSH2_HEADER_TEXT: "Custom Configuration"
       WEBSSH2_HEADER_BACKGROUND: "purple"
       
-      # Session configuration
-      WEBSSH2_SESSION_SECRET: "custom-secret-key"
+      # Session configuration (see the webssh2 service above)
+      WEBSSH2_SESSION_SECRET: "${WEBSSH2_SESSION_SECRET:?set WEBSSH2_SESSION_SECRET to a random secret}"
     
     restart: unless-stopped
 
   # Legacy system support example
   webssh2-legacy:
-    build: .
+    build:
+      context: ..
     ports:
       - "2225:2222"
     environment:
@@ -167,7 +171,8 @@ services:
 
   # Multi-environment with external config
   webssh2-configmap:
-    build: .
+    build:
+      context: ..
     ports:
       - "2226:2222"
     env_file:
@@ -178,11 +183,6 @@ services:
       WEBSSH2_HEADER_BACKGROUND: "teal"
     
     restart: unless-stopped
-
-# External secrets (for production use)
-secrets:
-  webssh2_session_secret:
-    external: true
 
 # Networks (optional)
 networks:
