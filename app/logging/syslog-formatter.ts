@@ -123,17 +123,40 @@ function buildMessageBody(
   }
 
   if (typeof record.message === 'string' && record.message.trim() !== '') {
-    return record.message
+    return escapeControlCharacters(record.message)
   }
 
   return '-'
 }
 
 function escapeStructuredValue(value: string): string {
-  return STRUCTURED_VALUE_ESCAPES.reduce(
-    (escaped, [target, replacement]) => escaped.replaceAll(target, replacement),
-    value
+  return escapeControlCharacters(
+    STRUCTURED_VALUE_ESCAPES.reduce(
+      (escaped, [target, replacement]) => escaped.replaceAll(target, replacement),
+      value
+    )
   )
+}
+
+function isControlCodePoint(codePoint: number): boolean {
+  return codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f) ||
+    codePoint === 0x2028 || codePoint === 0x2029
+}
+
+/**
+ * Write C0, DEL, C1 and Unicode line/paragraph separators as \uXXXX, so a
+ * value (a username, say) can never end the syslog line or forge another.
+ * @pure
+ */
+export function escapeControlCharacters(value: string): string {
+  let escaped = ''
+  for (const character of value) {
+    const codePoint = character.codePointAt(0) ?? 0
+    escaped += isControlCodePoint(codePoint)
+      ? String.raw`\u` + codePoint.toString(16).padStart(4, '0')
+      : character
+  }
+  return escaped
 }
 
 function pickStructuredValue(

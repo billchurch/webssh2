@@ -5,6 +5,7 @@ export const LOG_EVENT_NAMES = [
   'auth_attempt',
   'auth_success',
   'auth_failure',
+  'ssh_algorithms_negotiated',
   'connection_failure',
   'session_init',
   'session_start',
@@ -45,6 +46,7 @@ export const LOG_EVENT_NAMES = [
   'terminal_config_invalid',
   'basic_auth_hosts_config_invalid',
   'algorithm_preset_config_invalid',
+  'algorithm_audit_config_invalid',
   'security_posture',
   // Configuration / environment
   'env_var_deprecated',

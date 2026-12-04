@@ -537,6 +537,27 @@ WEBSSH2_SSH_ALGORITHMS_PRESET=strict
 WEBSSH2_SSH_ALGORITHMS_SERVER_HOST_KEY="rsa-sha2-256,rsa-sha2-512"
 ```
 
+### SSH Algorithm Audit
+
+| Variable | Type | Default | Description |
+| --- | --- | --- | --- |
+| `WEBSSH2_SSH_ALGORITHM_AUDIT` | boolean | `false` | Log an `ssh_algorithms_negotiated` event on each SSH handshake |
+| `WEBSSH2_SSH_ALGORITHM_AUDIT_PROFILE` | string | unset | Check the negotiated algorithms against a preset (`cnsa1`, `modern`, `strict`, `legacy`, `strongest-first`) or a JSON object of lists; a set outside it logs at `warn` |
+
+```bash
+WEBSSH2_SSH_ALGORITHM_AUDIT=true
+WEBSSH2_SSH_ALGORITHM_AUDIT_PROFILE=cnsa1
+# or explicit lists, as JSON (categories: kex, serverHostKey, cipher, mac)
+WEBSSH2_SSH_ALGORITHM_AUDIT_PROFILE='{"kex":["ecdh-sha2-nistp384"],"cipher":["aes256-gcm@openssh.com"]}'
+```
+
+These override `ssh.algorithmAudit.enabled` and `ssh.algorithmAudit.profile`
+in `config.json` (see
+[CONFIG-JSON.md](./CONFIG-JSON.md#ssh-algorithm-audit-sshalgorithmaudit) for
+the event and the profile rules). The profile only logs; it never refuses a
+connection. An invalid value logs an `algorithm_audit_config_invalid` warning
+and leaves the audit off.
+
 ### SSH Stream Backpressure and Output Limits
 
 Prevent out-of-memory (OOM) crashes from high-volume SSH output.

@@ -147,6 +147,21 @@ const HostKeyVerificationSchema = z.object({
 })
 
 /**
+ * Algorithm audit schema (ssh.algorithmAudit); values arrive already parsed
+ * by app/config/algorithm-audit.ts
+ */
+const AlgorithmAuditSchema = z.object({
+  enabled: z.boolean(),
+  profile: z.object({
+    name: z.string(),
+    kex: z.array(z.string()),
+    serverHostKey: z.array(z.string()),
+    cipher: z.array(z.string()),
+    mac: z.array(z.string())
+  }).optional()
+})
+
+/**
  * SSH configuration schema
  */
 const SSHSchema = z.object({
@@ -169,7 +184,8 @@ const SSHSchema = z.object({
   outputRateLimitBytesPerSec: z.number().int().nonnegative().optional(),
   socketHighWaterMark: z.number().int().positive().optional(),
   sftp: SftpSchema.optional(),
-  hostKeyVerification: HostKeyVerificationSchema
+  hostKeyVerification: HostKeyVerificationSchema,
+  algorithmAudit: AlgorithmAuditSchema.optional()
 })
 
 /**

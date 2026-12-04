@@ -47,4 +47,26 @@ describe('syslog formatter', () => {
     const message = result.value
     expect(message.endsWith(` ${SAMPLE_PAYLOAD}`)).toBe(true)
   })
+
+  it('escapes control characters in structured data and the message body', () => {
+    const payload = JSON.stringify({
+      level: 'info',
+      event: 'ssh_algorithms_negotiated',
+      username: 'jdoe\n<134>1 forged]"',
+      target_host: 'host\u2028x',
+      message: 'line one\r\nline two\u0085'
+    })
+
+    const result = formatSyslogMessage(payload, {})
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) {
+      return
+    }
+    const message = result.value
+    expect(message).not.toMatch(/[\r\n\u0085\u2028]/)
+    expect(message).toContain(String.raw`username="jdoe\u000a<134>1 forged\]\""`)
+    expect(message).toContain(String.raw`target_host="host\u2028x"`)
+    expect(message.endsWith(String.raw` line one\u000d\u000aline two\u0085`)).toBe(true)
+  })
 })
