@@ -53,7 +53,7 @@ export const ConnectionInfoIndicator: Component = () => {
         >
           <button
             type="button"
-            class={`rounded px-1.5 text-xs leading-4 ${TAG_CLASSES[info().tag]}`}
+            class={`rounded-sm px-1.5 text-xs leading-4 ${TAG_CLASSES[info().tag]}`}
             onClick={() => setIsPopoverOpen(!isPopoverOpen())}
             aria-label={`Connection security: ${connectionTagLabel(info().tag)}`}
             aria-expanded={isPopoverOpen()}
