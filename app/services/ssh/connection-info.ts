@@ -2,8 +2,7 @@
 // Pure labelling of an SSH session's negotiated algorithms for the opt-in
 // client connection-info view (#679).
 
-import type { NegotiatedAlgorithmSet } from './algorithm-audit.js'
-import { findOutOfProfile } from './algorithm-audit.js'
+import { findOutOfProfile, type NegotiatedAlgorithmSet } from './algorithm-audit.js'
 import { parseAlgorithmAuditProfile } from '../../config/algorithm-audit.js'
 import type {
   ConnectionInfoPayload,
