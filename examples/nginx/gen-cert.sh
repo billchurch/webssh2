@@ -50,6 +50,7 @@ gen_pair() {
   chmod 644 "${TMP_DIR}/${prefix}fullchain.pem"
   mv "${TMP_DIR}/${prefix}privkey.pem" "${key}"
   mv "${TMP_DIR}/${prefix}fullchain.pem" "${cert}"
+  # The RSA pair keeps the original, unprefixed file names.
   label="${prefix%-}"
   echo "gen-cert: wrote a new self-signed ${label:-rsa} pair for localhost to ${CERT_DIR}"
 }
