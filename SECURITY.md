@@ -118,6 +118,16 @@ lists). To find the targets that still negotiate them first, enable
 `ssh.algorithmAudit` (see
 [SSH Algorithm Audit](docs/configuration/CONFIG-JSON.md#ssh-algorithm-audit-sshalgorithmaudit)).
 
+### A session secret copied from the examples
+
+| Config key | Default | Exposure |
+| --- | --- | --- |
+| `session.secret` | A random secret generated at each start when none is set | A secret copied from the WebSSH2 examples or documentation (such as `change-this-secret`) is public, so anyone can forge session cookies. A `security_posture` warning (`reason: session_secret_example_value`) is logged at startup when the secret is one of them |
+
+To harden, set `WEBSSH2_SESSION_SECRET` to a random value, for example from
+`openssl rand -hex 32`, and keep it in your secret store. The example
+`docker-compose.yml` refuses to start until it is set.
+
 ### Content-Security-Policy is report-only by default
 
 | Config key | Default | Exposure |
