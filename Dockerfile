@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
 # The "22-alpine" tag is intentional alongside the digest: Renovate's
 # matchCurrentValue rule keys on it to gate digest-only auto-merges
@@ -24,15 +24,27 @@ COPY client/package.json ./client/
 COPY scripts ./scripts
 
 # Lifecycle scripts are skipped so a compromised dependency cannot execute
-# arbitrary code during the build. better-sqlite3 is the only runtime-critical
-# native module (host-key store), so its install script is re-run explicitly
-# via npm rebuild. The repo has no install-time lifecycle script of its own.
-# Optional dependencies stay in this stage: the client build (Vite/Rolldown,
-# Tailwind, Lightning CSS) loads its native binding from a per-platform
-# optional package. The runtime stage prunes them again.
+# arbitrary code during the build. The repo has no install-time lifecycle
+# script of its own. Optional dependencies stay in this stage: the client
+# build (Vite/Rolldown, Tailwind, Lightning CSS) loads its native binding from
+# a per-platform optional package. The runtime stage prunes them again.
+#
+# better-sqlite3 is the only runtime-critical native module (host-key store).
+# Its install script would run prebuild-install, which downloads a prebuilt
+# better_sqlite3.node from GitHub with no checksum the lockfile covers. So it
+# is compiled here from its own npm tarball (SQLite's amalgamation ships in
+# it, covered by the lockfile's integrity hash) against the base image's Node
+# headers in /usr/local/include/node (nodedir), so node-gyp downloads nothing.
+# Each arch builds on its own runner. The toolchain stays in this stage; the
+# runtime stage copies only node_modules. The final test fails the build if
+# the module came from a prebuilt rather than this compile.
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --audit=false --fund=false --ignore-scripts \
-  && npm rebuild better-sqlite3
+    apk add --no-cache python3 make g++ \
+  && npm ci --audit=false --fund=false --ignore-scripts \
+  && npm_config_build_from_source=true npm_config_nodedir=/usr/local \
+       npm rebuild better-sqlite3 \
+  && test -d node_modules/better-sqlite3/build/Release/obj.target \
+  && node -e "new (require('better-sqlite3'))(':memory:').close()"
 
 
 # =============================================================================
@@ -83,7 +95,11 @@ WORKDIR /srv/webssh2
 # that are only fixed in npm >= 11.18.0 and will never be backported to 10.x,
 # so waiting on base-image digest bumps cannot clear them. npm must remain in
 # the runtime image for the operator host-key CLI (npm run hostkeys:prod).
-# Pinned exact per supply-chain policy; bump deliberately.
+# Pinned exact per supply-chain policy; bump deliberately. The tarball is
+# fetched with npm pack and checked against its recorded SHA-256 (the
+# registry's sha512 integrity for the same file matches) before it is
+# installed, so a changed tarball fails the build. To bump: update the
+# version and the hash (npm pack npm@<v>, then sha256sum the .tgz).
 # ca-certificates-bundle is upgraded so the system trust store tracks Alpine's
 # latest CA bundle between base-image digest bumps. busybox, busybox-binsh,
 # ssl_client, libcrypto3 and libssl3 are upgraded from Alpine's repos for HIGH
@@ -92,7 +108,12 @@ WORKDIR /srv/webssh2
 RUN apk add --no-cache tini \
   && apk upgrade --no-cache ca-certificates-bundle \
        busybox busybox-binsh ssl_client libcrypto3 libssl3 \
-  && npm install -g --ignore-scripts npm@11.21.2 \
+  && cd /tmp \
+  && npm pack npm@11.21.2 \
+  && echo "8ad8563b81e71b90ef405b140bccf3ba9b5e7884ab210bd49ee4e2f4bc6f61f5  npm-11.21.2.tgz" \
+       | sha256sum -c - \
+  && npm install -g --ignore-scripts ./npm-11.21.2.tgz \
+  && rm npm-11.21.2.tgz \
   && npm cache clean --force
 
 ENV NODE_ENV=production \
