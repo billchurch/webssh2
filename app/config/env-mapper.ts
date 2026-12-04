@@ -86,7 +86,7 @@ export const ENV_VAR_MAPPING: Record<string, EnvVarMap> = {
   [ALGORITHM_ENV_VARS.HMAC]: { path: 'ssh.algorithms.hmac', type: 'array' },
   [ALGORITHM_ENV_VARS.COMPRESS]: { path: 'ssh.algorithms.compress', type: 'array' },
   [ALGORITHM_ENV_VARS.SERVER_HOST_KEY]: { path: 'ssh.algorithms.serverHostKey', type: 'array' },
-  [ALGORITHM_ENV_VARS.PRESET]: { path: 'ssh.algorithms', type: 'preset' },
+  [ALGORITHM_ENV_VARS.PRESET]: { path: ALGORITHMS_SETTING, type: 'preset' },
   WEBSSH2_SSH_MAX_EXEC_OUTPUT_BYTES: { path: 'ssh.maxExecOutputBytes', type: 'number' },
   WEBSSH2_SSH_OUTPUT_RATE_LIMIT_BYTES_PER_SEC: { path: 'ssh.outputRateLimitBytesPerSec', type: 'number' },
   WEBSSH2_SSH_SOCKET_HIGH_WATER_MARK: { path: 'ssh.socketHighWaterMark', type: 'number' },
@@ -259,7 +259,7 @@ function readEnvString(
   return typeof value === 'string' ? value : undefined
 }
 
-interface AlgorithmPresetResolution {
+interface PresetEnvEntries {
   readonly entries: readonly ConfigEntry[]
   readonly warning: string | undefined
 }
@@ -274,7 +274,7 @@ interface AlgorithmPresetResolution {
  */
 function resolveAlgorithmPresetEnv(
   env: Record<string, string | undefined>
-): AlgorithmPresetResolution {
+): PresetEnvEntries {
   const presetName = readEnvString(env, ALGORITHM_ENV_VARS.PRESET)
   if (presetName === undefined || presetName === '') {
     return { entries: [], warning: undefined }

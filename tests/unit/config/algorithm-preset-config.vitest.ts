@@ -90,6 +90,11 @@ describe('ssh.algorithms.preset in config.json', () => {
     }
   )
 
+  it('treats an empty preset as unset, without a warning', async () => {
+    expect(await load({ preset: '' })).toEqual(DEFAULT_SSH_ALGORITHMS)
+    expect(logger.logAlgorithmPresetConfigWarning).not.toHaveBeenCalled()
+  })
+
   it('keeps the per-category lists when the preset is unknown', async () => {
     const algorithms = await load({ preset: 'banana', kex: ['ecdh-sha2-nistp384'] })
     expect(algorithms).toEqual({ ...DEFAULT_SSH_ALGORITHMS, kex: ['ecdh-sha2-nistp384'] })

@@ -144,7 +144,8 @@ function clonePreset(preset: Algorithms): Algorithms {
  * Apply the one precedence rule shared by config.json and the environment:
  * within a source, the preset supplies all five lists, and each explicit
  * per-category list overrides the preset's list for that category. An
- * unknown or non-string preset name is ignored with a warning.
+ * unset or empty preset is ignored; an unknown or non-string preset name is
+ * ignored with a warning.
  * @param presetName - The preset value from the source (may be any JSON value)
  * @param explicit - The per-category lists the same source sets explicitly
  * @pure
@@ -153,7 +154,7 @@ export function resolveAlgorithmPreset(
   presetName: unknown,
   explicit: Partial<Algorithms>
 ): PresetResolution {
-  if (presetName === undefined) {
+  if (presetName === undefined || presetName === '') {
     return { algorithms: undefined, warning: undefined }
   }
 

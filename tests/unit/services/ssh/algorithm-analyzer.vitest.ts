@@ -340,9 +340,10 @@ describe('cnsa1 preset mismatch (issue #674)', () => {
     expect(kex?.serverOnly).toEqual(['ecdh-sha2-nistp256', 'curve25519-sha256'])
   })
 
-  it('suggests only from the presets it suggested before cnsa1 existed', () => {
+  it('suggests the same preset as before cnsa1 existed (strict, from the server alone)', () => {
     const analysis = analyzeAlgorithms(cnsa1Client, createStrictServerSet())
-    expect(['strict', 'modern', 'legacy', null]).toContain(analysis.suggestedPreset)
+    expect(analysis.suggestedPreset).toBe('strict')
+    expect(analysis.suggestedPreset).toBe(suggestPreset(createStrictServerSet()))
   })
 
   it('never suggests cnsa1 or strongest-first', () => {

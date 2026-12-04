@@ -530,7 +530,8 @@ Notes:
 `ssh.algorithms.preset` names a predefined set of SSH algorithms, the same
 presets as `WEBSSH2_SSH_ALGORITHMS_PRESET`: `modern`, `legacy`, `strict`,
 `cnsa1` and `strongest-first`. It is unset by default, and with no preset the
-algorithm lists and their order don't change.
+algorithm lists and their order don't change; an empty string counts as
+unset.
 
 ```json
 {
