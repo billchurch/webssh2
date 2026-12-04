@@ -92,7 +92,7 @@ npm run dev
 ```dockerfile
 ENV WEBSSH2_LISTEN_PORT=2222
 ENV WEBSSH2_SSH_ALGORITHMS_PRESET=modern
-# Pass WEBSSH2_SESSION_SECRET at run time from your secret store, never in the image
+ENV WEBSSH2_SESSION_SECRET="strong-random-secret"
 ENV WEBSSH2_HTTP_ORIGINS="https://yourdomain.com"
 ENV WEBSSH2_LOG_LEVEL=info
 ```
@@ -220,8 +220,7 @@ Create a `.env.example` file:
 # .env.example
 WEBSSH2_LISTEN_PORT=2222
 WEBSSH2_SSH_HOST=ssh.example.com
-# Set to a random value, e.g. from `openssl rand -hex 32`
-WEBSSH2_SESSION_SECRET=
+WEBSSH2_SESSION_SECRET=change-this-secret
 WEBSSH2_HTTP_ORIGINS=https://yourdomain.com
 ```
 

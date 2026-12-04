@@ -169,7 +169,7 @@ In a browser, Chrome's DevTools **Security** panel shows the connection's key ex
   2. Get its multi-arch digest from the registry: `docker buildx imagetools inspect ghcr.io/linuxserver/nginx:<tag>` (the `Digest:` line of the index).
   3. Check its nginx and OpenSSL versions and group names (see [Versions](#versions)).
   4. Replace the `image:` line of **both** services with `ghcr.io/linuxserver/nginx:<tag>@sha256:<digest>`, then run `docker compose pull && docker compose up -d` and check `https://localhost/ssh` and the `s_client` checks above.
-- **WebSSH2 image version**: The `webssh2` service is pinned the same way (currently `6.0.1`). To move to a newer [release](https://github.com/billchurch/webssh2/releases) that is at least 7 days old, get the index digest with `docker buildx imagetools inspect ghcr.io/billchurch/webssh2:<version>` and replace the `image:` line with `ghcr.io/billchurch/webssh2:<version>@sha256:<digest>`.
+- **WebSSH2 image version**: The `webssh2` service pins the latest WebSSH2 release by digest (currently `6.3.0`). WebSSH2's own releases don't wait out the 7-day quarantine, so move to each new [release](https://github.com/billchurch/webssh2/releases) when it ships: get the index digest with `docker buildx imagetools inspect ghcr.io/billchurch/webssh2:<version>` and replace the `image:` line with `ghcr.io/billchurch/webssh2:<version>@sha256:<digest>`.
 
 ## Earlier versions of this example
 
