@@ -9,7 +9,7 @@ WebSSH2 now supports secure Single Sign-On (SSO) authentication via HTTP POST re
 ## Features
 
 - **POST Authentication**: Accept credentials via form-encoded POST requests
-- **Header-Based Authentication**: Support for custom headers (e.g., X-APM-Username, X-APM-Password)
+- **APM Header Awareness**: Requests carrying the fixed `x-apm-*` headers are treated as coming from an SSO proxy (see [SSO request headers](#sso-request-headers))
 - **Session-Only Security**: Credentials never sent to client, stored only in server sessions
 - **Zero Credential Exposure**: No passwords, usernames, or keys in HTML/JavaScript
 - **Backward Compatibility**: Existing GET routes with Basic Auth remain unchanged
@@ -34,11 +34,6 @@ export WEBSSH2_SSO_CSRF_PROTECTION=true
 
 # Trusted proxy IPs (comma-separated list)
 export WEBSSH2_SSO_TRUSTED_PROXIES="10.0.0.1,192.168.1.100"
-
-# Header mapping for credentials
-export WEBSSH2_SSO_HEADER_USERNAME="x-apm-username"
-export WEBSSH2_SSO_HEADER_PASSWORD="x-apm-password"
-export WEBSSH2_SSO_HEADER_SESSION="x-apm-session"
 ```
 
 ### Configuration File (config.json)
@@ -50,12 +45,7 @@ Alternatively, add the following configuration to your `config.json`:
   "sso": {
     "enabled": true,
     "csrfProtection": false,
-    "trustedProxies": ["10.0.0.1", "192.168.1.100"],
-    "headerMapping": {
-      "username": "x-apm-username",
-      "password": "x-apm-password",
-      "session": "x-apm-session"
-    }
+    "trustedProxies": ["10.0.0.1", "192.168.1.100"]
   }
 }
 ```
@@ -67,11 +57,30 @@ Alternatively, add the following configuration to your `config.json`:
 | `enabled` | `WEBSSH2_SSO_ENABLED` | boolean | Enable/disable SSO functionality | `false` |
 | `csrfProtection` | `WEBSSH2_SSO_CSRF_PROTECTION` | boolean | Check `Origin` / `Sec-Fetch-Site` on credential POSTs. Same-origin POSTs and origins in `http.allowedPostOrigins` pass | `false` |
 | `trustedProxies` | `WEBSSH2_SSO_TRUSTED_PROXIES` | array/string | IP addresses for trusted proxy servers (bypass the CSRF origin check) | `[]` |
-| `headerMapping.username` | `WEBSSH2_SSO_HEADER_USERNAME` | string | Header name for username mapping | `x-apm-username` |
-| `headerMapping.password` | `WEBSSH2_SSO_HEADER_PASSWORD` | string | Header name for password mapping | `x-apm-password` |
-| `headerMapping.session` | `WEBSSH2_SSO_HEADER_SESSION` | string | Header name for session mapping | `x-apm-session` |
 
 **Note:** Environment variables override config.json settings when both are present.
+
+### SSO request headers
+
+The SSO header names are fixed; they can't be renamed. The server checks
+only whether a header is present, never its value:
+
+| Header | Effect |
+| --- | --- |
+| `x-apm-username` | Exempts the POST from the CSRF origin check. With `x-apm-password`, also stops the server filling in `user.name` / `user.password` |
+| `x-apm-password` | With `x-apm-username`, stops the server filling in `user.name` / `user.password` |
+| `x-apm-session` | Exempts the POST from the CSRF origin check |
+
+The header values are never used as SSH credentials: send the username
+and password as `username` and `password` POST form fields (see
+[BIG-IP APM Integration](#big-ip-apm-integration)). Make sure your proxy
+strips these headers from client requests, since any request that carries
+one skips the CSRF origin check.
+
+> `sso.headerMapping.*` and the `WEBSSH2_SSO_HEADER_USERNAME`,
+> `WEBSSH2_SSO_HEADER_PASSWORD` and `WEBSSH2_SSO_HEADER_SESSION`
+> environment variables are still accepted for compatibility, but have no
+> effect.
 
 ### CSRF protection for credential POSTs
 
@@ -165,22 +174,10 @@ session.logon.last.username → username
 session.logon.last.password → password
 ```
 
-### 3. iRule for Header Injection
-
-For header-based authentication, use this iRule:
-
-```tcl
-when HTTP_REQUEST {
-    if { [HTTP::uri] starts_with "/ssh/host/" } {
-        if { [ACCESS::session exists] } {
-            HTTP::header insert "X-APM-Username" \
-                [ACCESS::session data get session.logon.last.username]
-            HTTP::header insert "X-APM-Password" \
-                [ACCESS::session data get session.custom.ssh_password]
-        }
-    }
-}
-```
+WebSSH2 reads credentials only from these form fields. It doesn't read
+them from `X-APM-Username` / `X-APM-Password` headers, so an iRule that
+injects those headers doesn't log the user in (see
+[SSO request headers](#sso-request-headers)).
 
 ## Example HTML Form
 
@@ -249,12 +246,6 @@ Or test with curl:
 curl -X POST http://localhost:2222/ssh/host/localhost \
   -H "Content-Type: application/x-www-form-urlencoded" \
   -d "username=myuser&password=mypass&port=22"
-
-# Test with APM headers
-curl -X POST http://localhost:2222/ssh/host/localhost \
-  -H "X-APM-Username: myuser" \
-  -H "X-APM-Password: mypass" \
-  -d "port=22"
 ```
 
 ### Automated Testing

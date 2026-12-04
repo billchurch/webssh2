@@ -856,29 +856,31 @@ WEBSSH2_THEMING_DEFAULT_THEME="Acme Corp"
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `WEBSSH2_SSO_ENABLED` | boolean | `false` | Enable SSO authentication via trusted headers |
+| `WEBSSH2_SSO_ENABLED` | boolean | `false` | Enable SSO POST authentication |
 | `WEBSSH2_SSO_CSRF_PROTECTION` | boolean | `false` | With SSO enabled, run the credential POST origin check even when `WEBSSH2_HTTP_ALLOWED_POST_ORIGINS` is empty (same-origin POSTs only) |
 | `WEBSSH2_SSO_TRUSTED_PROXIES` | array | `[]` | IP addresses/subnets of trusted reverse proxies (comma-separated or JSON) |
-| `WEBSSH2_SSO_HEADER_USERNAME` | string | `null` | HTTP header containing the username |
-| `WEBSSH2_SSO_HEADER_PASSWORD` | string | `null` | HTTP header containing the password |
-| `WEBSSH2_SSO_HEADER_SESSION` | string | `null` | HTTP header containing the session identifier |
+
+The SSO header names are fixed (`x-apm-username`, `x-apm-password`,
+`x-apm-session`), and only their presence is checked; see
+[SSO request headers](../features/SSO.md#sso-request-headers).
+`WEBSSH2_SSO_HEADER_USERNAME`, `WEBSSH2_SSO_HEADER_PASSWORD` and
+`WEBSSH2_SSO_HEADER_SESSION` are accepted for compatibility but have no
+effect.
 
 #### SSO Example
 
 ```bash
-# Enable SSO with header-based authentication behind a reverse proxy
+# Enable SSO POST authentication behind a reverse proxy
 WEBSSH2_SSO_ENABLED=true
 WEBSSH2_SSO_CSRF_PROTECTION=true
 WEBSSH2_SSO_TRUSTED_PROXIES="10.0.0.0/8,172.16.0.0/12"
-WEBSSH2_SSO_HEADER_USERNAME="X-Auth-Username"
-WEBSSH2_SSO_HEADER_PASSWORD="X-Auth-Password"
 ```
 
 #### SSO Security Notes
 
-- **Trusted Proxies**: Only configure trusted proxy IPs/subnets. Requests from untrusted sources will have SSO headers ignored.
+- **Trusted Proxies**: Only configure trusted proxy IPs/subnets. Requests from these addresses skip the CSRF origin check.
 - **CSRF Protection**: Keep enabled unless your reverse proxy handles CSRF protection. It checks the browser's `Origin` / `Sec-Fetch-Site` headers; add any portal that posts credentials from another site to `WEBSSH2_HTTP_ALLOWED_POST_ORIGINS`. Requests from trusted proxies or with the SSO username or session header skip the check.
-- **Header Security**: Ensure your reverse proxy strips incoming SSO headers from client requests to prevent header injection attacks.
+- **Header Security**: Ensure your reverse proxy strips incoming `x-apm-*` headers from client requests: with SSO enabled, a request from any address that carries `x-apm-username` or `x-apm-session` skips the CSRF origin check.
 
 ## Data Type Formats
 
