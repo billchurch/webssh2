@@ -13,6 +13,7 @@ export interface SecurityPostureWarning {
     | 'csp_disabled'
     | 'csp_connect_src_wildcard'
     | 'ssh_weak_algorithms_allowed'
+    | 'session_secret_example_value'
   readonly configKey: string
   readonly message: string
   readonly remediation: string
@@ -42,6 +43,7 @@ interface SecurityPostureView {
   }
   readonly csp?: { readonly mode?: string }
   readonly http?: { readonly origins?: readonly string[] }
+  readonly session?: { readonly secret?: string }
 }
 
 const HOST_KEY_WARNING: SecurityPostureWarning = {
@@ -112,6 +114,34 @@ const CSP_CONNECT_WILDCARD_WARNING: SecurityPostureWarning = {
     'origins to csp.connectSrc. See SECURITY.md.'
 }
 
+/**
+ * Session secrets that WebSSH2's examples and documentation have published.
+ * A deployment that copied one has a secret anyone can read.
+ */
+export const EXAMPLE_SESSION_SECRETS: ReadonlySet<string> = new Set([
+  'secret',
+  'mysecret',
+  'hardcoded',
+  'your-secret-key',
+  'custom-secret-key',
+  'change-this-secret',
+  'strong-random-secret',
+  'change-this-in-production',
+  'change-this-secret-in-production',
+  'development-secret-change-in-production'
+])
+
+const SESSION_SECRET_EXAMPLE_WARNING: SecurityPostureWarning = {
+  check: 'session_secret_example_value',
+  configKey: 'session.secret',
+  message:
+    'SECURITY WARNING: the session secret is a value published in the WebSSH2 examples or ' +
+    'documentation. Anyone who knows it can forge session cookies.',
+  remediation:
+    'Set session.secret (WEBSSH2_SESSION_SECRET) to a random value, for example ' +
+    "from `openssl rand -hex 32`. See SECURITY.md 'Default security posture'."
+}
+
 // SHA-1 key exchange, host key signatures and MACs, and CBC-mode ciphers
 const isSha1Kex = (name: string): boolean => name.endsWith('-sha1')
 const isSha1HostKey = (name: string): boolean => name === 'ssh-rsa' || name === 'ssh-dss'
@@ -176,6 +206,11 @@ export function auditSecurityPosture(config: Config): SecurityPostureWarning[] {
   const weak = findWeakAlgorithms(view.ssh?.algorithms ?? {})
   if (weak.length > 0) {
     warnings.push(weakAlgorithmsWarning(weak))
+  }
+
+  const secret = view.session?.secret
+  if (secret !== undefined && EXAMPLE_SESSION_SECRETS.has(secret.trim().toLowerCase())) {
+    warnings.push(SESSION_SECRET_EXAMPLE_WARNING)
   }
 
   const origins = view.http?.origins ?? []
