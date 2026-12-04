@@ -104,22 +104,22 @@ WORKDIR /srv/webssh2
 # Pinned exact per supply-chain policy; bump deliberately. The tarball is
 # fetched with npm pack and checked against its recorded SHA-256 (the
 # registry's sha512 integrity for the same file matches) before it is
-# installed, so a changed tarball fails the build. To bump: update the
-# version and the hash (npm pack npm@<v>, then sha256sum the .tgz).
+# installed, so a changed tarball fails the build. To bump: change both ARGs
+# (npm pack npm@<version>, then sha256sum the .tgz).
 # ca-certificates-bundle is upgraded so the system trust store tracks Alpine's
 # latest CA bundle between base-image digest bumps. busybox, busybox-binsh,
 # ssl_client, libcrypto3 and libssl3 are upgraded from Alpine's repos for HIGH
 # CVEs that the newest node:22-alpine digest does not yet carry fixes for
 # (SECURITY.md → "Base-image and bundled-npm tar findings (2026-12-02)").
+ARG NPM_VERSION=11.21.2
+ARG NPM_SHA256=8ad8563b81e71b90ef405b140bccf3ba9b5e7884ab210bd49ee4e2f4bc6f61f5
 RUN apk add --no-cache tini \
   && apk upgrade --no-cache ca-certificates-bundle \
        busybox busybox-binsh ssl_client libcrypto3 libssl3 \
-  && cd /tmp \
-  && npm pack npm@11.21.2 \
-  && echo "8ad8563b81e71b90ef405b140bccf3ba9b5e7884ab210bd49ee4e2f4bc6f61f5  npm-11.21.2.tgz" \
-       | sha256sum -c - \
-  && npm install -g --ignore-scripts ./npm-11.21.2.tgz \
-  && rm npm-11.21.2.tgz \
+  && npm pack "npm@${NPM_VERSION}" --pack-destination /tmp \
+  && echo "${NPM_SHA256}  /tmp/npm-${NPM_VERSION}.tgz" | sha256sum -c - \
+  && npm install -g --ignore-scripts "/tmp/npm-${NPM_VERSION}.tgz" \
+  && rm "/tmp/npm-${NPM_VERSION}.tgz" \
   && npm cache clean --force
 
 ENV NODE_ENV=production \
