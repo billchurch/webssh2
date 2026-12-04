@@ -9,6 +9,7 @@ import {
   logTransportConfigWarning,
   logTerminalConfigWarning,
   logBasicAuthHostsConfigWarning,
+  logAlgorithmPresetConfigWarning,
   logDeprecatedEnvVarWarning,
   logGeneratedSessionSecretWarning
 } from './logger.js'
@@ -37,6 +38,7 @@ import { maskSensitiveConfig } from './config/safe-logging.js'
 import type { Result } from './types/result.js'
 import { resolveAllowedAuthMethods } from './config/auth-method-parser.js'
 import { ALGORITHM_ENV_VARS } from './constants/algorithm-env-vars.js'
+import { resolveAlgorithmPreset } from './config/algorithm-presets.js'
 
 const debug = createNamespacedDebug('config')
 
@@ -137,6 +139,39 @@ function normalizeFileConfigBasicAuthHosts(
   }
 }
 
+/**
+ * Resolve the config.json `ssh.algorithms.preset` key. The preset supplies
+ * all five lists and the per-category lists set beside it override theirs,
+ * the same rule as the environment variables. The `preset` key itself is
+ * removed; an unknown name is dropped with a warning (ADR 0002).
+ * @pure
+ */
+function normalizeFileConfigAlgorithms(
+  fileConfig: Partial<Config>
+): { readonly config: Partial<Config>; readonly warning: string | undefined } {
+  const rawSsh = fileConfig.ssh as Record<string, unknown> | undefined
+  const rawAlgorithms = rawSsh?.['algorithms']
+  if (
+    rawSsh === undefined ||
+    typeof rawAlgorithms !== 'object' ||
+    rawAlgorithms === null ||
+    !('preset' in rawAlgorithms)
+  ) {
+    return { config: fileConfig, warning: undefined }
+  }
+
+  const { preset, ...explicit } = rawAlgorithms as Record<string, unknown>
+  const resolved = resolveAlgorithmPreset(preset, explicit)
+  const nextSsh: Record<string, unknown> = {
+    ...rawSsh,
+    algorithms: resolved.algorithms ?? explicit
+  }
+  return {
+    config: { ...fileConfig, ssh: nextSsh as unknown as Config['ssh'] },
+    warning: resolved.warning
+  }
+}
+
 async function loadFileConfig(
   resolution: ConfigFileResolution,
   resolvedPath: string | undefined
@@ -189,7 +224,13 @@ async function loadFileConfig(
     logBasicAuthHostsConfigWarning({ source: 'config.json', reason })
   }
 
-  return ok(basicAuthHostsConfig)
+  const { config: algorithmsConfig, warning: presetWarning } =
+    normalizeFileConfigAlgorithms(basicAuthHostsConfig)
+  if (presetWarning !== undefined) {
+    logAlgorithmPresetConfigWarning({ source: 'config.json', reason: presetWarning })
+  }
+
+  return ok(algorithmsConfig)
 }
 
 /**
@@ -301,6 +342,9 @@ export async function loadEnhancedConfig(
       },
       onBasicAuthHostsWarning: (reason) => {
         logBasicAuthHostsConfigWarning({ source: BASIC_AUTH_ALLOWED_HOSTS_ENV, reason })
+      },
+      onAlgorithmPresetWarning: (reason) => {
+        logAlgorithmPresetConfigWarning({ source: ALGORITHM_ENV_VARS.PRESET, reason })
       },
       onTerminalWarning: (warning) => {
         logTerminalConfigWarning({
