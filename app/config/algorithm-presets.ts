@@ -14,6 +14,60 @@ export interface Algorithms {
 }
 
 /**
+ * Key exchange, cipher and MAC lists ordered strongest first. These are the
+ * defaults (DEFAULT_SSH_ALGORITHMS takes them, issue #683) and the
+ * `strongest-first` preset's lists, so the two can't drift. They hold every
+ * algorithm the earlier defaults held, plus diffie-hellman-group16/18-sha512
+ * (CNSA-approved DH groups), so a server that connected before still
+ * connects. Order:
+ *   1. CNSA 1.0 algorithms: ECDH on P-384 (then P-521), DH groups of
+ *      8192/4096 bits with SHA-512, AES-256 (GCM before CTR), SHA-512 MACs
+ *      (encrypt-then-MAC first).
+ *   2. Other modern algorithms: curve25519, ChaCha20-Poly1305, AES-128,
+ *      P-256, SHA-256 MACs.
+ *   3. SHA-1 (group14-sha1 kex, hmac-sha1) and CBC last.
+ * When ssh2 gains ML-KEM key exchange (#673), those methods go first.
+ * @pure
+ */
+export const STRONGEST_FIRST_ORDER: {
+  readonly cipher: readonly string[]
+  readonly kex: readonly string[]
+  readonly hmac: readonly string[]
+} = {
+  cipher: [
+    'aes256-gcm@openssh.com',
+    'aes256-gcm',
+    'aes256-ctr',
+    'chacha20-poly1305@openssh.com',
+    'aes128-gcm@openssh.com',
+    'aes128-gcm',
+    'aes192-ctr',
+    'aes128-ctr',
+    'aes256-cbc',
+  ],
+  kex: [
+    'ecdh-sha2-nistp384',
+    'ecdh-sha2-nistp521',
+    'diffie-hellman-group18-sha512',
+    'diffie-hellman-group16-sha512',
+    'curve25519-sha256',
+    'curve25519-sha256@libssh.org',
+    'ecdh-sha2-nistp256',
+    'diffie-hellman-group-exchange-sha256',
+    'diffie-hellman-group14-sha256',
+    'diffie-hellman-group14-sha1',
+  ],
+  hmac: [
+    'hmac-sha2-512-etm@openssh.com',
+    'hmac-sha2-512',
+    'hmac-sha2-256-etm@openssh.com',
+    'hmac-sha2-256',
+    'hmac-sha1-etm@openssh.com',
+    'hmac-sha1',
+  ],
+}
+
+/**
  * Predefined SSH algorithm presets for different security profiles
  * @pure
  */
@@ -52,50 +106,18 @@ export const ALGORITHM_PRESETS: Record<string, Algorithms> = {
     serverHostKey: ['ecdsa-sha2-nistp384', 'rsa-sha2-512'],
   },
   /**
-   * Every algorithm in DEFAULT_SSH_ALGORITHMS, so it connects wherever the
-   * default does, plus diffie-hellman-group16/18-sha512 (CNSA-approved DH
-   * groups the default omits). Ordered strongest first, so a server that
-   * supports CNSA algorithms negotiates them:
-   *   1. CNSA 1.0 algorithms: ECDH/ECDSA on P-384 (then P-521), DH groups
-   *      of 8192/4096 bits with SHA-512, AES-256 (GCM before CTR), SHA-512
-   *      MACs (encrypt-then-MAC first), rsa-sha2-512.
-   *   2. Other modern algorithms: curve25519, ChaCha20-Poly1305, AES-128,
-   *      P-256, ed25519, SHA-256 MACs, rsa-sha2-256.
-   *   3. SHA-1 (group14-sha1 kex, hmac-sha1, ssh-rsa) and CBC last.
-   * When ssh2 gains ML-KEM key exchange (#673), those methods go first.
+   * The default kex, cipher and MAC lists (STRONGEST_FIRST_ORDER), and in
+   * addition host keys ordered strongest first: ECDSA on P-384, then
+   * rsa-sha2-512, P-521, ed25519, P-256, rsa-sha2-256, ssh-rsa last. That
+   * host-key order is the only difference from the default, which keeps
+   * its host-key order so a server with several host keys presents the
+   * same key as before. Under this preset such a server may present a
+   * different key, which host key verification treats as unknown.
    */
   'strongest-first': {
-    cipher: [
-      'aes256-gcm@openssh.com',
-      'aes256-gcm',
-      'aes256-ctr',
-      'chacha20-poly1305@openssh.com',
-      'aes128-gcm@openssh.com',
-      'aes128-gcm',
-      'aes192-ctr',
-      'aes128-ctr',
-      'aes256-cbc',
-    ],
-    kex: [
-      'ecdh-sha2-nistp384',
-      'ecdh-sha2-nistp521',
-      'diffie-hellman-group18-sha512',
-      'diffie-hellman-group16-sha512',
-      'curve25519-sha256',
-      'curve25519-sha256@libssh.org',
-      'ecdh-sha2-nistp256',
-      'diffie-hellman-group-exchange-sha256',
-      'diffie-hellman-group14-sha256',
-      'diffie-hellman-group14-sha1',
-    ],
-    hmac: [
-      'hmac-sha2-512-etm@openssh.com',
-      'hmac-sha2-512',
-      'hmac-sha2-256-etm@openssh.com',
-      'hmac-sha2-256',
-      'hmac-sha1-etm@openssh.com',
-      'hmac-sha1',
-    ],
+    cipher: [...STRONGEST_FIRST_ORDER.cipher],
+    kex: [...STRONGEST_FIRST_ORDER.kex],
+    hmac: [...STRONGEST_FIRST_ORDER.hmac],
     compress: ['none', 'zlib@openssh.com', 'zlib'],
     serverHostKey: [
       'ecdsa-sha2-nistp384',

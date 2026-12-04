@@ -18,6 +18,7 @@ import type {
 } from '../types/config.js'
 import { DEFAULT_AUTH_METHODS, DEFAULTS, STREAM_LIMITS, TELNET_DEFAULTS } from '../constants/index.js'
 import { SFTP_DEFAULTS } from '../constants/sftp.js'
+import { STRONGEST_FIRST_ORDER } from './algorithm-presets.js'
 import { createAuthMethod } from '../types/branded.js'
 
 /**
@@ -36,39 +37,19 @@ export const DEFAULT_SFTP_CONFIG: SftpConfig = {
 }
 
 /**
- * Default SSH algorithms configuration
+ * Default SSH algorithms configuration.
+ *
+ * Key exchange, cipher and MAC come from STRONGEST_FIRST_ORDER (issue #683),
+ * so connections negotiate the strongest algorithm both sides support. Host
+ * key and compression lists keep their earlier order: reordering host keys
+ * would make a server with several host-key types present a different key,
+ * and saved host keys would no longer match.
  */
 export const DEFAULT_SSH_ALGORITHMS: Config['ssh']['algorithms'] = {
-  cipher: [
-    'chacha20-poly1305@openssh.com',
-    'aes128-gcm',
-    'aes128-gcm@openssh.com',
-    'aes256-gcm',
-    'aes256-gcm@openssh.com',
-    'aes128-ctr',
-    'aes192-ctr',
-    'aes256-ctr',
-    'aes256-cbc',
-  ],
+  cipher: [...STRONGEST_FIRST_ORDER.cipher],
   compress: ['none', 'zlib@openssh.com', 'zlib'],
-  hmac: [
-    'hmac-sha2-256-etm@openssh.com',
-    'hmac-sha2-512-etm@openssh.com',
-    'hmac-sha1-etm@openssh.com',
-    'hmac-sha2-256',
-    'hmac-sha2-512',
-    'hmac-sha1',
-  ],
-  kex: [
-    'curve25519-sha256',
-    'curve25519-sha256@libssh.org',
-    'ecdh-sha2-nistp256',
-    'ecdh-sha2-nistp384',
-    'ecdh-sha2-nistp521',
-    'diffie-hellman-group14-sha256',
-    'diffie-hellman-group-exchange-sha256',
-    'diffie-hellman-group14-sha1',
-  ],
+  hmac: [...STRONGEST_FIRST_ORDER.hmac],
+  kex: [...STRONGEST_FIRST_ORDER.kex],
   serverHostKey: [
     'ssh-ed25519',
     'rsa-sha2-512',

@@ -443,7 +443,8 @@ You can configure SSH algorithms in two ways:
 
 The preset can also be set in `config.json` as `ssh.algorithms.preset` (see
 [CONFIG-JSON.md](./CONFIG-JSON.md#ssh-algorithm-presets-sshalgorithmspreset)).
-With no preset set, the default algorithm lists and their order don't change.
+With no preset set, the default algorithm lists apply (see
+[Default algorithm lists](./CONFIG-JSON.md#default-algorithm-lists)).
 An unknown preset name logs an `algorithm_preset_config_invalid` warning and
 is ignored; the server still starts.
 
@@ -465,16 +466,14 @@ is ignored; the server still starts.
 
   A server that offers none of these in a category fails to connect, by
   design.
-- **`strongest-first`**: every algorithm the default allows, plus
-  `diffie-hellman-group16-sha512` and `diffie-hellman-group18-sha512`, so it
-  connects wherever the default does. The lists are ordered strongest first:
-  CNSA algorithms (P-384 and P-521, DH group 18 and 16, AES-256-GCM, SHA-512
-  MACs, P-384 ECDSA, `rsa-sha2-512`) ahead of the rest, SHA-1 and CBC last.
-  A server that supports CNSA algorithms negotiates them. Because host key
-  algorithms are reordered too, a server with several host keys may present
-  a different one than under the default (for example, RSA instead of
-  Ed25519). Host key verification stores keys per algorithm, so it treats
-  that key as unknown and applies `unknownKeyAction`.
+- **`strongest-first`**: the default key exchange, cipher, MAC and
+  compression lists (already ordered strongest first), with the host key
+  list ordered strongest first too: P-384 ECDSA and `rsa-sha2-512` ahead of
+  the rest, `ssh-rsa` last. That host-key order is its only difference from
+  the default. A server with several host keys may present a different one
+  than under the default (for example, RSA instead of Ed25519). Host key
+  verification stores keys per algorithm, so it treats that key as unknown
+  and applies `unknownKeyAction`.
 
 #### Option 2: Individual Algorithm Arrays
 

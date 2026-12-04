@@ -22,6 +22,15 @@ Exceptions:
   `xterm-256color`.
 - (b) A breaking change released as a major version with `!`, such as the
   host-key-seed CLI's dry run ([#528](https://github.com/billchurch/webssh2/issues/528)).
+- (c) Added 2026-12-03: reordering SSH algorithm preferences within an
+  unchanged or larger set, so that connections negotiate the strongest
+  algorithm both sides support, is allowed in a minor release. Every server
+  that connected before still connects; only what is negotiated changes. For
+  example, the default key exchange, cipher and MAC lists are ordered
+  strongest first ([#683](https://github.com/billchurch/webssh2/issues/683)).
+  Removing an algorithm, or changing the host-key order (a server with
+  several host-key types would present a different key, and saved host keys
+  would no longer match), still needs a major release.
 
 The Socket.IO transport follows the same rule. Only the operator sets it;
 there is no per-request override, and an invalid value is dropped with a
