@@ -34,6 +34,8 @@ const noFile: ConfigFileResolution = { location: 'currentWorkingDirectory', exis
 
 type LoggedEntry = StructuredLoggerStub['entries'][number]
 
+const noop = (): void => undefined
+
 async function connectAndCollect(env: Record<string, string>): Promise<LoggedEntry[]> {
   const loaded = await loadEnhancedConfig(noFile, TEST_SESSION_SECRET, env)
   if (!loaded.ok) {
@@ -41,7 +43,6 @@ async function connectAndCollect(env: Record<string, string>): Promise<LoggedEnt
   }
 
   const structured = createStructuredLoggerStub()
-  const noop = (): void => undefined
   const service = new SSHServiceImpl(
     {
       config: loaded.value,

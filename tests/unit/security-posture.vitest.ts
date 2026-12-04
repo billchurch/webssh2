@@ -3,10 +3,13 @@
 
 import { describe, it, expect } from 'vitest'
 import { createDefaultConfig } from '../../app/config/config-processor.js'
-import { auditSecurityPosture, type SecurityPostureWarning } from '../../app/security-posture.js'
+import {
+  auditSecurityPosture,
+  findWeakAlgorithms,
+  type SecurityPostureWarning
+} from '../../app/security-posture.js'
 import type { Config } from '../../app/types/config.js'
 import { ALGORITHM_PRESETS } from '../../app/config/algorithm-presets.js'
-import { findWeakAlgorithms } from '../../app/security-posture.js'
 import { TEST_SUBNETS } from '../test-constants.js'
 
 function findWarning(
