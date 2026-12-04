@@ -76,6 +76,26 @@ export interface SftpConfig {
 }
 
 /**
+ * The algorithms a negotiated set must fall within. An empty list leaves
+ * that category unchecked. `name` is the preset name, or `custom` for an
+ * explicit list.
+ */
+export interface AlgorithmAuditProfile {
+  readonly name: string
+  readonly kex: readonly string[]
+  readonly serverHostKey: readonly string[]
+  readonly cipher: readonly string[]
+  readonly mac: readonly string[]
+}
+
+export interface AlgorithmAuditConfig {
+  /** Log ssh_algorithms_negotiated on each SSH handshake */
+  readonly enabled: boolean
+  /** When set, a negotiated set outside it is logged at warn */
+  readonly profile?: AlgorithmAuditProfile
+}
+
+/**
  * SSH configuration
  */
 export interface SSHConfig {
@@ -108,6 +128,8 @@ export interface SSHConfig {
   sftp?: SftpConfig
   /** Host key verification configuration */
   hostKeyVerification: HostKeyVerificationConfig
+  /** Opt-in negotiated-algorithm logging and profile check */
+  algorithmAudit?: AlgorithmAuditConfig
 }
 
 /**

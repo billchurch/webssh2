@@ -27,6 +27,13 @@ import {
   SHIFT_ENTER_NEWLINE_SETTING
 } from './terminal-option-parser.js'
 import {
+  ALGORITHM_AUDIT_ENABLED_ENV,
+  ALGORITHM_AUDIT_PROFILE_ENV,
+  ALGORITHM_AUDIT_SETTING,
+  parseAlgorithmAuditEnabled,
+  parseAlgorithmAuditProfile
+} from './algorithm-audit.js'
+import {
   BASIC_AUTH_ALLOWED_HOSTS_SETTING,
   parseBasicAuthAllowedHosts
 } from '../auth/basic-auth-target.js'
@@ -42,6 +49,13 @@ export interface EnvMapperHooks {
   readonly onTerminalWarning?: (warning: string) => void
   readonly onBasicAuthHostsWarning?: (warning: string) => void
   readonly onAlgorithmPresetWarning?: (warning: string) => void
+  readonly onAlgorithmAuditWarning?: (warning: AlgorithmAuditConfigWarning) => void
+}
+
+/** An invalid algorithm audit value, named by the variable that set it */
+export interface AlgorithmAuditConfigWarning {
+  readonly source: string
+  readonly reason: string
 }
 
 const ALGORITHMS_SETTING = 'ssh.algorithms'
@@ -486,6 +500,47 @@ function resolveBasicAuthHostsEnv(env: Record<string, string | undefined>): Basi
   }
 }
 
+/** The algorithm audit assignments plus the warnings raised while resolving them */
+interface AlgorithmAuditEnvResolution {
+  readonly entries: readonly ConfigEntry[]
+  readonly warnings: readonly AlgorithmAuditConfigWarning[]
+}
+
+/**
+ * Resolve WEBSSH2_SSH_ALGORITHM_AUDIT (true/false) and
+ * WEBSSH2_SSH_ALGORITHM_AUDIT_PROFILE (a preset name or a JSON object of
+ * lists). Each is resolved alone so a warning names the variable at fault.
+ * @pure
+ */
+function resolveAlgorithmAuditEnv(
+  env: Record<string, string | undefined>
+): AlgorithmAuditEnvResolution {
+  const entries: ConfigEntry[] = []
+  const warnings: AlgorithmAuditConfigWarning[] = []
+
+  const rawEnabled = readEnvString(env, ALGORITHM_AUDIT_ENABLED_ENV)
+  if (rawEnabled !== undefined && rawEnabled !== '') {
+    const enabled = parseAlgorithmAuditEnabled(rawEnabled)
+    // An invalid value turns the audit off, overriding config.json (ADR 0002)
+    entries.push([`${ALGORITHM_AUDIT_SETTING}.enabled`, enabled.ok ? enabled.value : false])
+    if (!enabled.ok) {
+      warnings.push({ source: ALGORITHM_AUDIT_ENABLED_ENV, reason: enabled.error })
+    }
+  }
+
+  const rawProfile = readEnvString(env, ALGORITHM_AUDIT_PROFILE_ENV)
+  if (rawProfile !== undefined && rawProfile.trim() !== '') {
+    const profile = parseAlgorithmAuditProfile(rawProfile)
+    if (profile.ok) {
+      entries.push([`${ALGORITHM_AUDIT_SETTING}.profile`, profile.value])
+    } else {
+      warnings.push({ source: ALGORITHM_AUDIT_PROFILE_ENV, reason: profile.error })
+    }
+  }
+
+  return { entries, warnings }
+}
+
 /**
  * Resolve WEBSSH2_HTTP_TRUST_PROXY. Its value can be a boolean, a hop count
  * or an address list, so it is parsed here rather than via ENV_VAR_MAPPING.
@@ -518,6 +573,7 @@ export function mapEnvironmentVariables(
   const terminal = resolveTerminalEnv(env)
   const basicAuthHosts = resolveBasicAuthHostsEnv(env)
   const algorithmPreset = resolveAlgorithmPresetEnv(env)
+  const algorithmAudit = resolveAlgorithmAuditEnv(env)
   // Order matters: the preset supplies base algorithm values, and the
   // individual variables applied after it overwrite the ones they name.
   const entries = [
@@ -527,7 +583,8 @@ export function mapEnvironmentVariables(
     ...theming.entries,
     ...transport.entries,
     ...terminal.entries,
-    ...basicAuthHosts.entries
+    ...basicAuthHosts.entries,
+    ...algorithmAudit.entries
   ]
 
   const config: Record<string, unknown> = {}
@@ -553,6 +610,10 @@ export function mapEnvironmentVariables(
 
   if (algorithmPreset.warning !== undefined) {
     hooks?.onAlgorithmPresetWarning?.(algorithmPreset.warning)
+  }
+
+  for (const warning of algorithmAudit.warnings) {
+    hooks?.onAlgorithmAuditWarning?.(warning)
   }
 
   return config

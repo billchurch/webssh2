@@ -10,6 +10,7 @@ import {
   logTerminalConfigWarning,
   logBasicAuthHostsConfigWarning,
   logAlgorithmPresetConfigWarning,
+  logAlgorithmAuditConfigWarning,
   logDeprecatedEnvVarWarning,
   logGeneratedSessionSecretWarning
 } from './logger.js'
@@ -39,6 +40,7 @@ import type { Result } from './types/result.js'
 import { resolveAllowedAuthMethods } from './config/auth-method-parser.js'
 import { ALGORITHM_ENV_VARS } from './constants/algorithm-env-vars.js'
 import { resolveAlgorithmPreset } from './config/algorithm-presets.js'
+import { algorithmAuditFields, resolveAlgorithmAudit } from './config/algorithm-audit.js'
 
 const debug = createNamespacedDebug('config')
 
@@ -172,6 +174,39 @@ function normalizeFileConfigAlgorithms(
   }
 }
 
+/**
+ * Normalize the config.json `ssh.algorithmAudit` block: `enabled` and
+ * `profile` are parsed, and invalid values are dropped with a warning
+ * (ADR 0002). A block that is not an object is dropped.
+ * @pure
+ */
+function normalizeFileConfigAlgorithmAudit(
+  fileConfig: Partial<Config>
+): { readonly config: Partial<Config>; readonly warnings: readonly string[] } {
+  const rawSsh = fileConfig.ssh as Record<string, unknown> | undefined
+  if (rawSsh === undefined || !('algorithmAudit' in rawSsh)) {
+    return { config: fileConfig, warnings: [] }
+  }
+
+  const rawAudit = rawSsh['algorithmAudit']
+  const nextSsh: Record<string, unknown> = { ...rawSsh }
+  if (typeof rawAudit !== 'object' || rawAudit === null || Array.isArray(rawAudit)) {
+    delete nextSsh['algorithmAudit']
+    return {
+      config: { ...fileConfig, ssh: nextSsh as unknown as Config['ssh'] },
+      warnings: ['algorithmAudit must be an object with enabled and profile']
+    }
+  }
+
+  const audit = rawAudit as Record<string, unknown>
+  const resolved = resolveAlgorithmAudit(audit['enabled'], audit['profile'])
+  nextSsh['algorithmAudit'] = algorithmAuditFields(resolved)
+  return {
+    config: { ...fileConfig, ssh: nextSsh as unknown as Config['ssh'] },
+    warnings: resolved.warnings
+  }
+}
+
 async function loadFileConfig(
   resolution: ConfigFileResolution,
   resolvedPath: string | undefined
@@ -230,7 +265,13 @@ async function loadFileConfig(
     logAlgorithmPresetConfigWarning({ source: 'config.json', reason: presetWarning })
   }
 
-  return ok(algorithmsConfig)
+  const { config: auditConfig, warnings: auditWarnings } =
+    normalizeFileConfigAlgorithmAudit(algorithmsConfig)
+  for (const reason of auditWarnings) {
+    logAlgorithmAuditConfigWarning({ source: 'config.json', reason })
+  }
+
+  return ok(auditConfig)
 }
 
 /**
@@ -345,6 +386,9 @@ export async function loadEnhancedConfig(
       },
       onAlgorithmPresetWarning: (reason) => {
         logAlgorithmPresetConfigWarning({ source: ALGORITHM_ENV_VARS.PRESET, reason })
+      },
+      onAlgorithmAuditWarning: (warning) => {
+        logAlgorithmAuditConfigWarning(warning)
       },
       onTerminalWarning: (warning) => {
         logTerminalConfigWarning({

@@ -580,6 +580,67 @@ An unknown preset name (or a value that isn't a string) logs an
 beside it still apply, and the rest fall back to the defaults. Startup
 continues.
 
+### SSH Algorithm Audit (`ssh.algorithmAudit`)
+
+Off by default. When enabled, every SSH connection logs an
+`ssh_algorithms_negotiated` event once its handshake (key exchange, before
+authentication) completes, naming the
+negotiated key exchange, host key, cipher, MAC and compression, the target
+host and port, and the connection id (never credentials). Sent through
+syslog, it gives an inventory of what each target actually negotiates.
+
+Set `profile` to check each negotiated set against a list of allowed
+algorithms. A set inside the profile logs at `info`; one outside it logs at
+`warn`, naming the out-of-profile categories in `data.outOfProfile`.
+
+```json
+{
+  "ssh": {
+    "algorithmAudit": {
+      "enabled": true,
+      "profile": "cnsa1"
+    }
+  }
+}
+```
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `enabled` | boolean | `false` | Log `ssh_algorithms_negotiated` on each SSH handshake |
+| `profile` | string or object | unset | A preset name (`cnsa1`, `modern`, `strict`, `legacy`, `strongest-first`), or explicit lists |
+
+A preset profile allows that preset's `kex`, `serverHostKey`, `cipher` and
+`hmac` lists. Explicit lists name the categories to check (`kex`,
+`serverHostKey`, `cipher`, `mac`); a category left out isn't checked:
+
+```json
+{
+  "ssh": {
+    "algorithmAudit": {
+      "enabled": true,
+      "profile": {
+        "kex": ["ecdh-sha2-nistp384", "diffie-hellman-group16-sha512"],
+        "cipher": ["aes256-gcm@openssh.com", "aes256-ctr"]
+      }
+    }
+  }
+}
+```
+
+The profile only checks and logs: connections are never refused for it. To
+restrict what is negotiated, set `ssh.algorithms` (for example
+`"preset": "cnsa1"`). The profile applies only while `enabled` is `true`.
+An AEAD cipher (`aes*-gcm`, `chacha20-poly1305@openssh.com`) has no separate
+MAC, so the event reports `mac` as `null` and the MAC category isn't checked
+for it. A rekey isn't logged again.
+
+An invalid `enabled` value logs an `algorithm_audit_config_invalid` warning
+and turns the audit off; an invalid profile logs the same warning and is
+dropped, so no check runs. Startup continues. The environment variables
+`WEBSSH2_SSH_ALGORITHM_AUDIT` and `WEBSSH2_SSH_ALGORITHM_AUDIT_PROFILE`
+override these keys (see
+[ENVIRONMENT-VARIABLES.md](./ENVIRONMENT-VARIABLES.md#ssh-algorithm-audit)).
+
 ### Basic Auth Allowed Hosts (`ssh.basicAuthAllowedHosts`)
 
 A browser resends cached HTTP Basic Auth credentials on every request to

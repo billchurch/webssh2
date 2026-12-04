@@ -323,7 +323,8 @@ export class SSHServiceImpl implements SSHService {
             store: this.store,
             connectionLogger: this.connectionLogger,
             debug: logger,
-            algorithmCapture
+            algorithmCapture,
+            algorithmAudit: this.deps.config.ssh.algorithmAudit
           },
           {
             client,

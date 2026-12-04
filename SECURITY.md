@@ -49,8 +49,8 @@ When deploying WebSSH2:
 
 ## Default security posture
 
-Two defaults ship intentionally permissive and are kept that way for
-backward compatibility. Both are audited when the server starts and emit
+Several defaults ship intentionally permissive and are kept that way for
+backward compatibility. Each is audited when the server starts and emits
 warn-level structured logs (`event: security_posture`) until you harden
 them. Review this section before exposing any deployment beyond a trusted
 network.
@@ -91,6 +91,17 @@ Additional notes:
   so do not treat it as covering every code path
 - Full option reference:
   [Host Key Verification](docs/configuration/CONFIG-JSON.md#host-key-verification)
+
+### SHA-1 and CBC algorithms are allowed by default
+
+| Config key | Default | Exposure |
+| --- | --- | --- |
+| `ssh.algorithms` | Includes `diffie-hellman-group14-sha1`, `ssh-rsa`, `hmac-sha1`, `hmac-sha1-etm@openssh.com` and `aes256-cbc` | A target that offers nothing stronger negotiates them. A `security_posture` warning (`reason: ssh_weak_algorithms_allowed`) names each one at startup |
+
+To harden, set `ssh.algorithms.preset` to `cnsa1` (or remove them from the
+lists). To find the targets that still negotiate them first, enable
+`ssh.algorithmAudit` (see
+[SSH Algorithm Audit](docs/configuration/CONFIG-JSON.md#ssh-algorithm-audit-sshalgorithmaudit)).
 
 ### Content-Security-Policy is report-only by default
 

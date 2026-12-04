@@ -68,6 +68,37 @@ The `connection_failure` event includes an `errorType` field with one of:
 - `timeout`: Connection or handshake timed out (`connect ETIMEDOUT`, ssh2's `readyTimeout`)
 - `unknown`: Other unexpected failures
 
+#### Algorithm Events (opt-in)
+
+| Event | Description |
+| --- | --- |
+| `ssh_algorithms_negotiated` | An SSH handshake completed. Logged only with `ssh.algorithmAudit.enabled`; `info`, or `warn` with `reason: algorithms_out_of_profile` when the negotiated set falls outside `ssh.algorithmAudit.profile` |
+
+It is logged when key exchange completes, before authentication, so a
+connection whose login then fails is still logged; `status: success` means
+the handshake succeeded, not the login. The event's context carries `connectionId`, `targetHost`, `targetPort`,
+`sessionId` and `username`; never a password or key. Its `data`:
+
+- `kex`, `serverHostKey`, `cipher`, `mac`, `compress`: the negotiated
+  algorithms (client to server). `mac` is `null` for an AEAD cipher.
+- `serverToClient`: `cipher`, `mac` and `compress` for the other direction,
+  present only when they differ.
+- `profile` and `outOfProfile`: with a profile set, its name (or `custom`)
+  and the categories (`kex`, `serverHostKey`, `cipher`, `mac`) outside it.
+
+```json
+{"level":"warn","event":"ssh_algorithms_negotiated","message":"SSH algorithms negotiated outside the cnsa1 profile: kex, serverHostKey, cipher","context":{"targetHost":"10.0.0.5","targetPort":22,"connectionId":"…","status":"success","reason":"algorithms_out_of_profile"},"data":{"kex":"curve25519-sha256","serverHostKey":"ssh-ed25519","cipher":"chacha20-poly1305@openssh.com","mac":null,"compress":"none","profile":"cnsa1","outOfProfile":["kex","serverHostKey","cipher"]}}
+```
+
+Configure it in [CONFIG-JSON.md](./configuration/CONFIG-JSON.md#ssh-algorithm-audit-sshalgorithmaudit).
+
+#### Startup Events
+
+| Event | Description |
+| --- | --- |
+| `security_posture` | A permissive security setting is active (warn). Among them, `reason: ssh_weak_algorithms_allowed` names the SHA-1 (`*-sha1` key exchange, `ssh-rsa`, `ssh-dss`, `hmac-sha1*`) and CBC ciphers the effective `ssh.algorithms` lists allow, in the message and in `data.algorithms`. It is a log line only; what is negotiated doesn't change |
+| `algorithm_audit_config_invalid` | An `ssh.algorithmAudit` value was invalid and ignored; `data.source` names `config.json` or the variable |
+
 #### Session Events
 
 | Event | Description |

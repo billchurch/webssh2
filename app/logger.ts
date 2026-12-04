@@ -1,6 +1,7 @@
 // server
 // app/logger.ts
 
+import type { AlgorithmAuditConfigWarning } from './config/env-mapper.js'
 import createDebug, { type Debugger } from 'debug'
 import {
   createStructuredLogger,
@@ -178,6 +179,24 @@ export function logAlgorithmPresetConfigWarning(warning: AlgorithmPresetConfigWa
   }
 }
 
+export function logAlgorithmAuditConfigWarning(warning: AlgorithmAuditConfigWarning): void {
+  const result = defaultStructuredLogger.warn({
+    event: 'algorithm_audit_config_invalid',
+    message: 'SSH algorithm audit setting ignored',
+    context: {
+      status: 'failure',
+      reason: warning.reason
+    },
+    data: {
+      source: warning.source
+    }
+  })
+
+  if (!result.ok) {
+    console.warn('Failed to emit algorithm audit config warning log:', result.error)
+  }
+}
+
 export function logSecurityPostureWarning(warning: SecurityPostureWarning): void {
   const result = defaultStructuredLogger.warn({
     event: 'security_posture',
@@ -188,7 +207,8 @@ export function logSecurityPostureWarning(warning: SecurityPostureWarning): void
     },
     data: {
       configKey: warning.configKey,
-      remediation: warning.remediation
+      remediation: warning.remediation,
+      ...(warning.algorithms === undefined ? {} : { algorithms: [...warning.algorithms] })
     }
   })
 
