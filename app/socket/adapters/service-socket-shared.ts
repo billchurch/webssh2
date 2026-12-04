@@ -12,6 +12,7 @@ import type {
   SocketData
 } from '../../types/contracts/v1/socket.js'
 import type { StructuredLogger } from '../../logging/structured-logger.js'
+import type { ReplayCredential } from './replay-credential.js'
 
 export interface SSH2Stream extends Duplex {
   setWindow?(rows: number, cols: number): void
@@ -21,7 +22,10 @@ export interface AdapterSharedState {
   sessionId: SessionId | null
   connectionId: string | null
   shellStream: SSH2Stream | null
-  storedPassword: string | null
+  /** The connection the shell stream was opened on */
+  shellConnectionId: string | null
+  /** What credential replay may send; bound to one connection */
+  replayCredential: ReplayCredential | null
   originalAuthMethod: AuthMethod | null
   initialTermSettings: { term?: string; rows?: number; cols?: number }
   clientIp: string | null
@@ -50,7 +54,8 @@ export function createAdapterSharedState(): AdapterSharedState {
     sessionId: null,
     connectionId: null,
     shellStream: null,
-    storedPassword: null,
+    shellConnectionId: null,
+    replayCredential: null,
     originalAuthMethod: null,
     initialTermSettings: {},
     clientIp: null,

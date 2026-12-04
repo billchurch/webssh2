@@ -1,5 +1,16 @@
 # WebSSH2 v2.0 Migration Guide
 
+## Upgrading past 6.3.0: credential replay is off by default
+
+> [!IMPORTANT]
+> `options.allowReplay` (`WEBSSH2_OPTIONS_ALLOW_REPLAY`) now defaults to
+> `false`; it was `true`. If your users rely on the **Credentials** menu item
+> (replaying their own password, for example after a BIG-IP APM WebSSO login,
+> for `sudo` or step-up prompts), set `WEBSSH2_OPTIONS_ALLOW_REPLAY=true` or
+> `"options": { "allowReplay": true }`. Replay never sends the
+> server-configured `user.password`. See
+> [Credential Replay](../configuration/CONFIG-JSON.md#credential-replay-optionsallowreplay).
+
 This guide helps you migrate from WebSSH2 v0.2.x to v2.0, which includes the modernization to Node.js 22 and significant architectural improvements.
 
 ## Overview

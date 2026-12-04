@@ -52,11 +52,14 @@ export class ServiceSocketTerminal {
         return
       }
 
+      // The connection the shell opens on, read before the await
+      const shellConnectionId = this.context.state.connectionId
       const shellResult = await this.openShell(terminalConfig)
       if (shellResult === null) {
         return
       }
 
+      this.context.state.shellConnectionId = shellConnectionId
       this.setupShellDataFlow(shellResult)
       this.context.debug('Terminal created successfully')
     } catch (error) {

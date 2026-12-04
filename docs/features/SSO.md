@@ -165,6 +165,12 @@ In BIG-IP APM, create a WebSSO configuration:
    - Password field: `password`
    - Method: POST
 
+> [!IMPORTANT]
+> Credential replay is off by default in releases after 6.3.0. If users answer
+> `sudo` or step-up prompts with the **Credentials** menu item, set
+> `WEBSSH2_OPTIONS_ALLOW_REPLAY=true`. See
+> [Credential Replay](../configuration/CONFIG-JSON.md#credential-replay-optionsallowreplay).
+
 ### 2. Map Session Variables
 
 Configure APM to map session variables to form fields:

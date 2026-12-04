@@ -718,17 +718,42 @@ docker run --name webssh2 --rm -it \
 
 ### Application Options
 
+> [!IMPORTANT]
+> **Upgrading: credential replay is now off by default.** Releases after 6.3.0
+> set `WEBSSH2_OPTIONS_ALLOW_REPLAY` to `false` (it was `true`). Credential
+> replay types the user's SSH password into the terminal. If your users rely
+> on the **Credentials** menu item, for example SSO or PUA setups such as
+> BIG-IP APM WebSSO that post an ephemeral per-user password and replay it for
+> `sudo` or step-up prompts, set `WEBSSH2_OPTIONS_ALLOW_REPLAY=true`. Replay
+> still never sends the server-configured `WEBSSH2_USER_PASSWORD`.
+
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `WEBSSH2_OPTIONS_CHALLENGE_BUTTON` | boolean | `true` | Show challenge button |
 | `WEBSSH2_OPTIONS_AUTO_LOG` | boolean | `false` | Enable automatic logging |
 | `WEBSSH2_OPTIONS_ALLOW_REAUTH` | boolean | `true` | Allow reauthentication |
 | `WEBSSH2_OPTIONS_ALLOW_RECONNECT` | boolean | `true` | Allow reconnection |
-| `WEBSSH2_OPTIONS_ALLOW_REPLAY` | boolean | `true` | Allow session replay |
+| `WEBSSH2_OPTIONS_ALLOW_REPLAY` | boolean | `false` | Credential replay: the client's **Credentials** menu item makes the server type the session's stored SSH password into the terminal. It only replays a password the user typed for the current connection (login form, their own `POST` or Basic Auth), never the server-configured `WEBSSH2_USER_PASSWORD`, also when the SSO middleware fills it in; those requests are refused with a `credential_replay_refused` warning. See [CONFIG-JSON.md](./CONFIG-JSON.md#credential-replay-optionsallowreplay) |
 | `WEBSSH2_OPTIONS_REPLAY_CRLF` | boolean | `false` | Send CRLF for credential replay (default is LF) |
 | `WEBSSH2_OPTIONS_TRANSPORT` | string | (unset) | Socket.IO transports in order of preference as comma-separated string (e.g., `websocket,polling` or `polling,websocket`). Valid values: `websocket`, `polling`. Order is significant. Unrecognized values are ignored; if none remain valid, a warning is logged and the setting stays unset — client defaults to websocket-first when unset. Supported by the bundled client (a custom client from the former `webssh2_client` package needs 5.3.0 or newer). Use for WebSocket-blocking proxies/load balancers |
 | `WEBSSH2_OPTIONS_CONNECTION_INFO` | boolean | `false` | Show the negotiated SSH key exchange, host key and cipher in the client's status bar, tagged post-quantum, CNSA 1.0 or classical. Accepts `true`, `1`, `false` or `0`; any other value logs a `connection_info_config_invalid` warning and falls back to `false`. See [CONFIG-JSON.md](./CONFIG-JSON.md#connection-info-optionsconnectioninfo) |
 | `WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE` | boolean | `false` | Remap Shift+Enter to ESC+CR (newline in Claude Code-style TUIs). Accepts `true`, `1`, `false` or `0`; any other value logs a warning and falls back to `false` |
+
+#### Example: SSO / PUA with ephemeral credentials
+
+An SSO gateway (for example BIG-IP APM WebSSO) posts each user's own,
+short-lived password; turn replay on so users can answer `sudo` or step-up
+prompts with it. Leave `WEBSSH2_USER_PASSWORD` unset.
+
+```bash
+WEBSSH2_SSH_HOST=ssh.example.com
+WEBSSH2_SSO_ENABLED=true
+WEBSSH2_SSO_CSRF_PROTECTION=true
+WEBSSH2_SSO_TRUSTED_PROXIES=10.0.0.5
+WEBSSH2_OPTIONS_ALLOW_REPLAY=true
+```
+
+See [CONFIG-JSON.md](./CONFIG-JSON.md#credential-replay-optionsallowreplay).
 
 ### Terminal Theming (`options.theming`)
 

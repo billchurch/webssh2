@@ -195,8 +195,8 @@ describe('same-username sockets on disconnect', () => {
     const first = createSocketParts('socket-a', services)
     const second = createSocketParts('socket-b', services)
 
-    await first.auth.handleAuthentication(requestFor(TEST_PASSWORD))
-    await second.auth.handleAuthentication(requestFor(TEST_PASSWORDS.secret))
+    await first.auth.handleAuthentication(requestFor(TEST_PASSWORD), 'client')
+    await second.auth.handleAuthentication(requestFor(TEST_PASSWORDS.secret), 'client')
     const firstId = requireSessionId(first.context)
     const secondId = requireSessionId(second.context)
     expect(secondId).not.toBe(firstId)

@@ -32,6 +32,26 @@ NSA has [advised an immediate move to post-quantum cryptography](https://www.nsa
 
 See [Post-quantum readiness](docs/security/post-quantum.md) for what to do now.
 
+## Upgrading: credential replay is now off by default
+
+> [!IMPORTANT]
+> Releases after 6.3.0 set `options.allowReplay` to `false`. Before, it was
+> `true`. Credential replay is the **Credentials** menu item: the server types
+> the user's SSH password into the terminal, for prompts such as `sudo`.
+>
+> **Who is affected:** deployments that rely on replay. This includes SSO and
+> PUA setups, such as BIG-IP APM WebSSO, that post an ephemeral per-user
+> password and use replay for `sudo` or step-up prompts. After upgrading,
+> those users no longer see the **Credentials** menu item.
+>
+> **Fix:** set `WEBSSH2_OPTIONS_ALLOW_REPLAY=true`, or
+> `"options": { "allowReplay": true }` in `config.json`.
+>
+> Replay sends only a password the user supplied for the current connection
+> (their login form, their own or their SSO's `POST`, or Basic Auth). It never
+> sends the server-configured `user.password`. See
+> [Credential Replay](docs/configuration/CONFIG-JSON.md#credential-replay-optionsallowreplay).
+
 ## Quick Start
 
 ### Requirements

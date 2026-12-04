@@ -116,6 +116,14 @@ export function isSameSshTarget(
 }
 
 /**
+ * Where a login's credentials came from: 'config' for the server-configured
+ * `user.*` credentials (including those the SSO middleware fills in for a
+ * POST), 'client' for credentials the client sent (Basic Auth, a POST form,
+ * the socket's `authenticate`).
+ */
+export type CredentialSource = 'config' | 'client'
+
+/**
  * Check if session credentials were loaded from server configuration
  * Pure function - no side effects
  *

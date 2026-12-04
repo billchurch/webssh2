@@ -11,6 +11,7 @@ import {
   type SshLogin
 } from '../../validation/ssh-target.js'
 import type { AuthenticateRequest } from '../../validation/socket/types.js'
+import type { CredentialSource } from '../../middleware/auth-processor.js'
 import type { SessionId, AuthMethodToken } from '../../types/branded.js'
 import { releaseSession, type AdapterContext } from './service-socket-shared.js'
 import type { ServiceSocketPrompt } from './service-socket-prompt.js'
@@ -32,6 +33,7 @@ import { classifySshError } from '../../services/ssh/classify-ssh-error.js'
 import type { SSHConnectionError } from '../../services/ssh/connection-handlers.js'
 import type { NegotiatedAlgorithmSet } from '../../services/ssh/algorithm-audit.js'
 import { buildConnectionInfo } from '../../services/ssh/connection-info.js'
+import { buildReplayCredential, isReplayOffered } from './replay-credential.js'
 import {
   writeSocketSession,
   type SocketSessionData,
@@ -65,12 +67,17 @@ interface ConnectedLogin {
   readonly username: string
   readonly host: string
   readonly port: number
+  /** The password, kept only for replay on this login's connection */
+  readonly password: string | undefined
+  readonly source: CredentialSource
 }
 
-const toConnectedLogin = (login: SshLogin): ConnectedLogin => ({
+const toConnectedLogin = (login: SshLogin, source: CredentialSource): ConnectedLogin => ({
   username: login.credentials.username,
   host: login.target.host,
-  port: login.target.port
+  port: login.target.port,
+  password: login.credentials.password,
+  source
 })
 
 export class ServiceSocketAuthentication {
@@ -93,7 +100,9 @@ export class ServiceSocketAuthentication {
         this.context.state.originalAuthMethod = authPipeline.getAuthMethod()
         debug(`Client already authenticated via ${this.context.state.originalAuthMethod}, auto-connecting`)
 
-        this.handleAuthentication({ login }).catch((error: unknown) => {
+        // Read before handleAuthentication switches to the manual provider
+        const source = authPipeline.getCredentialSource()
+        this.handleAuthentication({ login }, source).catch((error: unknown) => {
           this.context.debug('Initial authentication failed:', error)
         })
       }
@@ -297,14 +306,19 @@ export class ServiceSocketAuthentication {
     }
     this.context.state.requestedKeyboardInteractive = true
 
-    await this.handleAuthentication(validation.value)
+    await this.handleAuthentication(validation.value, 'client')
   }
 
   /**
    * Log in with a parsed login: from the socket's `authenticate` payload,
    * keyboard-interactive responses, or the session an HTTP route stored.
+   * `source` says where the credentials came from; replay keeps a password
+   * only when the client supplied it.
    */
-  async handleAuthentication(request: AuthenticateRequest): Promise<void> {
+  async handleAuthentication(
+    request: AuthenticateRequest,
+    source: CredentialSource
+  ): Promise<void> {
     let issuedSessionId: SessionId | null = null
     try {
       const { login } = request
@@ -331,7 +345,7 @@ export class ServiceSocketAuthentication {
         return
       }
 
-      this.finalizeAuthentication(toConnectedLogin(login), authResult.sessionId, connectionResult)
+      this.finalizeAuthentication(toConnectedLogin(login, source), authResult.sessionId, connectionResult)
     } catch (error) {
       this.releaseIssuedSession(issuedSessionId)
       this.handleAuthenticationError(error)
@@ -374,7 +388,6 @@ export class ServiceSocketAuthentication {
     }
 
     this.storeTerminalSettings(request)
-    this.storePasswordIfEnabled(login.credentials)
 
     this.context.state.targetHost = login.target.host
     this.context.state.targetPort = login.target.port
@@ -400,13 +413,6 @@ export class ServiceSocketAuthentication {
     }
 
     this.context.debug('Stored initial terminal settings:', initialTermSettings)
-  }
-
-  private storePasswordIfEnabled(credentials: Credentials): void {
-    if (this.context.config.options.allowReplay && credentials.password !== undefined) {
-      this.context.state.storedPassword = credentials.password
-      this.context.debug('Stored password for credential replay')
-    }
   }
 
   private async performAuthentication(
@@ -554,6 +560,14 @@ export class ServiceSocketAuthentication {
     this.context.state.connectionId = connectionId
     this.context.state.sessionId = sessionId
     this.context.state.username = authCredentials.username
+    // Replaces any earlier login's replay state: a password never outlives
+    // the connection it was entered for
+    this.context.state.replayCredential = buildReplayCredential({
+      allowReplay: this.context.config.options.allowReplay,
+      source: authCredentials.source,
+      password: authCredentials.password,
+      connectionId
+    })
 
     // Clear authFailed flag on successful authentication. Always written:
     // the socket's copy may predate an authFailed another socket stored.
@@ -742,6 +756,9 @@ export class ServiceSocketAuthentication {
 
   private emitAuthSuccess(credentials: ConnectedLogin): void {
     const { socket, config } = this.context
+    // Offer replay only when this connection has a password it may send
+    const replayOffered = config.options.allowReplay &&
+      isReplayOffered(this.context.state.replayCredential)
 
     socket.emit(SOCKET_EVENTS.AUTHENTICATION, {
       action: 'auth_result',
@@ -752,7 +769,7 @@ export class ServiceSocketAuthentication {
       // Telnet: simplified permissions (no host key verification, no SFTP)
       socket.emit(SOCKET_EVENTS.PERMISSIONS, {
         autoLog: config.options.autoLog,
-        allowReplay: config.options.allowReplay,
+        allowReplay: replayOffered,
         allowReconnect: config.options.allowReconnect,
         allowReauth: config.options.allowReauth,
       })
@@ -760,7 +777,7 @@ export class ServiceSocketAuthentication {
       const hostKeyVerificationConfig = config.ssh.hostKeyVerification
       socket.emit(SOCKET_EVENTS.PERMISSIONS, {
         autoLog: config.options.autoLog,
-        allowReplay: config.options.allowReplay,
+        allowReplay: replayOffered,
         allowReconnect: config.options.allowReconnect,
         allowReauth: config.options.allowReauth,
         hostKeyVerification: {

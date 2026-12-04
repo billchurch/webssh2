@@ -224,7 +224,7 @@ These settings are now managed client-side.
     "autoLog": false,
     "allowReauth": true,
     "allowReconnect": true,
-    "allowReplay": true
+    "allowReplay": false
   }
 }
 ```
@@ -436,7 +436,65 @@ Common defaults live in `app/constants.ts`:
 - `ENV_LIMITS`: caps for environment variables forwarded to SSH.
 - `HEADERS`: canonical HTTP header names used by the server.
 
-### Credential Replay Line Ending
+### Credential Replay (`options.allowReplay`)
+
+> [!IMPORTANT]
+> **Upgrading: credential replay is now off by default.** Releases after 6.3.0
+> set `options.allowReplay` to `false` (it was `true`). If your users rely on
+> the **Credentials** menu item, for example SSO or PUA setups such as BIG-IP
+> APM WebSSO that post an ephemeral per-user password and replay it for
+> `sudo` or step-up prompts, turn it back on with
+> `"options": { "allowReplay": true }` or `WEBSSH2_OPTIONS_ALLOW_REPLAY=true`.
+> Replay still never sends the server-configured `user.password`. See
+> [ADR 0002](../adr/0002-new-features-are-opt-in.md), exception (d).
+
+- `options.allowReplay` (boolean, default `false`): when `true`, the client
+  menu offers **Credentials**. Choosing it makes the server type the
+  session's stored SSH password, followed by a line ending, into the
+  terminal, as if the user had typed it (for prompts such as `sudo`). The
+  password lands in whatever is reading the terminal at that moment, so
+  enable replay only where users may see their own password in clear text.
+  Environment variable: `WEBSSH2_OPTIONS_ALLOW_REPLAY`.
+- Replay only sends a password the user supplied for the current connection:
+  through the login form, a credential `POST` they sent, or HTTP Basic Auth
+  they typed. It never replays server-configured credentials (`user.name`
+  with `user.password`), including the password the SSO middleware fills in
+  for a `POST` that carries no credentials: the client never had that
+  password, so the server refuses the request and logs a
+  `credential_replay_refused` warning. A login with no password (a private
+  key) has nothing to replay, and a password is never carried over to a
+  later login on the same page. In each of these cases the `permissions`
+  event reports `allowReplay: false`, so the client hides the menu item.
+
+#### Example: SSO / PUA with ephemeral credentials
+
+An SSO gateway (for example BIG-IP APM WebSSO) posts each user's own,
+short-lived password to `POST /ssh/host/:host`. That password came from the
+user's request, so replay may send it, for `sudo` or step-up prompts:
+
+```json
+{
+  "ssh": { "host": "ssh.example.com", "port": 22 },
+  "sso": { "enabled": true, "csrfProtection": true, "trustedProxies": ["10.0.0.5"] },
+  "options": { "allowReplay": true }
+}
+```
+
+Or with environment variables:
+
+```bash
+WEBSSH2_SSH_HOST=ssh.example.com
+WEBSSH2_SSO_ENABLED=true
+WEBSSH2_SSO_CSRF_PROTECTION=true
+WEBSSH2_SSO_TRUSTED_PROXIES=10.0.0.5
+WEBSSH2_OPTIONS_ALLOW_REPLAY=true
+```
+
+Leave `user.password` unset here. If a `POST` carries no credentials and the
+SSO middleware fills in `user.name` and `user.password` instead, replay is
+refused for that session.
+
+#### Credential Replay Line Ending
 
 You can choose whether credential replay sends a carriage return (CR) or carriage return + line feed (CRLF).
 

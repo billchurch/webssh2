@@ -175,8 +175,10 @@ When the server allows them (the `permissions` event), the menu offers:
 - **Switch User** (reauth): log in again, as the same or another user.
 - **Credentials** (credential replay): the server types the session's
   password, followed by a newline, into the active shell, for prompts such as
-  `sudo`. It needs `options.allowReplay` and a stored password; the line
-  ending is `\r\n` when `options.replayCRLF` is set.
+  `sudo`. It is off by default; it needs `options.allowReplay` and a
+  password the user supplied for the current connection (never
+  the server-configured `user.password`, even when SSO fills it in). The line ending is `\r\n`
+  when `options.replayCRLF` is set.
 
 ### Keyboard-Interactive
 

@@ -54,6 +54,8 @@ export default defineConfig({
       // non-existent host is listed so its connection-error tests still connect
       WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: `${SSH_HOST}:${SSH_PORT},${NON_EXISTENT_HOST}:${SSH_PORT}`,
       WEBSSH2_SSH_READY_TIMEOUT: '10000', // Faster timeout for test suite
+      // Credential replay is off by default; the suite keeps the menu item
+      WEBSSH2_OPTIONS_ALLOW_REPLAY: 'true',
       WEBSSH2_THEMING_ENABLED: 'true',
       WEBSSH2_THEMING_ALLOW_CUSTOM: 'true',
       WEBSSH2_CSP_MODE: process.env.E2E_CSP_MODE ?? 'enforce',

@@ -17,6 +17,7 @@ export const LOG_EVENT_NAMES = [
   'csp_violation',
   'error',
   'credential_replay',
+  'credential_replay_refused',
   // Socket boundary events
   'socket_payload_invalid',
   'socket_handler_error',

@@ -117,7 +117,7 @@ export const DEFAULT_CONFIG_BASE: Omit<Config, 'session'> & { session: Omit<Conf
     autoLog: false,
     allowReauth: true,
     allowReconnect: true,
-    allowReplay: true,
+    allowReplay: false,
     replayCRLF: false,
     terminal: { shiftEnterNewline: false },
     connectionInfo: false,

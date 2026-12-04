@@ -238,8 +238,10 @@ them as follows:
   the client clears the payload then.
 - Reconnect never keeps credentials for Basic Auth sessions, because those
   sessions have no Reconnect button.
-- Credential replay (`allowReplay`) needs no client copy: the server replays
-  its own session credentials.
+- Credential replay (`allowReplay`, off by default) needs no client copy: the
+  server replays the password the user supplied for the current connection,
+  and never the server-configured `user.password` (also when the SSO
+  middleware fills it in).
 - Host, port and username stay in the login form so a retry needs only the
   secret again.
 - No private key material is persisted; it is used only for the active

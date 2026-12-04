@@ -31,6 +31,14 @@ Exceptions:
   Removing an algorithm, or changing the host-key order (a server with
   several host-key types would present a different key, and saved host keys
   would no longer match), still needs a major release.
+- (d) Added 2026-12-04: a security fix may turn a permissive default off in
+  a minor release, with an upgrade note in `docs/configuration`. Credential
+  replay (`options.allowReplay`) types the session's password into the
+  terminal, so it now defaults to `false`; operators who want it set
+  `options.allowReplay: true` (`WEBSSH2_OPTIONS_ALLOW_REPLAY=true`). Whatever
+  the setting, replay only ever sends a password the user typed for the
+  current connection, never the server-configured `user.password` (also
+  when the SSO middleware fills it in).
 
 The Socket.IO transport follows the same rule. Only the operator sets it;
 there is no per-request override, and an invalid value is dropped with a

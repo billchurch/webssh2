@@ -1,10 +1,11 @@
-import { releaseSession, type AdapterContext } from './service-socket-shared.js'
+import { releaseSession, type AdapterContext, type SSH2Stream } from './service-socket-shared.js'
 import { SOCKET_EVENTS } from '../../constants/socket-events.js'
 import { createConnectionId } from '../../types/branded.js'
 import { emitSocketLog } from '../../logging/socket-logger.js'
 import type { LogLevel } from '../../logging/levels.js'
 import type { LogStatus } from '../../logging/log-context.js'
 import type { ControlAction } from '../../validation/socket-messages.js'
+import { resolveReplay } from './replay-credential.js'
 
 export class ServiceSocketControl {
   constructor(private readonly context: AdapterContext) {}
@@ -43,8 +44,9 @@ export class ServiceSocketControl {
       releaseSession(this.context.services, this.context.state.sessionId)
     }
 
-    this.context.state.storedPassword = null
+    this.context.state.replayCredential = null
     this.context.state.shellStream = null
+    this.context.state.shellConnectionId = null
     this.context.state.connectionId = null
     this.context.state.sessionId = null
     this.context.state.targetHost = null
@@ -64,31 +66,43 @@ export class ServiceSocketControl {
       return
     }
 
-    if (this.context.state.storedPassword === null) {
-      this.rejectReplay(
-        'warn',
-        'No stored password for credential replay',
-        'Credential replay failed: no stored password',
-        'No stored password available'
-      )
-      return
+    const decision = resolveReplay(this.context.state)
+    switch (decision.kind) {
+      case 'no-password':
+        this.rejectReplay(
+          'warn',
+          'No stored password for credential replay',
+          'Credential replay failed: no stored password',
+          'No stored password available'
+        )
+        return
+      case 'refuse-server-credentials':
+        this.refuseServerCredentialReplay()
+        return
+      case 'no-shell':
+        this.rejectReplay(
+          'warn',
+          'No active shell for credential replay',
+          'Credential replay failed: no active shell',
+          'No active shell'
+        )
+        return
+      case 'send':
+        this.writeReplay(decision.stream, decision.password)
+        return
+      default: {
+        const unhandled: never = decision
+        this.context.debug('Unknown replay decision:', unhandled)
+      }
     }
+  }
 
-    if (this.context.state.shellStream === null) {
-      this.rejectReplay(
-        'warn',
-        'No active shell for credential replay',
-        'Credential replay failed: no active shell',
-        'No active shell'
-      )
-      return
-    }
-
+  private writeReplay(stream: SSH2Stream, password: string): void {
     const lineEnding = this.context.config.options.replayCRLF === true ? '\r\n' : '\n'
-    const passwordToSend = this.context.state.storedPassword + lineEnding
+    const passwordToSend = `${password}${lineEnding}`
 
     try {
-      this.context.state.shellStream.write(passwordToSend)
+      stream.write(passwordToSend)
       this.context.debug(`Credential replay completed, socket=${this.context.socket.id} crlf=${this.context.config.options.replayCRLF === true ? '1' : '0'}`)
       this.logCredentialReplay('info', 'success', 'Credential replay completed', {
         allowReplay: true
@@ -105,6 +119,23 @@ export class ServiceSocketControl {
         reason
       )
     }
+  }
+
+  /**
+   * Replay never types server-configured credentials (user.*, including
+   * SSO-filled ones) into the shell: the client never had that password.
+   * The log names the reason only, never a credential.
+   */
+  private refuseServerCredentialReplay(): void {
+    const reason = 'Credential replay not available for server-provided credentials'
+    this.context.debug('Credential replay refused: credentials came from the server configuration')
+    this.context.socket.emit(SOCKET_EVENTS.SSH_ERROR, reason)
+    emitSocketLog(this.context, 'warn', 'credential_replay_refused', 'Credential replay refused', {
+      status: 'failure',
+      subsystem: 'shell',
+      reason,
+      data: { credential_source: 'config' }
+    })
   }
 
   private handleReauth(): void {

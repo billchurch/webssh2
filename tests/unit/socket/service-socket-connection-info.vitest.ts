@@ -106,7 +106,7 @@ function connectionInfoEmits(context: AdapterContext): unknown[] {
 describe('ServiceSocketAuthentication - connection-info', () => {
   it('emits the negotiated kex, host key, cipher and tag after login when enabled', async () => {
     const context = setup({ connectionInfo: true, negotiated })
-    await new ServiceSocketAuthentication(context).handleAuthentication(request)
+    await new ServiceSocketAuthentication(context).handleAuthentication(request, 'client')
 
     expect(connectionInfoEmits(context)).toEqual([
       {
@@ -124,13 +124,13 @@ describe('ServiceSocketAuthentication - connection-info', () => {
 
   it.each([false, undefined])('emits nothing when options.connectionInfo is %j', async (value) => {
     const context = setup({ connectionInfo: value, negotiated })
-    await new ServiceSocketAuthentication(context).handleAuthentication(request)
+    await new ServiceSocketAuthentication(context).handleAuthentication(request, 'client')
     expect(connectionInfoEmits(context)).toEqual([])
   })
 
   it('emits nothing when the handshake left no negotiated set', async () => {
     const context = setup({ connectionInfo: true })
-    await new ServiceSocketAuthentication(context).handleAuthentication(request)
+    await new ServiceSocketAuthentication(context).handleAuthentication(request, 'client')
     expect(connectionInfoEmits(context)).toEqual([])
   })
 })

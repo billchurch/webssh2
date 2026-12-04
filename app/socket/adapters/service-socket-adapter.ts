@@ -142,7 +142,7 @@ export class ServiceSocketAdapter {
           return
         }
 
-        await this.auth.handleAuthentication(message.request)
+        await this.auth.handleAuthentication(message.request, 'client')
       },
       (error) => {
         this.auth.rejectInvalidAuthenticate(error)

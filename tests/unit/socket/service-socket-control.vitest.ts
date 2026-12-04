@@ -9,7 +9,7 @@ import type { UnifiedAuthPipeline } from '../../../app/auth/auth-pipeline.js'
 import type { ClientToServerEvents, InterServerEvents, ServerToClientEvents, SocketData } from '../../../app/types/contracts/v1/socket.js'
 import type { Socket } from 'socket.io'
 import { createStructuredLoggerStub, type StructuredLoggerStub } from '../../test-utils.js'
-import { TEST_PASSWORDS } from '../../test-constants.js'
+import { TEST_OPERATOR_PASSWORD, TEST_PASSWORDS } from '../../test-constants.js'
 
 interface MinimalSocket extends Partial<Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>> {
   id: string
@@ -58,10 +58,15 @@ describe('ServiceSocketControl logging', () => {
 
   it('logs credential replay success', () => {
     const { control, logger, context } = createContext({ allowReplay: true })
-    context.state.storedPassword = TEST_PASSWORDS.secret
+    context.state.replayCredential = {
+      kind: 'password',
+      connectionId: 'conn-log',
+      password: TEST_PASSWORDS.secret
+    }
     context.state.shellStream = {
       write: vi.fn()
     } as unknown as AdapterContext['state']['shellStream']
+    context.state.shellConnectionId = 'conn-log'
 
     control.handleControl('replayCredentials')
 
@@ -69,6 +74,61 @@ describe('ServiceSocketControl logging', () => {
     expect(entry).toBeDefined()
     expect(entry?.entry.context?.status).toBe('success')
     expect(entry?.entry.data).toMatchObject({ allowReplay: true })
+  })
+
+  it('refuses server-configured credentials with a warning that names no secret', () => {
+    const { control, logger, context } = createContext({ allowReplay: true })
+    const write = vi.fn()
+    context.state.replayCredential = { kind: 'server-credentials', connectionId: 'conn-log' }
+    context.state.shellStream = { write } as unknown as AdapterContext['state']['shellStream']
+    context.state.shellConnectionId = 'conn-log'
+
+    control.handleControl('replayCredentials')
+
+    expect(write).not.toHaveBeenCalled()
+    expect(context.socket.emit).toHaveBeenCalledWith(
+      'ssherror',
+      'Credential replay not available for server-provided credentials'
+    )
+    const entry = logger.entries.find(item => item.entry.event === 'credential_replay_refused')
+    expect(entry?.level).toBe('warn')
+    expect(entry?.entry.context?.status).toBe('failure')
+    expect(entry?.entry.data).toMatchObject({ credential_source: 'config' })
+    expect(JSON.stringify(logger.entries)).not.toContain(TEST_OPERATOR_PASSWORD)
+  })
+
+  it('does not send a password stored for an earlier connection', () => {
+    const { control, context } = createContext({ allowReplay: true })
+    const write = vi.fn()
+    context.state.replayCredential = {
+      kind: 'password',
+      connectionId: 'conn-earlier',
+      password: TEST_PASSWORDS.secret
+    }
+    context.state.shellStream = { write } as unknown as AdapterContext['state']['shellStream']
+    context.state.shellConnectionId = 'conn-log'
+
+    control.handleControl('replayCredentials')
+
+    expect(write).not.toHaveBeenCalled()
+    expect(context.socket.emit).toHaveBeenCalledWith('ssherror', 'No stored password available')
+  })
+
+  it('does not type the password into a shell from an earlier connection', () => {
+    const { control, context } = createContext({ allowReplay: true })
+    const write = vi.fn()
+    context.state.replayCredential = {
+      kind: 'password',
+      connectionId: 'conn-log',
+      password: TEST_PASSWORDS.secret
+    }
+    context.state.shellStream = { write } as unknown as AdapterContext['state']['shellStream']
+    context.state.shellConnectionId = 'conn-earlier'
+
+    control.handleControl('replayCredentials')
+
+    expect(write).not.toHaveBeenCalled()
+    expect(context.socket.emit).toHaveBeenCalledWith('ssherror', 'No active shell')
   })
 
   it('logs credential replay denial when disallowed', () => {
@@ -96,8 +156,15 @@ describe('ServiceSocketControl disconnect', () => {
       session: { delete: deleteSession }
     } as unknown as Services
 
+    context.state.replayCredential = {
+      kind: 'password',
+      connectionId: 'conn-log',
+      password: TEST_PASSWORDS.secret
+    }
+
     control.handleDisconnect()
 
+    expect(context.state.replayCredential).toBeNull()
     expect(revokeSession).toHaveBeenCalledTimes(1)
     expect(revokeSession).toHaveBeenCalledWith('session-log')
     expect(deleteSession).toHaveBeenCalledWith('session-log')

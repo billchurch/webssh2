@@ -103,7 +103,7 @@ describe('ServiceSocketAuthentication - auth method policy', () => {
 
     const auth = new ServiceSocketAuthentication(context)
 
-    await auth.handleAuthentication(credentials)
+    await auth.handleAuthentication(credentials, 'client')
 
     const sshAuthFailureCalls = vi.mocked(context.socket.emit).mock.calls.filter(
       ([event]) => event === SOCKET_EVENTS.SSH_AUTH_FAILURE
@@ -130,7 +130,7 @@ describe('ServiceSocketAuthentication - auth method policy', () => {
 
     const auth = new ServiceSocketAuthentication(context)
 
-    await auth.handleAuthentication(credentials)
+    await auth.handleAuthentication(credentials, 'client')
 
     expect(services.auth.authenticate).toHaveBeenCalledTimes(1)
     expect(services.ssh.connect).toHaveBeenCalledTimes(1)
@@ -154,7 +154,7 @@ describe('ServiceSocketAuthentication - auth method policy', () => {
 
     await auth.handleAuthentication({
       login: createTestLogin({ username: TEST_USERNAME, host: TEST_SSH.HOST, password: '   ' })
-    })
+    }, 'client')
 
     expect(services.ssh.connect).toHaveBeenCalledWith(expect.objectContaining({ password: '   ' }))
     expect(lastAuthResult(context).success).toBe(true)
@@ -169,7 +169,7 @@ describe('ServiceSocketAuthentication - auth method policy', () => {
 
     await auth.handleAuthentication({
       login: createTestLogin({ username: TEST_USERNAME, host: TEST_SSH.HOST })
-    })
+    }, 'client')
 
     expect(lastAuthResult(context)).toMatchObject({ success: false, message: 'Invalid credentials' })
     expect(services.auth.authenticate).not.toHaveBeenCalled()
@@ -260,7 +260,7 @@ describe('ServiceSocketAuthentication - session lifecycle', () => {
     })
 
     for (let attempt = 0; attempt < 25; attempt++) {
-      await auth.handleAuthentication(credentials)
+      await auth.handleAuthentication(credentials, 'client')
     }
 
     expect(issued).toHaveLength(25)
@@ -277,7 +277,7 @@ describe('ServiceSocketAuthentication - session lifecycle', () => {
     const { auth, context, store, authService, issued } = createLifecycleContext()
     vi.mocked(context.services.ssh.connect).mockRejectedValue(new Error('boom'))
 
-    await auth.handleAuthentication(credentials)
+    await auth.handleAuthentication(credentials, 'client')
 
     expect(issued).toHaveLength(1)
     expect(store.getSessionIds()).toHaveLength(0)
@@ -287,9 +287,9 @@ describe('ServiceSocketAuthentication - session lifecycle', () => {
   it('releases the previous session when the socket authenticates again', async () => {
     const { auth, control, context, store, authService, issued } = createLifecycleContext()
 
-    await auth.handleAuthentication(credentials)
-    await auth.handleAuthentication(credentials)
-    await auth.handleAuthentication(credentials)
+    await auth.handleAuthentication(credentials, 'client')
+    await auth.handleAuthentication(credentials, 'client')
+    await auth.handleAuthentication(credentials, 'client')
 
     expect(issued).toHaveLength(3)
     const [first, second, third] = issued as [SessionId, SessionId, SessionId]

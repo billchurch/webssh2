@@ -8,7 +8,11 @@ import { maskSensitive } from '../utils/data-masker.js'
 import type { Config } from '../types/config.js'
 import type { AuthSession } from './auth-utils.js'
 import type { ProtocolType } from '../services/interfaces.js'
-import { isConfigCredentialSource, isConfiguredSshTarget } from '../middleware/auth-processor.js'
+import {
+  isConfigCredentialSource,
+  isConfiguredSshTarget,
+  type CredentialSource
+} from '../middleware/auth-processor.js'
 import { isBasicAuthTargetAllowed } from './basic-auth-target.js'
 import { parseStoredLogin } from './providers/stored-login.js'
 import {
@@ -179,6 +183,19 @@ export class UnifiedAuthPipeline {
    */
   getCredentials(): SshLogin | null {
     return this.provider?.getCredentials() ?? null
+  }
+
+  /**
+   * Where the current provider's credentials came from. Credentials an HTTP
+   * route stored from the server configuration (user.*, including those the
+   * SSO middleware filled in) carry the 'config' marker in the session;
+   * manual credentials always came from the client.
+   */
+  getCredentialSource(): CredentialSource {
+    if (this.provider === null || this.provider instanceof ManualAuthProvider) {
+      return 'client'
+    }
+    return isConfigCredentialSource(this.req.session?.sshCredentials) ? 'config' : 'client'
   }
 
   /**

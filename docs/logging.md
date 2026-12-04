@@ -47,7 +47,8 @@ Each log event combines core metadata with an event-specific payload. Core field
 | `auth_attempt` | User initiated authentication (password or key) |
 | `auth_success` | Authentication completed successfully |
 | `auth_failure` | Authentication rejected by SSH server (wrong credentials) |
-| `credential_replay` | Stored credentials reused for reconnection |
+| `credential_replay` | The user's stored password typed into the shell on request (`allowReplay`) |
+| `credential_replay_refused` | Replay refused because the session's credentials are server-configured (`user.*`, including when the SSO middleware fills them in); `data.credential_source` is `config`. Never carries a credential |
 
 #### Connection Events
 
