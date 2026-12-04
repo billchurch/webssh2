@@ -17,7 +17,12 @@ const ENABLED_PORT = TEST_PORTS.e2eConnectionInfoEnabled
 const CNSA1_PORT = TEST_PORTS.e2eConnectionInfoCnsa1
 const DISABLED_PORT = TEST_PORTS.e2eConnectionInfoDisabled
 
-const UNSET = ['WEBSSH2_OPTIONS_CONNECTION_INFO', 'WEBSSH2_SSH_ALGORITHMS_PRESET']
+// Isolated: no config.json, so the shipped default algorithms apply unless
+// a scenario sets a preset
+const GATEWAY_OPTIONS = {
+  unset: ['WEBSSH2_OPTIONS_CONNECTION_INFO', 'WEBSSH2_SSH_ALGORITHMS_PRESET'],
+  isolated: true,
+}
 
 async function connect(page: Page, gateway: Gateway): Promise<void> {
   await connectWithBasicAuth(
@@ -35,11 +40,13 @@ test.describe('connection info in the status bar (#679)', () => {
   // Reason: requires a live Docker SSH test server; opt-in only via ENABLE_E2E_SSH=1.
   test.skip(!E2E_ENABLED, 'Set ENABLE_E2E_SSH=1 to run this test')
 
+  // The strongest-first default negotiates a CNSA kex and cipher with the
+  // test server, but its ed25519 host key is outside cnsa1: classical
   test('shows the negotiated algorithms, tagged classical, when enabled', async ({ page }, testInfo) => {
     const gateway = await startGateway(
       ENABLED_PORT,
       { WEBSSH2_OPTIONS_CONNECTION_INFO: 'true' },
-      UNSET
+      GATEWAY_OPTIONS
     )
     try {
       await connect(page, gateway)
@@ -51,8 +58,11 @@ test.describe('connection info in the status bar (#679)', () => {
       const details = page.getByRole('dialog', { name: 'Connection details' })
       await expect(details).toBeVisible()
       await expect(details).toContainText('Key exchange')
+      await expect(details).toContainText('ecdh-sha2-nistp384')
       await expect(details).toContainText('Host key')
+      await expect(details).toContainText('ssh-ed25519')
       await expect(details).toContainText('Cipher')
+      await expect(details).toContainText('aes256-gcm@openssh.com')
       const shot = testInfo.outputPath('connection-info-classical.png')
       await page.screenshot({ path: shot })
       await testInfo.attach('connection-info-classical', { path: shot, contentType: 'image/png' })
@@ -68,7 +78,7 @@ test.describe('connection info in the status bar (#679)', () => {
     const gateway = await startGateway(
       CNSA1_PORT,
       { WEBSSH2_OPTIONS_CONNECTION_INFO: 'true', WEBSSH2_SSH_ALGORITHMS_PRESET: 'cnsa1' },
-      UNSET
+      GATEWAY_OPTIONS
     )
     try {
       await connect(page, gateway)
@@ -87,7 +97,7 @@ test.describe('connection info in the status bar (#679)', () => {
   })
 
   test('shows nothing when the option is off', async ({ page }) => {
-    const gateway = await startGateway(DISABLED_PORT, {}, UNSET)
+    const gateway = await startGateway(DISABLED_PORT, {}, GATEWAY_OPTIONS)
     try {
       await connect(page, gateway)
       await expect(page.getByTestId('connection-info')).toHaveCount(0)

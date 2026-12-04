@@ -102,7 +102,7 @@ test.describe('operator-forced Socket.IO transport (#549/#131)', () => {
     const gateway = await startGateway(
       POLLING_ONLY_PORT,
       { WEBSSH2_OPTIONS_TRANSPORT: 'polling' },
-      TRANSPORT_UNSET
+      { unset: TRANSPORT_UNSET }
     )
     try {
       const observer = observeTransport(page)
@@ -130,7 +130,7 @@ test.describe('operator-forced Socket.IO transport (#549/#131)', () => {
     const gateway = await startGateway(
       POLLING_UPGRADE_PORT,
       { WEBSSH2_OPTIONS_TRANSPORT: 'polling,websocket' },
-      TRANSPORT_UNSET
+      { unset: TRANSPORT_UNSET }
     )
     try {
       const observer = observeTransport(page)
@@ -157,7 +157,7 @@ test.describe('operator-forced Socket.IO transport (#549/#131)', () => {
   })
 
   test('no transport config keeps websocket-first default', async ({ page }) => {
-    const gateway = await startGateway(DEFAULT_TRANSPORT_PORT, {}, TRANSPORT_UNSET)
+    const gateway = await startGateway(DEFAULT_TRANSPORT_PORT, {}, { unset: TRANSPORT_UNSET })
     try {
       const observer = observeTransport(page)
 
