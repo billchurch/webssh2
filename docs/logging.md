@@ -98,6 +98,7 @@ Configure it in [CONFIG-JSON.md](./configuration/CONFIG-JSON.md#ssh-algorithm-au
 | --- | --- |
 | `security_posture` | A permissive security setting is active (warn). Among them, `reason: ssh_weak_algorithms_allowed` names the SHA-1 (`*-sha1` key exchange, `ssh-rsa`, `ssh-dss`, `hmac-sha1*`) and CBC ciphers the effective `ssh.algorithms` lists allow, in the message and in `data.algorithms`. It is a log line only; what is negotiated doesn't change |
 | `algorithm_audit_config_invalid` | An `ssh.algorithmAudit` value was invalid and ignored; `data.source` names `config.json` or the variable |
+| `connection_info_config_invalid` | An `options.connectionInfo` value was not a boolean; the option stays off. `data.source` names `config.json` or the variable |
 
 #### Session Events
 

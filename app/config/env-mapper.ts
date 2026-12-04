@@ -27,6 +27,11 @@ import {
   SHIFT_ENTER_NEWLINE_SETTING
 } from './terminal-option-parser.js'
 import {
+  CONNECTION_INFO_ENV,
+  CONNECTION_INFO_SETTING,
+  parseConnectionInfoEnv
+} from './connection-info-option.js'
+import {
   ALGORITHM_AUDIT_ENABLED_ENV,
   ALGORITHM_AUDIT_PROFILE_ENV,
   ALGORITHM_AUDIT_SETTING,
@@ -47,6 +52,7 @@ export interface EnvMapperHooks {
   readonly onThemingWarning?: (warning: ThemeValidationWarning) => void
   readonly onTransportWarning?: (warning: string) => void
   readonly onTerminalWarning?: (warning: string) => void
+  readonly onConnectionInfoWarning?: (warning: string) => void
   readonly onBasicAuthHostsWarning?: (warning: string) => void
   readonly onAlgorithmPresetWarning?: (warning: string) => void
   readonly onAlgorithmAuditWarning?: (warning: AlgorithmAuditConfigWarning) => void
@@ -450,8 +456,8 @@ function resolveTransportEnv(env: Record<string, string | undefined>): Transport
 
 const SHIFT_ENTER_NEWLINE_ENV = 'WEBSSH2_TERMINAL_SHIFT_ENTER_NEWLINE'
 
-/** The shiftEnterNewline assignment plus the warning raised while resolving it */
-interface TerminalResolution {
+/** An opt-in boolean assignment plus the warning raised while resolving it */
+interface BooleanOptionResolution {
   readonly entries: readonly ConfigEntry[]
   readonly warning: string | undefined
 }
@@ -463,7 +469,7 @@ interface TerminalResolution {
  * schema validation (#649).
  * @pure
  */
-function resolveTerminalEnv(env: Record<string, string | undefined>): TerminalResolution {
+function resolveTerminalEnv(env: Record<string, string | undefined>): BooleanOptionResolution {
   const raw = readEnvString(env, SHIFT_ENTER_NEWLINE_ENV)
   if (raw === undefined) {
     return { entries: [], warning: undefined }
@@ -471,6 +477,22 @@ function resolveTerminalEnv(env: Record<string, string | undefined>): TerminalRe
 
   const parsed = parseShiftEnterNewlineEnv(raw)
   return { entries: [[SHIFT_ENTER_NEWLINE_SETTING, parsed.value]], warning: parsed.warning }
+}
+
+/**
+ * Resolve WEBSSH2_OPTIONS_CONNECTION_INFO (#679) strictly: a value that is
+ * not a boolean falls back to false with a warning instead of failing
+ * schema validation (ADR 0002).
+ * @pure
+ */
+function resolveConnectionInfoEnv(env: Record<string, string | undefined>): BooleanOptionResolution {
+  const raw = readEnvString(env, CONNECTION_INFO_ENV)
+  if (raw === undefined) {
+    return { entries: [], warning: undefined }
+  }
+
+  const parsed = parseConnectionInfoEnv(raw)
+  return { entries: [[CONNECTION_INFO_SETTING, parsed.value]], warning: parsed.warning }
 }
 
 export const BASIC_AUTH_ALLOWED_HOSTS_ENV = 'WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS'
@@ -571,6 +593,7 @@ export function mapEnvironmentVariables(
   const theming = resolveThemingEnv(env)
   const transport = resolveTransportEnv(env)
   const terminal = resolveTerminalEnv(env)
+  const connectionInfo = resolveConnectionInfoEnv(env)
   const basicAuthHosts = resolveBasicAuthHostsEnv(env)
   const algorithmPreset = resolveAlgorithmPresetEnv(env)
   const algorithmAudit = resolveAlgorithmAuditEnv(env)
@@ -583,6 +606,7 @@ export function mapEnvironmentVariables(
     ...theming.entries,
     ...transport.entries,
     ...terminal.entries,
+    ...connectionInfo.entries,
     ...basicAuthHosts.entries,
     ...algorithmAudit.entries
   ]
@@ -602,6 +626,10 @@ export function mapEnvironmentVariables(
 
   if (terminal.warning !== undefined) {
     hooks?.onTerminalWarning?.(terminal.warning)
+  }
+
+  if (connectionInfo.warning !== undefined) {
+    hooks?.onConnectionInfoWarning?.(connectionInfo.warning)
   }
 
   for (const warning of basicAuthHosts.warnings) {

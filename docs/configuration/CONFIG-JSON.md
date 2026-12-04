@@ -511,6 +511,35 @@ See [ENVIRONMENT-VARIABLES.md](./ENVIRONMENT-VARIABLES.md) for details.
   warning and falls back to `false`; startup continues
   ([#649](https://github.com/billchurch/webssh2/issues/649)).
 
+### Connection Info (`options.connectionInfo`)
+
+- `options.connectionInfo` (boolean, default `false`): When `true`, the
+  status bar of an SSH session shows how its key exchange is classed, and
+  clicking the tag lists the negotiated key exchange, host key and cipher
+  ([#679](https://github.com/billchurch/webssh2/issues/679)). The tag is:
+
+  | Tag | When |
+  | --- | --- |
+  | post-quantum | The key exchange is an ML-KEM method (`mlkem768x25519-sha256` and the like) |
+  | CNSA 1.0 | Every negotiated algorithm is in the `cnsa1` preset |
+  | classical | Anything else |
+
+  The server sends the values once, after login, in a `connection-info`
+  socket event, and adds `connectionInfo: true` to the client config. While
+  the option is off it sends neither. Telnet sessions never show it. A
+  non-boolean value logs a `connection_info_config_invalid` warning and
+  falls back to `false`; startup continues.
+
+```json
+{
+  "options": {
+    "connectionInfo": true
+  }
+}
+```
+
+Set via: `WEBSSH2_OPTIONS_CONNECTION_INFO`
+
 ### SSH Environment Variable Allowlist
 
 Control which environment variable names are forwarded to the SSH session. The allowlist is enforced on every source of environment variables (URL `?env=`, POST body) before the shell opens.

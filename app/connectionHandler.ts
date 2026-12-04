@@ -184,6 +184,11 @@ function buildTerminalConfig(cfg: Config): Record<string, unknown> {
   return { terminal: { shiftEnterNewline: true } }
 }
 
+function buildConnectionInfoConfig(cfg: Config): Record<string, unknown> {
+  // Left out entirely while off (ADR 0002, #679)
+  return cfg.options.connectionInfo === true ? { connectionInfo: true } : {}
+}
+
 async function sendClient(
   config: Record<string, unknown>,
   res: Response,
@@ -255,6 +260,9 @@ export function buildTempConfig(
   Object.assign(tempConfig, buildSshCredentials(req.session, req, cfg.ssh.term))
   Object.assign(tempConfig, buildHeaderConfig(cfg, req.session))
   Object.assign(tempConfig, buildTerminalConfig(cfg))
+  if (!isTelnet) {
+    Object.assign(tempConfig, buildConnectionInfoConfig(cfg))
+  }
   return tempConfig
 }
 

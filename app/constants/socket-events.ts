@@ -73,6 +73,8 @@ export const SOCKET_EVENTS = {
   // Connection error events
   /** Server → Client: Structured connection error with debug info */
   CONNECTION_ERROR: 'connection-error',
+  /** Server → Client: The negotiated SSH algorithms (opt-in, #679) */
+  CONNECTION_INFO: 'connection-info',
 
   // Host key verification events
   HOSTKEY_VERIFY: 'hostkey:verify',

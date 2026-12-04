@@ -8,78 +8,26 @@
  * it down afterward, following the spawn/teardown shape used by
  * scripts/start-server.ts.
  */
-import { spawn, type ChildProcess } from 'node:child_process'
 import { test, expect, type Page } from '@playwright/test'
 import { TEST_CONFIG } from './constants.js'
 import { connectWithBasicAuth } from './v2-helpers.js'
-import { TEST_SESSION_SECRET_VALID } from '../test-constants.js'
+import { TEST_PORTS } from '../test-constants.js'
+import { startGateway, stopGateway } from './utils/gateway.js'
 
 const E2E_ENABLED = process.env.ENABLE_E2E_SSH === '1'
 
-const GATEWAY_STARTUP_TIMEOUT = 15_000
 const TRANSPORT_UPGRADE_TIMEOUT = 15_000
 
 // Dedicated ports for this spec's private gateways. Distinct from the shared
 // webServer port (4444 by default) and the E2E SSH container port, so runs
 // never collide with the rest of the suite.
-const POLLING_ONLY_PORT = 4301
-const POLLING_UPGRADE_PORT = 4302
-const DEFAULT_TRANSPORT_PORT = 4303
+const POLLING_ONLY_PORT = TEST_PORTS.e2eTransportPollingOnly
+const POLLING_UPGRADE_PORT = TEST_PORTS.e2eTransportPollingUpgrade
+const DEFAULT_TRANSPORT_PORT = TEST_PORTS.e2eTransportDefault
 
-interface Gateway {
-  readonly proc: ChildProcess
-  readonly baseUrl: string
-}
-
-async function startGateway(port: number, env: Record<string, string>): Promise<Gateway> {
-  // Strip any ambient WEBSSH2_OPTIONS_TRANSPORT before applying per-scenario
-  // overrides, so a scenario that omits it (testing the "unset" default) is
-  // hermetic regardless of what the enclosing shell/CI happens to export.
-  const baseEnv = { ...process.env }
-  delete baseEnv.WEBSSH2_OPTIONS_TRANSPORT
-
-  const proc = spawn(process.execPath, ['dist/index.js'], {
-    stdio: 'pipe',
-    env: {
-      ...baseEnv,
-      WEBSSH2_LISTEN_PORT: String(port),
-      WEBSSH2_SESSION_SECRET: TEST_SESSION_SECRET_VALID,
-      // The Basic Auth deep link must be allowed to auto-connect
-      WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS: `${TEST_CONFIG.sshHost}:${TEST_CONFIG.sshPort}`,
-      ...env,
-    },
-  })
-
-  let stderrOutput = ''
-  proc.stderr.on('data', (chunk: Buffer) => {
-    stderrOutput += chunk.toString()
-  })
-
-  const baseUrl = `http://localhost:${port}`
-  try {
-    await expect
-      .poll(
-        async () => {
-          try {
-            const res = await fetch(`${baseUrl}/ssh`)
-            return res.status
-          } catch {
-            return 0
-          }
-        },
-        { timeout: GATEWAY_STARTUP_TIMEOUT }
-      )
-      .toBeGreaterThan(0)
-  } catch (error) {
-    proc.kill()
-    throw new Error(`Gateway on port ${port} failed to start: ${stderrOutput}`, { cause: error })
-  }
-  return { proc, baseUrl }
-}
-
-function stopGateway(gateway: Gateway): void {
-  gateway.proc.kill()
-}
+// Stripped before each scenario's overrides, so one that omits it (testing
+// the "unset" default) is hermetic whatever the shell/CI exports.
+const TRANSPORT_UNSET = ['WEBSSH2_OPTIONS_TRANSPORT']
 
 // Socket.IO traffic for this gateway, observed from outside the page so the
 // spec doesn't rely on any client-exposed global.
@@ -151,9 +99,11 @@ test.describe('operator-forced Socket.IO transport (#549/#131)', () => {
   test.skip(!E2E_ENABLED, 'Set ENABLE_E2E_SSH=1 to run this test')
 
   test('transport=polling connects via long-polling and never upgrades', async ({ page }) => {
-    const gateway = await startGateway(POLLING_ONLY_PORT, {
-      WEBSSH2_OPTIONS_TRANSPORT: 'polling',
-    })
+    const gateway = await startGateway(
+      POLLING_ONLY_PORT,
+      { WEBSSH2_OPTIONS_TRANSPORT: 'polling' },
+      { unset: TRANSPORT_UNSET }
+    )
     try {
       const observer = observeTransport(page)
 
@@ -177,9 +127,11 @@ test.describe('operator-forced Socket.IO transport (#549/#131)', () => {
   })
 
   test('transport=polling,websocket starts polling then upgrades', async ({ page }) => {
-    const gateway = await startGateway(POLLING_UPGRADE_PORT, {
-      WEBSSH2_OPTIONS_TRANSPORT: 'polling,websocket',
-    })
+    const gateway = await startGateway(
+      POLLING_UPGRADE_PORT,
+      { WEBSSH2_OPTIONS_TRANSPORT: 'polling,websocket' },
+      { unset: TRANSPORT_UNSET }
+    )
     try {
       const observer = observeTransport(page)
 
@@ -205,7 +157,7 @@ test.describe('operator-forced Socket.IO transport (#549/#131)', () => {
   })
 
   test('no transport config keeps websocket-first default', async ({ page }) => {
-    const gateway = await startGateway(DEFAULT_TRANSPORT_PORT, {})
+    const gateway = await startGateway(DEFAULT_TRANSPORT_PORT, {}, { unset: TRANSPORT_UNSET })
     try {
       const observer = observeTransport(page)
 

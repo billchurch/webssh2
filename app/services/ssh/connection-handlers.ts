@@ -7,7 +7,7 @@ import type { ConnectionLogger } from './connection-logger.js'
 import type { AlgorithmCapture, CapturedAlgorithms } from './algorithm-capture.js'
 import { normalizeSSHErrorMessage } from './error-normalizer.js'
 import type { AlgorithmAuditConfig } from '../../types/config.js'
-import { auditNegotiatedAlgorithms } from './algorithm-audit.js'
+import { auditNegotiatedAlgorithms, normalizeNegotiated } from './algorithm-audit.js'
 
 type DebugLogger = (message?: unknown, ...params: unknown[]) => void
 
@@ -26,6 +26,8 @@ export interface ConnectionHandlerDependencies {
   readonly algorithmCapture?: AlgorithmCapture | null
   /** ssh.algorithmAudit; the handshake event is logged only when enabled */
   readonly algorithmAudit?: AlgorithmAuditConfig | undefined
+  /** options.connectionInfo; the handshake is kept on the connection only when set */
+  readonly captureNegotiated?: boolean
 }
 
 export interface RegisterConnectionHandlersInput {
@@ -52,6 +54,23 @@ export function registerConnectionHandlers(
   if (deps.algorithmAudit?.enabled === true) {
     // The initial handshake only: a rekey renegotiates from the same lists
     input.client.once('handshake', createHandshakeHandler(deps, input, deps.algorithmAudit))
+  }
+  if (deps.captureNegotiated === true) {
+    input.client.once('handshake', createNegotiatedCapture(deps, input))
+  }
+}
+
+function createNegotiatedCapture(
+  deps: ConnectionHandlerDependencies,
+  input: RegisterConnectionHandlersInput
+): (negotiated: NegotiatedAlgorithms) => void {
+  return (negotiated) => {
+    const normalized = normalizeNegotiated(negotiated)
+    if (normalized.ok) {
+      input.connection.negotiated = normalized.value
+    } else {
+      deps.debug('Negotiated algorithms not kept:', normalized.error)
+    }
   }
 }
 

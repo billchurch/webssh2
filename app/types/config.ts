@@ -209,6 +209,8 @@ export interface OptionsConfig {
   /** Normalized Socket.IO transport order forced by the operator (#549) */
   transport?: string[]
   terminal?: OptionsTerminalConfig
+  /** Send the negotiated kex, host key and cipher to the client (#679) */
+  connectionInfo?: boolean
   theming?: ThemingConfig
 }
 

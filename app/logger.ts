@@ -133,6 +133,29 @@ export function logTerminalConfigWarning(warning: TerminalConfigWarning): void {
   }
 }
 
+export interface ConnectionInfoConfigWarning {
+  readonly source: string
+  readonly reason: string
+}
+
+export function logConnectionInfoConfigWarning(warning: ConnectionInfoConfigWarning): void {
+  const result = defaultStructuredLogger.warn({
+    event: 'connection_info_config_invalid',
+    message: 'Connection info configuration value invalid; using default',
+    context: {
+      status: 'failure',
+      reason: warning.reason
+    },
+    data: {
+      source: warning.source
+    }
+  })
+
+  if (!result.ok) {
+    console.warn('Failed to emit connection info config warning log:', result.error)
+  }
+}
+
 export interface BasicAuthHostsConfigWarning {
   readonly source: string
   readonly reason: string

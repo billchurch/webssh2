@@ -72,6 +72,23 @@ export interface ConnectionErrorPayload {
   debugInfo?: ConnectionErrorDebugInfo
 }
 
+/**
+ * How the server labels a negotiated set: post-quantum (ML-KEM key
+ * exchange), cnsa1 (wholly within the CNSA 1.0 preset) or classical.
+ */
+export type ConnectionSecurityTag = 'post-quantum' | 'cnsa1' | 'classical'
+
+/**
+ * Payload of the opt-in 'connection-info' event (#679): what the SSH
+ * session negotiated, sent once after login.
+ */
+export interface ConnectionInfoPayload {
+  kex: string
+  serverHostKey: string
+  cipher: string
+  tag: ConnectionSecurityTag
+}
+
 export interface AuthenticationRequest {
   action:
     | 'request_auth'
@@ -153,6 +170,7 @@ export interface ServerToClientEvents {
   data: (chunk: string | ArrayBuffer) => void
   ssherror: (message: string) => void
   'connection-error': (payload: ConnectionErrorPayload) => void
+  'connection-info': (payload: ConnectionInfoPayload) => void
   updateUI: (payload: {
     element: string
     value: string | { text: string; background?: string }

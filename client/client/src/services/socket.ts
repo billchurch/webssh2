@@ -28,6 +28,7 @@ import {
   setIsHostKeyMismatchOpen,
   setIsHostKeyRejectedOpen,
   setHostKeyRejectedReason,
+  setConnectionInfo,
   protocol
 } from '../stores/terminal.js'
 
@@ -44,6 +45,7 @@ import { createDebouncedResizeEmitter } from '../utils/terminalResize.js'
 import { mergeAuthPayload } from '../utils/auth-payload.js'
 import { readInjectedConfig } from '../utils/injected-config.js'
 import { resolveTransports } from '../utils/transports.js'
+import { parseConnectionInfo } from '../utils/connection-info.js'
 import {
   RESIZE_DEBOUNCE_DELAY,
   DEFAULT_TERMINAL_COLS,
@@ -525,6 +527,9 @@ export class SocketService {
           setConnectionStatusColor('orange')
           break
         case 'auth_result':
+          // A new login's connection-info, if any, follows this event; drop
+          // the previous session's so a reauth never shows stale values
+          setConnectionInfo(null)
           this.handleAuthResult({
             success: Boolean(data.success),
             ...(data.message != null && data.message !== ''
@@ -655,6 +660,21 @@ export class SocketService {
       setConnectionStatusColor('red')
     })
 
+    // Negotiated algorithms (opt-in: the server sends this and sets
+    // config.connectionInfo only when options.connectionInfo is enabled)
+    socketInstance.on('connection-info', (payload: unknown) => {
+      if (config?.connectionInfo !== true) {
+        debug('connection-info ignored: not enabled in the client config')
+        return
+      }
+      const info = parseConnectionInfo(payload)
+      if (info === null) {
+        debug('connection-info ignored: invalid payload')
+        return
+      }
+      setConnectionInfo(info)
+    })
+
     // Connection events
     socketInstance.on('connect', () => {
       debug('Connected to server')
@@ -678,7 +698,8 @@ export class SocketService {
       setIsConnected(false)
       setConnectionStatus(`WEBSOCKET SERVER DISCONNECTED: ${reason}`)
       setConnectionStatusColor('red')
-      // Reset host key state on disconnect
+      // Reset host key state and connection info on disconnect
+      setConnectionInfo(null)
       setHostKeyStatus('none')
       setHostKeySource(null)
       setHostKeyInfo(null)

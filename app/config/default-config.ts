@@ -120,6 +120,7 @@ export const DEFAULT_CONFIG_BASE: Omit<Config, 'session'> & { session: Omit<Conf
     allowReplay: true,
     replayCRLF: false,
     terminal: { shiftEnterNewline: false },
+    connectionInfo: false,
     theming: DEFAULT_THEMING_CONFIG,
   },
   session: {

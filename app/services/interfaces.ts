@@ -8,6 +8,7 @@ import type { StructuredLogger, StructuredLoggerOptions } from '../logging/struc
 import type { SshLogin } from '../validation/ssh-target.js'
 import type { Config } from '../types/config.js'
 import type { Client as SSH2Client } from 'ssh2'
+import type { NegotiatedAlgorithmSet } from './ssh/algorithm-audit.js'
 import type { Socket as SocketIoSocket } from 'socket.io'
 import type { Duplex } from 'node:stream'
 import type { FileService } from './sftp/file-service.js'
@@ -105,6 +106,8 @@ export interface SSHConnection {
   host: string
   port: number
   username?: string
+  /** What the initial SSH handshake negotiated, once it has completed */
+  negotiated?: NegotiatedAlgorithmSet
 }
 
 /**

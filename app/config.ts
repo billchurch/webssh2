@@ -8,6 +8,7 @@ import {
   logThemingConfigWarning,
   logTransportConfigWarning,
   logTerminalConfigWarning,
+  logConnectionInfoConfigWarning,
   logBasicAuthHostsConfigWarning,
   logAlgorithmPresetConfigWarning,
   logAlgorithmAuditConfigWarning,
@@ -23,6 +24,10 @@ import {
   parseShiftEnterNewlineFile,
   SHIFT_ENTER_NEWLINE_SETTING
 } from './config/terminal-option-parser.js'
+import {
+  CONNECTION_INFO_ENV,
+  parseConnectionInfoFile
+} from './config/connection-info-option.js'
 import {
   readConfigFile,
   resolveConfigFile,
@@ -108,6 +113,32 @@ function normalizeFileConfigTerminal(
     ...rawOptions,
     terminal: { ...terminal, shiftEnterNewline: parsed.value }
   }
+  return {
+    config: { ...fileConfig, options: nextOptions as unknown as Config['options'] },
+    warning: parsed.warning
+  }
+}
+
+/**
+ * Normalize the config.json `options.connectionInfo` field (#679). The
+ * setting is opt-in, so a non-boolean value falls back to false with a
+ * warning rather than failing config load (ADR 0002).
+ * @pure
+ */
+function normalizeFileConfigConnectionInfo(
+  fileConfig: Partial<Config>
+): { readonly config: Partial<Config>; readonly warning: string | undefined } {
+  const rawOptions = fileConfig.options as Record<string, unknown> | undefined
+  if (rawOptions === undefined || !('connectionInfo' in rawOptions)) {
+    return { config: fileConfig, warning: undefined }
+  }
+
+  const parsed = parseConnectionInfoFile(rawOptions['connectionInfo'])
+  if (parsed.warning === undefined) {
+    return { config: fileConfig, warning: undefined }
+  }
+
+  const nextOptions: Record<string, unknown> = { ...rawOptions, connectionInfo: parsed.value }
   return {
     config: { ...fileConfig, options: nextOptions as unknown as Config['options'] },
     warning: parsed.warning
@@ -253,8 +284,14 @@ async function loadFileConfig(
     })
   }
 
+  const { config: connectionInfoConfig, warning: connectionInfoWarning } =
+    normalizeFileConfigConnectionInfo(terminalConfig)
+  if (connectionInfoWarning !== undefined) {
+    logConnectionInfoConfigWarning({ source: 'config.json', reason: connectionInfoWarning })
+  }
+
   const { config: basicAuthHostsConfig, warnings: basicAuthHostsWarnings } =
-    normalizeFileConfigBasicAuthHosts(terminalConfig)
+    normalizeFileConfigBasicAuthHosts(connectionInfoConfig)
   for (const reason of basicAuthHostsWarnings) {
     logBasicAuthHostsConfigWarning({ source: 'config.json', reason })
   }
@@ -389,6 +426,9 @@ export async function loadEnhancedConfig(
       },
       onAlgorithmAuditWarning: (warning) => {
         logAlgorithmAuditConfigWarning(warning)
+      },
+      onConnectionInfoWarning: (reason) => {
+        logConnectionInfoConfigWarning({ source: CONNECTION_INFO_ENV, reason })
       },
       onTerminalWarning: (warning) => {
         logTerminalConfigWarning({

@@ -268,6 +268,7 @@ const OptionsSchema = z.object({
   replayCRLF: z.boolean().optional(),
   transport: z.array(z.enum(['websocket', 'polling'])).nonempty().optional(),
   terminal: OptionsTerminalSchema,
+  connectionInfo: z.boolean().optional(),
   theming: ThemingSchema
 })
 

@@ -324,7 +324,8 @@ export class SSHServiceImpl implements SSHService {
             connectionLogger: this.connectionLogger,
             debug: logger,
             algorithmCapture,
-            algorithmAudit: this.deps.config.ssh.algorithmAudit
+            algorithmAudit: this.deps.config.ssh.algorithmAudit,
+            captureNegotiated: this.deps.config.options.connectionInfo === true
           },
           {
             client,
