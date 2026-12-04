@@ -25,11 +25,9 @@ export async function startGateway(
   env: Record<string, string>,
   unset: readonly string[] = []
 ): Promise<Gateway> {
-  const baseEnv = { ...process.env }
-  for (const name of unset) {
-    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- names come from the spec
-    delete baseEnv[name]
-  }
+  const baseEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !unset.includes(name))
+  )
 
   const proc = spawn(process.execPath, ['dist/index.js'], {
     stdio: 'pipe',
