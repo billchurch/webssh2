@@ -93,7 +93,10 @@ describe('DEFAULT_SSH_ALGORITHMS', () => {
       // eslint-disable-next-line security/detect-object-injection -- category is from a fixed list
       DEFAULT_SSH_ALGORITHMS[category].filter((alg) => !PREVIOUS_DEFAULTS[category].includes(alg))
     )
-    expect([...added].sort()).toEqual(['diffie-hellman-group16-sha512', 'diffie-hellman-group18-sha512'])
+    expect(added).toHaveLength(2)
+    expect(added).toEqual(
+      expect.arrayContaining(['diffie-hellman-group16-sha512', 'diffie-hellman-group18-sha512'])
+    )
   })
 
   it.each(CATEGORIES)('names only %s algorithms ssh2 supports', (category) => {

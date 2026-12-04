@@ -104,7 +104,8 @@ describe('strongest-first preset', () => {
     expect(preset.hmac).toEqual(DEFAULT_SSH_ALGORITHMS.hmac)
     expect(preset.compress).toEqual(DEFAULT_SSH_ALGORITHMS.compress)
     expect(preset.serverHostKey).not.toEqual(DEFAULT_SSH_ALGORITHMS.serverHostKey)
-    expect([...preset.serverHostKey].sort()).toEqual([...DEFAULT_SSH_ALGORITHMS.serverHostKey].sort())
+    expect(preset.serverHostKey).toHaveLength(DEFAULT_SSH_ALGORITHMS.serverHostKey.length)
+    expect(preset.serverHostKey).toEqual(expect.arrayContaining(DEFAULT_SSH_ALGORITHMS.serverHostKey))
   })
 
   it('has no duplicates', () => {
