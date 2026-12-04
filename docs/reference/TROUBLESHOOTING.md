@@ -302,7 +302,7 @@ Always use HTTPS in production:
    ```json
    {
      "session": {
-       "secret": "change-this-secret",
+       "secret": "<a random value, e.g. from openssl rand -hex 32>",
        "cookie": {
          "secure": true,
          "httpOnly": true

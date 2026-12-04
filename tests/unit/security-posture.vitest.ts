@@ -138,6 +138,15 @@ describe('auditSecurityPosture', () => {
     }
   )
 
+  it('flags an example session secret regardless of case and surrounding whitespace', () => {
+    const config = createHardenedConfig()
+    config.session.secret = ' Change-This-Secret\n'
+
+    expect(
+      findWarning(auditSecurityPosture(config), 'session_secret_example_value')
+    ).toBeDefined()
+  })
+
   it('does not flag a session secret that is not a published example', () => {
     const config = createHardenedConfig()
     config.session.secret = TEST_SESSION_SECRET

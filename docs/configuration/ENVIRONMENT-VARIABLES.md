@@ -925,7 +925,7 @@ docker run -d \
   -e WEBSSH2_SSH_HOST=ssh.example.com \
   -e WEBSSH2_HEADER_TEXT="Production SSH" \
   -e WEBSSH2_HEADER_BACKGROUND=red \
-  -e WEBSSH2_SESSION_SECRET=your-secret-key \
+  -e WEBSSH2_SESSION_SECRET="$(openssl rand -hex 32)" \
   webssh2:latest
 ```
 

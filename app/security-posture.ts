@@ -209,7 +209,7 @@ export function auditSecurityPosture(config: Config): SecurityPostureWarning[] {
   }
 
   const secret = view.session?.secret
-  if (secret !== undefined && EXAMPLE_SESSION_SECRETS.has(secret)) {
+  if (secret !== undefined && EXAMPLE_SESSION_SECRETS.has(secret.trim().toLowerCase())) {
     warnings.push(SESSION_SECRET_EXAMPLE_WARNING)
   }
 

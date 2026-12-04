@@ -1,7 +1,9 @@
 services:
   # Basic WebSSH2 service with environment variables
   webssh2:
-    # Builds the repository's production Dockerfile; run from examples/.
+    # Builds the repository's production Dockerfile (the context is relative
+    # to this file). Every service needs WEBSSH2_SESSION_SECRET exported,
+    # since compose checks the whole file.
     build:
       context: ..
     ports:

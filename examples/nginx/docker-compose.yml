@@ -1,7 +1,7 @@
 services:
   webssh2:
     # Pinned by digest like nginx below; bump the tag and digest together (see README).
-    image: ghcr.io/billchurch/webssh2:6.3.0@sha256:f49c007b99d728ba63a1bc4ea13a966fc6bd8c67328accca5d233a205002cafe
+    image: ghcr.io/billchurch/webssh2:6.0.1@sha256:ce29e993e4a1d6a1ba19de78dc45f03c21f40bbf5811571c36bb0f483d333ac7
     container_name: webssh2
     environment:
       WEBSSH2_LISTEN_PORT: 2222

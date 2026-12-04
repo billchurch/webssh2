@@ -65,7 +65,8 @@ presets and the roadmap.
 ## Default security posture
 
 Several defaults ship intentionally permissive and are kept that way for
-backward compatibility. Each is audited when the server starts and emits
+backward compatibility, and some settings copied from examples are just as
+risky. Each is audited when the server starts and emits
 warn-level structured logs (`event: security_posture`) until you harden
 them. Review this section before exposing any deployment beyond a trusted
 network.
