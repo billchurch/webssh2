@@ -1,5 +1,6 @@
 // app/socket/adapters/socket-session-write.ts
-// Persist session writes made from socket.io handlers.
+// Persist session writes made from socket.io handlers. The reload and save
+// helpers also serve the HTTP auth middleware (app/auth/auth-session-adapter.ts).
 //
 // express-session saves only from its wrapped `res.end`, and the session
 // middleware runs at namespace CONNECT, after the handshake response has
