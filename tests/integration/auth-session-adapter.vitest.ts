@@ -15,10 +15,14 @@ import { createBodyParserMiddleware } from '../../app/middleware/body-parser.mid
 import { EphemeralSessionStore } from '../../app/middleware/ephemeral-session-store.js'
 import { createRoutesV2 } from '../../app/routes/routes-v2.js'
 import { applyAuthEvent, readAuthState } from '../../app/auth/auth-session-adapter.js'
-import { SESSION_LOGIN_VERIFIED_KEY } from '../../app/middleware/session-store-policy.js'
+import {
+  SESSION_LOGIN_CLIENT_KEY,
+  SESSION_LOGIN_VERIFIED_KEY
+} from '../../app/middleware/session-store-policy.js'
 import { DEFAULTS } from '../../app/constants/index.js'
 import type { Config } from '../../app/types/config.js'
 import {
+  TEST_NETWORK,
   TEST_PASSWORD,
   TEST_SESSION_SECRET_VALID,
   TEST_SSH,
@@ -33,6 +37,7 @@ type StoredSession = SessionData & Record<string, unknown>
 interface Harness {
   readonly config: Config
   readonly store: EphemeralSessionStore
+  readonly app: express.Express
   readonly agent: ReturnType<typeof request.agent>
 }
 
@@ -50,12 +55,13 @@ const startHarness = (): Harness => {
     const session = (req as Request & { session: Record<string, unknown> }).session
     session['envVars'] = { FOO: 'bar' }
     Reflect.set(session, SESSION_LOGIN_VERIFIED_KEY, true)
+    Reflect.set(session, SESSION_LOGIN_CLIENT_KEY, TEST_NETWORK.LOOPBACK_IP)
     Reflect.set(session, OTHER_KEY, 'kept')
     res.sendStatus(204)
   })
   app.use('/ssh', createRoutesV2(config))
 
-  return { config, store, agent: request.agent(app) }
+  return { config, store, app, agent: request.agent(app) }
 }
 
 const storedSession = (store: EphemeralSessionStore): Promise<StoredSession> =>
@@ -111,7 +117,7 @@ describe('auth session adapter: HTTP writes', () => {
     expect(readAuthState(stored, h.config).login?.method).toBe('post')
   })
 
-  it('/reauth clears the whole auth slice and the env vars, and nothing else', async () => {
+  it('/reauth clears the auth slice, the env vars and the login markers, and nothing else', async () => {
     const h = startHarness()
     await basicLogin(h).expect(200)
     await h.agent.get('/test/extras').expect(204)
@@ -123,7 +129,22 @@ describe('auth session adapter: HTTP writes', () => {
       expect(stored).not.toHaveProperty(key)
     }
     expect(stored).toHaveProperty(OTHER_KEY, 'kept')
-    expect(stored).toHaveProperty(SESSION_LOGIN_VERIFIED_KEY, true)
+    // Logged out: the session goes back to the provisional pool
+    expect(stored).not.toHaveProperty(SESSION_LOGIN_VERIFIED_KEY)
+    expect(stored).not.toHaveProperty(SESSION_LOGIN_CLIENT_KEY)
+    expect(h.store.stats().established.count).toBe(0)
+  })
+
+  it('an anonymous /force-reconnect stores no session and sets no cookie', async () => {
+    const h = startHarness()
+    const app = h.app
+
+    for (let i = 0; i < 3; i++) {
+      const res = await request(app).get('/ssh/force-reconnect').expect(401)
+      expect(res.headers['set-cookie']).toBeUndefined()
+    }
+    expect(h.store.stats().provisional.count).toBe(0)
+    expect(h.store.stats().established.count).toBe(0)
   })
 
   it('/force-reconnect drops the login but keeps a recorded failure', async () => {
@@ -228,6 +249,31 @@ describe('auth session adapter: the store fails during a Basic Auth request', ()
     const stored = await storedSession(h.store)
     expect(stored).not.toHaveProperty('sshCredentials')
     expect(stored['authFailed']).toBe(true)
+  })
+
+  it('a GET /ssh/host whose target write cannot reload answers 500 and saves no stale copy', async () => {
+    const h = startHarness()
+    const sid = sessionIdOf(await basicLogin(h).expect(200))
+    const setSpy = vi.spyOn(h.store, 'set')
+
+    // The request's load and the middleware's reload succeed; the route's
+    // reload before writing the target fails
+    const realGet = h.store.get.bind(h.store)
+    let calls = 0
+    vi.spyOn(h.store, 'get').mockImplementation((id, callback) => {
+      calls += 1
+      if (calls === 3) {
+        callback(new Error('store unavailable'))
+        return
+      }
+      realGet(id, callback)
+    })
+
+    await basicLogin(h).expect(500)
+    // Only the middleware's save of the same login reached the store
+    expect(setSpy.mock.calls.every(([id]) => id === sid)).toBe(true)
+    expect(setSpy).toHaveBeenCalledTimes(1)
+    expect((await storedSession(h.store))['sshCredentials']).toMatchObject({ username: TEST_USERNAME })
   })
 })
 

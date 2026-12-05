@@ -13,6 +13,10 @@
 
 import { createNamespacedDebug } from '../logger.js'
 import {
+  SESSION_LOGIN_CLIENT_KEY,
+  SESSION_LOGIN_VERIFIED_KEY
+} from '../middleware/session-store-policy.js'
+import {
   parseCredentials,
   parseSshTarget,
   type SshTarget,
@@ -31,10 +35,17 @@ import {
   writeSocketSession,
   type SocketSessionData,
   type SocketSessionRequest,
-  type SocketSessionWriteDeps
+  type SocketSessionWriteDeps,
+  type SocketSessionWriteStage
 } from '../socket/adapters/socket-session-write.js'
 
 const debug = createNamespacedDebug('auth:session')
+
+// Session-store pool markers (app/middleware/session-store-policy.ts): a
+// session that logged in is kept in the established pool. Logging out
+// (/reauth, /clear-credentials) drops them, so the session goes back to the
+// provisional pool and frees its client's established slots.
+const LOGIN_MARKER_KEYS = [SESSION_LOGIN_VERIFIED_KEY, SESSION_LOGIN_CLIENT_KEY] as const
 
 /** The session keys that hold the auth state */
 export const AUTH_SESSION_KEYS = [
@@ -192,13 +203,14 @@ export function previewAuthEvent(
 /**
  * Start the session's auth over (/reauth, /clear-credentials): the
  * `reauthRequested` state (no login, no failure), written as no slice keys
- * at all, and no env vars, so env vars from one Basic Auth login don't
- * carry over to the next user of the session.
+ * at all; no env vars, so env vars from one Basic Auth login don't carry
+ * over to the next user of the session; and no login markers, so the
+ * session is no longer kept as an established one.
  */
 export function resetAuthSession(session: SessionRecord, defaults: SshTargetDefaults): void {
   const next = applyAuthEvent(session, { type: 'reauthRequested' }, defaults)
   if (next.login === null && !next.failed) {
-    for (const key of [...AUTH_SESSION_KEYS, ENV_VARS_KEY]) {
+    for (const key of [...AUTH_SESSION_KEYS, ENV_VARS_KEY, ...LOGIN_MARKER_KEYS]) {
       Reflect.deleteProperty(session, key)
     }
   }
@@ -228,23 +240,57 @@ export function persistSocketAuthEvent(
 }
 
 /**
+ * What {@link persistRequestAuthEvent} did: `written` (reloaded, applied,
+ * saved; or applied in place to a session that has no store), `unchanged`
+ * (the event changes nothing in an empty auth state, so no session is
+ * created or saved), `missing` (the store no longer holds the session) or
+ * `store-error` (the store failed to reload it). On the last two nothing
+ * is applied, so the request's stale copy is never saved.
+ */
+export type RequestAuthWrite = 'written' | 'unchanged' | 'missing' | 'store-error'
+
+const currentSession = (request: SocketSessionRequest): SocketSessionData | undefined =>
+  request.session
+
+const isEmptyAuthState = (state: AuthState): boolean => state.login === null && !state.failed
+
+/**
  * Apply an auth event from an HTTP route: reload the session from the
  * store, apply, save. A socket may have written since express-session
  * loaded the request's copy (an SSH login failed); applying to that copy
- * and saving it would undo the write. A session the store does not hold
- * yet keeps the request's copy.
+ * and saving it would undo the write.
  */
 export async function persistRequestAuthEvent(
   request: SocketSessionRequest,
   event: AuthEvent,
   defaults: SshTargetDefaults,
   deps: SocketSessionWriteDeps
-): Promise<void> {
-  await reloadRequestSession(request, deps)
-  const session = request.session
+): Promise<RequestAuthWrite> {
+  const before = readAuthState(request.session, defaults)
+  // An anonymous request (e.g. GET /ssh/force-reconnect without a cookie)
+  // must not create a session: an empty state that stays empty is no write
+  if (request.session === undefined || (isEmptyAuthState(before) && isEmptyAuthState(nextAuthState(before, event)))) {
+    return 'unchanged'
+  }
+
+  const failedStages: SocketSessionWriteStage[] = []
+  await reloadRequestSession(request, {
+    onError: (stage, error) => {
+      failedStages.push(stage)
+      deps.onError(stage, error)
+    }
+  })
+  const failed = failedStages[0]
+  if (failed !== undefined) {
+    return failed === 'missing' ? 'missing' : 'store-error'
+  }
+  // reload() replaced request.session with the store's copy; a session
+  // without a store (no reload method) is applied in place
+  const session = currentSession(request)
   if (session === undefined) {
-    return
+    return 'unchanged'
   }
   applyAuthEvent(session, event, defaults)
   await saveRequestSession(request, deps)
+  return 'written'
 }

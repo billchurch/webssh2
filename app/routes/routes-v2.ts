@@ -247,12 +247,21 @@ async function handleSshGetRoute(
 
   // Reloaded first, so a failure a socket recorded since the auth
   // middleware saved is kept
-  await persistRequestAuthEvent(
+  const targetWrite = await persistRequestAuthEvent(
     expressReq,
     { type: 'targetChosen', target: connectionResult.value },
     config,
     sessionWriteDeps
   )
+  if (targetWrite === 'missing' || targetWrite === 'store-error') {
+    // The stored login can't be pointed at this target, so this page must
+    // not connect with it
+    applyRouteResponse({
+      status: HTTP.INTERNAL_SERVER_ERROR,
+      data: { error: HTTP.INTERNAL_ERROR_MESSAGE }
+    }, res)
+    return
+  }
   debug('Updated session credentials with host/port/term from URL')
   // This page logs in by itself, and a browser resends cached Basic Auth on
   // any navigation, so a link on another site could pick its env vars and
@@ -503,12 +512,17 @@ export function createRoutesV2(config: Config): Router {
     // Drops the stored login; a recorded failure stays, so a cached Basic
     // Auth header still can't refill it. Reloaded first, so a failure a
     // socket recorded during this request is kept.
-    await persistRequestAuthEvent(
+    const write = await persistRequestAuthEvent(
       req as unknown as SocketSessionRequest,
       { type: 'cleared' },
       config,
       sessionWriteDeps
     )
+    if (write === 'store-error') {
+      res.status(HTTP.INTERNAL_SERVER_ERROR).send(HTTP.INTERNAL_ERROR_MESSAGE)
+      return
+    }
+    // 'missing': the store holds no such session, so nothing to clear
     res.status(HTTP.UNAUTHORIZED).send(HTTP.AUTH_REQUIRED)
   }))
 
