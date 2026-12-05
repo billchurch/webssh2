@@ -10,7 +10,8 @@
  * @returns Transformed HTML with updated asset paths
  */
 export function transformAssetPaths(html: string, basePath: string = '/ssh/assets/'): string {
-  return html.replaceAll(/(src|href)="(?!http|\/\/)/g, `$1="${basePath}`)
+  // A replacer function inserts basePath literally: no `$` pattern expansion
+  return html.replaceAll(/(src|href)="(?!http|\/\/)/g, (_match, attribute: string) => `${attribute}="${basePath}`)
 }
 
 /** Inert JSON data block placeholder in the client HTML, replaced with the runtime config. */
@@ -39,12 +40,15 @@ export function serializeConfig(config: unknown): string {
   return escapeForScript(JSON.stringify(config))
 }
 
-/** Inject a pre-serialized, script-safe JSON string into the JSON block placeholder. */
+/**
+ * Inject a pre-serialized, script-safe JSON string into the JSON block
+ * placeholder. The block is inserted by a replacer function, so `$&`, `$'`,
+ * `` $` `` and `$1` in the config (which carries request text such as
+ * `?header=`) stay literal instead of being expanded as replacement patterns.
+ */
 function injectSerialized(html: string, serialized: string): string {
-  return html.replace(
-    JSON_BLOCK_PLACEHOLDER,
-    `<script type="application/json" id="webssh2-config">${serialized}</script>`
-  )
+  const block = `<script type="application/json" id="webssh2-config">${serialized}</script>`
+  return html.replace(JSON_BLOCK_PLACEHOLDER, () => block)
 }
 
 /**

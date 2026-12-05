@@ -125,7 +125,7 @@ export class ShellFileService implements FileService {
     path: string,
     showHidden: boolean = false
   ): Promise<Result<SftpDirectoryResponse, SftpServiceError>> {
-    const setup = await this.setupOperation({ connectionId, sessionId, path, checkExtension: false })
+    const setup = await this.setupOperation({ connectionId, sessionId, path, checkExtension: false, startAtAllowedPath: true })
     if (!setup.ok) {
       return setup
     }
@@ -307,6 +307,10 @@ export class ShellFileService implements FileService {
     )
 
     if (!updateResult.ok) {
+      if (updateResult.error.code === 'SIZE_EXCEEDED') {
+        // Stop the upload: close the remote file as a cancel does
+        this.cancelUpload(request.transferId)
+      }
       return err(mapChunkUpdateError(updateResult.error, request.transferId))
     }
 
@@ -573,6 +577,7 @@ export class ShellFileService implements FileService {
     path: string
     checkExtension: boolean
     transferId?: TransferId
+    startAtAllowedPath?: boolean
   }): Promise<Result<{ client: SSH2Client; resolvedPath: string }, SftpServiceError>> {
     const client = this.deps.getSSHClient(options.connectionId)
     const noConnection: SftpServiceError = {

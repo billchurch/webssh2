@@ -10,7 +10,7 @@ import type { ProtocolConnection, ServiceDependencies } from '../../../../app/se
 import { createSessionId } from '../../../../app/types/branded.js'
 import type { Result } from '../../../../app/state/types.js'
 import { TEST_IPS, TEST_SUBNETS } from '../../../test-constants.js'
-import { createMockDependencies } from '../../../test-utils.js'
+import { createLookupOnlyResolver, createMockDependencies } from '../../../test-utils.js'
 
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn()
@@ -45,6 +45,8 @@ describe('telnet connect with telnet.allowedSubnets', () => {
   beforeEach(async () => {
     lookupMock.mockReset()
     deps = createMockDependencies()
+    // c-ares reports the name missing, so it reaches the mocked dns.lookup
+    deps.resolveHost = createLookupOnlyResolver()
     server = net.createServer(socket => socket.end())
     await new Promise<void>(resolve => {
       server.listen(0, TEST_IPS.LOCALHOST, () => {
@@ -130,14 +132,18 @@ describe('telnet connect with telnet.allowedSubnets', () => {
     expect(lookupMock).not.toHaveBeenCalled()
   })
 
-  it('passes the hostname through to the socket when allowedSubnets is unset', async () => {
+  it('without allowedSubnets, resolves the name once and connects through that answer', async () => {
+    lookupMock.mockResolvedValue([{ address: TEST_IPS.LOCALHOST, family: 4 }])
     withTelnetSubnets(deps, [])
     const service = new TelnetServiceImpl(deps)
 
-    const { socketHost } = await socketHostFor(service, TARGET_NAME)
+    // TARGET_NAME (.invalid) only resolves through the mocked lookup, so the
+    // socket can only reach the test server through the replayed answer
+    const { socketHost, result } = await socketHostFor(service, TARGET_NAME)
 
     expect(socketHost).toBe(TARGET_NAME)
-    expect(lookupMock).not.toHaveBeenCalled()
+    expect(result.ok).toBe(true)
+    expect(lookupMock).toHaveBeenCalledTimes(1)
   })
 
   it('rejects when no resolved address is allowed', async () => {
@@ -150,6 +156,21 @@ describe('telnet connect with telnet.allowedSubnets', () => {
     expect(result.ok).toBe(false)
     if (!result.ok) {
       expect(result.error.message).toContain('not permitted by subnet policy')
+    }
+  })
+  it('answers a name that does not resolve as it answers a forbidden one', async () => {
+    withTelnetSubnets(deps, [TEST_SUBNETS.LOCALHOST])
+    const service = new TelnetServiceImpl(deps)
+
+    lookupMock.mockResolvedValue([{ address: TEST_IPS.PUBLIC_DNS, family: 4 }])
+    const forbidden = await connect(service, TARGET_NAME)
+    lookupMock.mockRejectedValue(new Error('getaddrinfo ENOTFOUND'))
+    const unresolved = await connect(service, TARGET_NAME)
+
+    expect(forbidden.ok || unresolved.ok).toBe(false)
+    if (!forbidden.ok && !unresolved.ok) {
+      expect(unresolved.error.message).toBe(forbidden.error.message)
+      expect(unresolved.error.message).not.toContain('ENOTFOUND')
     }
   })
 })

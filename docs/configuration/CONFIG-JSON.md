@@ -491,7 +491,11 @@ Configuration validation failed: http.allowedPostOrigins.0: allowedPostOrigins e
 `sso.enabled` and `sso.csrfProtection` are both `true`. Otherwise the
 routes accept every POST, as before. With SSO enabled, requests from
 `sso.trustedProxies` IPs or with the SSO username or session header skip
-the check.
+the check. The `trustedProxies` exemption goes by the TCP peer's address
+only, so a reverse proxy that relays browser requests and is listed there
+turns the check off for all relayed traffic, cross-site POSTs included. List
+only proxies that make their own POSTs (see
+[SSO](../features/SSO.md#csrf-protection-for-credential-posts)).
 
 **Decision table.** Evaluated in this order; the first match wins.
 
@@ -1037,7 +1041,7 @@ The SFTP feature provides a web-based file browser for uploading and downloading
 
 - `ssh.sftp.enabled` (boolean, default: `false`): Enable or disable SFTP functionality. When disabled (the default), the file browser UI is hidden.
 
-- `ssh.sftp.maxFileSize` (number, default: `104857600` = 100MB): Maximum file size for uploads and downloads in bytes.
+- `ssh.sftp.maxFileSize` (number, default: `104857600` = 100MB): Maximum file size for uploads and downloads in bytes. An upload declares its size when it starts and is refused if that is larger; the bytes it then sends are counted, and the upload stops with an `SFTP_FILE_TOO_LARGE` error, its remote file closed as on a cancel, once they pass the declared size.
 
 - `ssh.sftp.transferRateLimitBytesPerSec` (number, default: `0` = unlimited): Rate limit for file transfers in bytes per second. Set to `0` to disable rate limiting.
 
@@ -1047,7 +1051,7 @@ The SFTP feature provides a web-based file browser for uploading and downloading
 
 - `ssh.sftp.maxConcurrentOperations` (number, default: `8`): SFTP requests one socket may have running at once: listings, stat, mkdir, delete, upload chunks and download starts. More are refused with `SFTP_RATE_LIMITED`. The file browser sends one request at a time (an upload waits for each chunk's acknowledgement), so it stays well below this.
 
-- `ssh.sftp.allowedPaths` (array of strings | null, default: `null`): Restrict SFTP access to specific directories. When `null`, all paths accessible by the SSH user are allowed. The tilde (`~`) and relative paths are resolved against the user's home directory, and every requested path is resolved and normalised the same way before it is checked: it must be one of the allowed directories or inside one. `~user` forms and backslashes are refused when this is set. The file browser opens at `~`, so with `["~/uploads"]` users go to `~/uploads` themselves. Paths are compared as text: a symbolic link inside an allowed directory can lead outside it, so keep links you do not trust out of allowed directories. `~` entries depend on the home directory as the server reports it (the SSH working directory on the `sftp` backend, `$HOME` on the `shell` backend), so absolute entries are the stricter choice.
+- `ssh.sftp.allowedPaths` (array of strings | null, default: `null`): Restrict SFTP access to specific directories. When `null`, all paths accessible by the SSH user are allowed. The tilde (`~`) and relative paths are resolved against the user's home directory, and every requested path is resolved and normalised the same way before it is checked: it must be one of the allowed directories or inside one. `~user` forms and backslashes are refused when this is set. The file browser opens at `~` when the home directory is allowed (or the list is `null`); otherwise it opens at the first allowed directory, expanded, so with `["~/uploads"]` it opens at `/home/<user>/uploads`. Its Home button goes to the same place. Paths are compared as text: a symbolic link inside an allowed directory can lead outside it, so keep links you do not trust out of allowed directories. `~` entries depend on the home directory as the server reports it (the SSH working directory on the `sftp` backend, `$HOME` on the `shell` backend), so absolute entries are the stricter choice.
 
 - `ssh.sftp.blockedExtensions` (array of strings, default: `[]`): File extensions to block from uploads and downloads (e.g., `[".exe", ".sh"]`).
 
@@ -1365,6 +1369,59 @@ See [ENVIRONMENT-VARIABLES.md](./ENVIRONMENT-VARIABLES.md) for details.
 
 See [ENVIRONMENT-VARIABLES.md](./ENVIRONMENT-VARIABLES.md) for details on environment variable format and examples.
 
+### Name Resolution Limits (`dns`)
+
+A login that names its target by host name resolves it once and connects
+to the addresses it got. IP addresses are never resolved. A name is looked
+up in this order:
+
+- **The hosts file** (`/etc/hosts`, cached, re-read when it changes). A
+  name listed there asks no resolver, so it keeps working when DNS fails.
+- **Short names and `localhost`** (`sshd-pw`, Kubernetes service names
+  resolved through `ndots`/`search`) use the system resolver (`dns.lookup`,
+  getaddrinfo), which applies the `resolv.conf` search domains and
+  nsswitch. It runs at most `fallbackMaxInFlight` lookups at once, 1 per
+  client.
+- **Other names** use c-ares (A and AAAA queries, off libuv's thread pool,
+  cancelled at the deadline), at most `maxPerClient` per client and
+  `maxInFlight` in total. A name c-ares reports as not existing is tried
+  once more with the system resolver.
+
+A lookup that finds its path busy waits in a first-in, first-out queue, for
+at most the rest of `timeoutMs`. It is refused at once only when the queue
+is full: 256 waiting for c-ares and 128 for the system resolver, 32 per
+client on each.
+
+libuv gives getaddrinfo at most half of its thread pool, which has 4
+threads by default. For many concurrent logins by short name, raise both
+the pool and the limit together. For example, `UV_THREADPOOL_SIZE=16` in
+the environment of the Node process (set before it starts), with
+`dns.fallbackMaxInFlight: 8`.
+
+```json
+{
+  "dns": {
+    "timeoutMs": 10000,
+    "attemptTimeoutMs": 5000,
+    "tries": 2,
+    "maxPerClient": 4,
+    "maxInFlight": 64,
+    "fallbackMaxInFlight": 2
+  }
+}
+```
+
+| Option | Default | Env var | Meaning |
+| --- | --- | --- | --- |
+| `dns.timeoutMs` | `10000` | `WEBSSH2_DNS_TIMEOUT_MS` | Longest wait for one name |
+| `dns.attemptTimeoutMs` | `5000` | `WEBSSH2_DNS_ATTEMPT_TIMEOUT_MS` | Timeout of one c-ares query attempt (glibc's default) |
+| `dns.tries` | `2` | `WEBSSH2_DNS_TRIES` | Attempts per name server |
+| `dns.maxPerClient` | `4` | `WEBSSH2_DNS_MAX_PER_CLIENT` | c-ares queries one client (IPv4 address or IPv6 /64) runs at once; more wait in the queue |
+| `dns.maxInFlight` | `64` | `WEBSSH2_DNS_MAX_IN_FLIGHT` | Names all clients may resolve at once |
+| `dns.fallbackMaxInFlight` | `2` | `WEBSSH2_DNS_FALLBACK_MAX_IN_FLIGHT` | System resolver lookups (short names, `/etc/hosts`) at once, 1 per client; keep it at or below half of `UV_THREADPOOL_SIZE` |
+
+See [SECURITY.md](../../SECURITY.md#name-resolution-limits).
+
 ### Telnet Configuration
 
 > **Security Warning:** Telnet transmits all data, including credentials, in **plain text**. It should only be used on trusted networks or for connecting to legacy devices that do not support SSH. Never expose telnet endpoints to the public internet without additional network-level protections (e.g., VPN, firewall rules).
@@ -1392,6 +1449,8 @@ WebSSH2 includes optional telnet support for connecting to legacy devices and sy
 - `telnet.allowedSubnets` (string[], default: `[]`): Restrict which hosts can be connected to via telnet. Uses the same CIDR notation format as `ssh.allowedSubnets`. When empty, all hosts are allowed.
 
 > **How names are checked:** with `ssh.allowedSubnets` or `telnet.allowedSubnets` set, a hostname is resolved once and the server connects to an address that passed the check, never to the name again. If the name resolves to both allowed and disallowed addresses, it connects to the first allowed one in the resolver's order; if none is allowed, it refuses. IPv4-mapped IPv6 addresses (`::ffff:10.0.0.1`) are checked as IPv4, so write IPv4 rules (`10.0.0.0/8`) for them: a `::ffff:` rule no longer matches, and such a host is refused until the rule is rewritten. Host-key verification, logs and the client keep using the name. With the list empty, the name is passed through unchanged.
+
+> **Entry format:** each entry is an address (`10.0.0.5`, `2001:db8::1`), an address with a prefix (`10.0.0.0/8`, `2001:db8::/32`) or an IPv4 wildcard (`10.0.*.*`). An IPv4 base must have four octets and the prefix must be a whole number in range (0 to 32 for IPv4, 0 to 128 for IPv6). The entries are checked when the config loads: one that does not parse (such as `172.30.1/24`) logs an `allowed_subnets_config_invalid` warning and is dropped, and the server still starts. If no entry in a non-empty list is valid, no target is allowed until the list is fixed. `0.0.0.0/0` (or `*.*.*.*`) allows every IPv4 address and `::/0` every IPv6 address; that is the same as no restriction for that family, so the server logs a `security_posture` warning at startup.
 
 > **Security:** Empty `ssh.allowedSubnets` / `telnet.allowedSubnets` lists allow connections to ANY host (open proxy / SSRF exposure) and the server logs a startup warning until they are restricted. See [Default security posture](../../SECURITY.md#default-security-posture).
 

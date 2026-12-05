@@ -111,7 +111,7 @@ describe('parseAlgorithmAuditEnabled', () => {
     expect(parseAlgorithmAuditEnabled(raw)).toEqual({ ok: true, value: expected })
   })
 
-  it.each(['yes', '1', 1, {}])('rejects %j', (raw) => {
+  it.each(['maybe', '2', 1, {}])('rejects %j', (raw) => {
     expect(parseAlgorithmAuditEnabled(raw).ok).toBe(false)
   })
 })
@@ -126,7 +126,7 @@ describe('resolveAlgorithmAudit', () => {
   })
 
   it('turns an invalid enabled value off with a warning', () => {
-    const resolved = resolveAlgorithmAudit('yes', undefined)
+    const resolved = resolveAlgorithmAudit('maybe', undefined)
     expect(resolved.enabled).toBe(false)
     expect(resolved.warnings).toHaveLength(1)
   })

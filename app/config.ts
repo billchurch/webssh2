@@ -10,6 +10,8 @@ import {
   logTerminalConfigWarning,
   logConnectionInfoConfigWarning,
   logBasicAuthHostsConfigWarning,
+  logAllowedSubnetsConfigWarning,
+  logBooleanEnvConfigWarning,
   logAlgorithmPresetConfigWarning,
   logAlgorithmAuditConfigWarning,
   logDeprecatedEnvVarWarning,
@@ -19,6 +21,7 @@ import { ConfigError } from './errors.js'
 import type { Config, ConfigValidationError } from './types/config.js'
 import { BASIC_AUTH_ALLOWED_HOSTS_ENV, mapEnvironmentVariables } from './config/env-mapper.js'
 import { parseBasicAuthAllowedHosts } from './auth/basic-auth-target.js'
+import { normalizeAllowedSubnets } from './ssh/subnet-entry.js'
 import { parseTransports } from './config/transport-parser.js'
 import {
   parseShiftEnterNewlineFile,
@@ -238,6 +241,32 @@ function normalizeFileConfigAlgorithmAudit(
   }
 }
 
+/**
+ * Validate ssh.allowedSubnets and telnet.allowedSubnets on the merged
+ * config (config.json and environment alike). Entries that do not parse
+ * are dropped with a warning; a list with no valid entry refuses every
+ * target (ADR 0002: the server still starts).
+ * @pure
+ */
+function normalizeConfigSubnets(
+  config: Config
+): { readonly config: Config; readonly warnings: readonly string[] } {
+  const ssh = normalizeAllowedSubnets('ssh.allowedSubnets', config.ssh.allowedSubnets ?? [])
+  const telnetConfig = config.telnet
+  if (telnetConfig === undefined) {
+    return { config: { ...config, ssh: { ...config.ssh, allowedSubnets: ssh.subnets } }, warnings: ssh.warnings }
+  }
+  const telnet = normalizeAllowedSubnets('telnet.allowedSubnets', telnetConfig.allowedSubnets)
+  return {
+    config: {
+      ...config,
+      ssh: { ...config.ssh, allowedSubnets: ssh.subnets },
+      telnet: { ...telnetConfig, allowedSubnets: telnet.subnets }
+    },
+    warnings: [...ssh.warnings, ...telnet.warnings]
+  }
+}
+
 async function loadFileConfig(
   resolution: ConfigFileResolution,
   resolvedPath: string | undefined
@@ -427,6 +456,9 @@ export async function loadEnhancedConfig(
       onAlgorithmAuditWarning: (warning) => {
         logAlgorithmAuditConfigWarning(warning)
       },
+      onBooleanWarning: (warning) => {
+        logBooleanEnvConfigWarning(warning)
+      },
       onConnectionInfoWarning: (reason) => {
         logConnectionInfoConfigWarning({ source: CONNECTION_INFO_ENV, reason })
       },
@@ -496,10 +528,15 @@ export async function loadEnhancedConfig(
     }
   }
 
+  const subnets = normalizeConfigSubnets(processResult.value)
+  for (const reason of subnets.warnings) {
+    logAllowedSubnetsConfigWarning({ reason })
+  }
+
   const configWithAuthMethods: Config = {
-    ...processResult.value,
+    ...subnets.config,
     ssh: {
-      ...processResult.value.ssh,
+      ...subnets.config.ssh,
       allowedAuthMethods: [...authResolution.value.methods],
     },
   }

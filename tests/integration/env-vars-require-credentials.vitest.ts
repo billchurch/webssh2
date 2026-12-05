@@ -76,6 +76,8 @@ function seedWithCredentials(agent: Agent, env: string): ReturnType<Agent['get']
   return agent
     .get(`/ssh/host/${SSH_HOST}`)
     .query({ env })
+    // A link on a gateway page: query env is read only for same-origin or user navigation
+    .set('Sec-Fetch-Site', 'same-origin')
     .auth(TEST_USERNAME, TEST_PASSWORD)
 }
 

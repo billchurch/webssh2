@@ -22,6 +22,7 @@ import type { StructuredLogger, StructuredLoggerOptions } from '../logging/struc
 import { DEFAULT_SFTP_CONFIG } from '../config/default-config.js'
 import { HostKeyService } from './host-key/host-key-service.js'
 import { resolveHostKeyMode } from '../config/config-processor.js'
+import { createBoundedResolver } from '../ssh/bounded-resolver.js'
 import { TelnetServiceImpl } from './telnet/telnet-service.js'
 import { createResourceBudgets, type ResourceBudgets } from './resource-budget.js'
 import { MEMORY_BACKSTOP } from '../constants/core.js'
@@ -130,7 +131,9 @@ export function createServices(
     config,
     logger: deps.logger ?? createLogger(config),
     store,
-    createStructuredLogger: (options) => createServiceStructuredLogger(config, options)
+    createStructuredLogger: (options) => createServiceStructuredLogger(config, options),
+    // One set of name lookup limits for SSH and telnet together
+    resolveHost: createBoundedResolver(config.dns ?? {})
   })
   const source = deps.memory?.source ?? createProcessMemorySource()
   services.memory = createMemoryBackstop(config, services.budgets, { ...deps.memory, source })

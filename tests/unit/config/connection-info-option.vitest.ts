@@ -36,7 +36,7 @@ describe('parseConnectionInfoEnv', () => {
     expect(parseConnectionInfoEnv(raw)).toEqual({ value, warning: undefined })
   })
 
-  it.each(['yes', 'TRUE', '22'])('falls back to false with a warning for %j', (raw) => {
+  it.each(['maybe', 'enable', '22'])('falls back to false with a warning for %j', (raw) => {
     const parsed = parseConnectionInfoEnv(raw)
     expect(parsed.value).toBe(false)
     expect(parsed.warning).toContain('options.connectionInfo')
@@ -106,7 +106,7 @@ describe('startup with an invalid options.connectionInfo', () => {
     const result = await loadEnhancedConfig(
       { location: 'currentWorkingDirectory', exists: false },
       TEST_SESSION_SECRET,
-      { [CONNECTION_INFO_ENV]: 'yes' }
+      { [CONNECTION_INFO_ENV]: 'maybe' }
     )
     expect(result.ok).toBe(true)
     if (result.ok) {

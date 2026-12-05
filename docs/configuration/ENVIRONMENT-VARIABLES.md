@@ -321,6 +321,30 @@ WEBSSH2_SSH_SFTP_TRANSFER_RATE_LIMIT_BYTES_PER_SEC=0
 WEBSSH2_SSH_SFTP_ENABLED=false
 ```
 
+### Name Resolution Limits
+
+Limits on resolving the host names of login targets (SSH and telnet). Names
+are resolved with c-ares, off the thread pool; see SECURITY.md, "Name
+resolution limits".
+
+| Variable | Type | Default | Description |
+|----------|------|---------|-------------|
+| `WEBSSH2_DNS_TIMEOUT_MS` | number | `10000` | Longest wait for one name, in ms (100-120000) |
+| `WEBSSH2_DNS_ATTEMPT_TIMEOUT_MS` | number | `5000` | Timeout of one c-ares query attempt, in ms (100-60000) |
+| `WEBSSH2_DNS_TRIES` | number | `2` | Query attempts per name server (1-10) |
+| `WEBSSH2_DNS_MAX_PER_CLIENT` | number | `4` | c-ares queries one client (IPv4 address or IPv6 /64) runs at once; more wait in a queue |
+| `WEBSSH2_DNS_MAX_IN_FLIGHT` | number | `64` | Names all clients together may resolve at once |
+| `WEBSSH2_DNS_FALLBACK_MAX_IN_FLIGHT` | number | `2` | System resolver lookups at once (1-64), for short names, `localhost`, `/etc/hosts` names and names DNS does not know |
+
+Short names (no dot), `localhost` and `/etc/hosts` names go through the
+system resolver, 1 per client, waiting in a queue (128 in total, 32 per
+client) when all `WEBSSH2_DNS_FALLBACK_MAX_IN_FLIGHT` slots are busy.
+Names listed in `/etc/hosts` are answered from it first. c-ares lookups
+over `WEBSSH2_DNS_MAX_PER_CLIENT` wait too (256 in total, 32 per client). For
+heavy use, raise `UV_THREADPOOL_SIZE` together with it (the system resolver
+gets at most half of that pool), for example `UV_THREADPOOL_SIZE=16` and
+`WEBSSH2_DNS_FALLBACK_MAX_IN_FLIGHT=8`.
+
 ### Telnet Configuration
 
 > **Security Warning:** Telnet transmits all data, including credentials, in **plain text**. Only use telnet on trusted networks or for legacy devices that do not support SSH.
@@ -440,6 +464,8 @@ WEBSSH2_SSH_ALLOWED_SUBNETS="203.0.113.0/24,2001:db8:1234::/48"
 #### Important Notes
 
 - When no subnets are specified, all connections are allowed (default behavior)
+- Each entry must parse: an IPv4 base has four octets (`172.30.1.0/24`, not `172.30.1/24`) and the prefix is a whole number in range. An entry that does not parse is dropped with an `allowed_subnets_config_invalid` warning at startup; if none is valid, every target is refused until the list is fixed
+- `0.0.0.0/0` allows every IPv4 address and `::/0` every IPv6 address, which is the same as no restriction for that family; the server logs a `security_posture` warning for it
 - Hostnames are resolved to IP addresses once, before validation, and the server connects to the address it checked, not to the name. The name is still what host-key verification, logs and the client show
 - If a hostname resolves to multiple IPs, the server connects to the first allowed one in the resolver's order; the disallowed ones are never used. If none is allowed, the connection is refused
 - An IPv4-mapped IPv6 address (`::ffff:10.0.0.1`) is checked, and connected to, as its IPv4 address. Write IPv4 rules for these hosts (`10.0.0.0/8`); a `::ffff:` rule (`::ffff:a00:0/104`) no longer matches them, so such a host is refused until the rule is rewritten
@@ -907,7 +933,7 @@ WEBSSH2_THEMING_DEFAULT_THEME="Acme Corp"
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
 | `WEBSSH2_SESSION_SECRET` | string | auto-generated | Session encryption secret |
-| `WEBSSH2_SESSION_NAME` | string | `webssh2.sid` | Session cookie name |
+| `WEBSSH2_SESSION_NAME` | string | `webssh2.sid` | Session cookie name. A name starting with `__Host-` (such as `__Host-webssh2.sid`) makes the cookie host-only and always `Secure`; it needs HTTPS through a proxy listed in `WEBSSH2_HTTP_TRUST_PROXY` (see SECURITY.md, "Session cookie") |
 
 #### Session store limits
 
@@ -998,7 +1024,7 @@ WEBSSH2_SSO_TRUSTED_PROXIES="10.0.0.5,10.0.0.6"
 
 ### Boolean Values
 
-Use `true`/`false` or `1`/`0`:
+Use `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`, in any case. Any other value is ignored: the server logs an `env_boolean_invalid` warning naming the variable and keeps the value from `config.json` or the default, so a typo never turns a setting such as `WEBSSH2_LOGGING_SYSLOG_TLS_ENABLED` off. (`WEBSSH2_HTTP_TRUST_PROXY` is not a plain boolean: `1` is a hop count there.)
 
 ```bash
 WEBSSH2_OPTIONS_AUTO_LOG=true

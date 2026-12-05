@@ -34,6 +34,7 @@ import { PROMPT_INPUT_TYPES } from '../../constants/prompt.js'
 import { TELNET_DEFAULTS } from '../../constants/core.js'
 import { buildSSHConfig, type KeyboardInteractiveOptions } from './ssh-config.js'
 import { emitSocketLog } from '../../logging/socket-logger.js'
+import type { TelnetLoginOutcome } from '../../services/telnet/telnet-auth.js'
 import {
   evaluateAuthMethodPolicy,
   hasUsableCredential,
@@ -108,6 +109,8 @@ const toConnectedLogin = (login: SshLogin, source: CredentialSource): ConnectedL
 export class ServiceSocketAuthentication {
   /** One login at a time on this socket */
   private loginInFlight = false
+  /** The login being attempted, for its failure records */
+  private attempt: SshLogin | null = null
 
   constructor(
     private readonly context: AdapterContext,
@@ -387,6 +390,7 @@ export class ServiceSocketAuthentication {
     let issuedSessionId: SessionId | null = null
     try {
       const { login } = request
+      this.attempt = login
       this.initializeAuthAttempt(login.credentials)
       this.logAuthAttempt(login)
 
@@ -411,6 +415,8 @@ export class ServiceSocketAuthentication {
     } catch (error) {
       this.releaseIssuedSession(issuedSessionId)
       this.handleAuthenticationError(error)
+    } finally {
+      this.attempt = null
     }
   }
 
@@ -518,7 +524,9 @@ export class ServiceSocketAuthentication {
 
   private initializeAuthAttempt(credentials: Credentials): void {
     this.context.debug('Authenticating user:', credentials.username)
-    this.context.state.username = credentials.username
+    if (!this.hasEstablishedLogin()) {
+      this.context.state.username = credentials.username
+    }
     this.context.state.originalAuthMethod ??= this.context.authPipeline.getAuthMethod()
   }
 
@@ -543,11 +551,21 @@ export class ServiceSocketAuthentication {
 
     this.storeTerminalSettings(request)
 
-    this.context.state.targetHost = login.target.host
-    this.context.state.targetPort = login.target.port
-    this.context.state.username = login.credentials.username
+    // While a login is established, its identity stays in the socket's
+    // records; an attempt names its own user and target in its records'
+    // data, and replaces the identity only once it succeeds
+    if (!this.hasEstablishedLogin()) {
+      this.context.state.targetHost = login.target.host
+      this.context.state.targetPort = login.target.port
+      this.context.state.username = login.credentials.username
+    }
 
     return true
+  }
+
+  /** A login on this socket has succeeded and its connection is open */
+  private hasEstablishedLogin(): boolean {
+    return this.context.state.connectionId !== null
   }
 
   private storeTerminalSettings(request: AuthenticateRequest): void {
@@ -632,6 +650,11 @@ export class ServiceSocketAuthentication {
 
     // Pass the socket for host key verification communication
     sshConfig.socket = this.context.socket
+    // Bounds this client's name lookups (app/ssh/bounded-resolver.ts)
+    const { clientIp } = this.context.state
+    if (clientIp !== null) {
+      sshConfig.clientKey = clientIp
+    }
 
     const sshResult = await this.context.services.ssh.connect(sshConfig)
 
@@ -672,6 +695,9 @@ export class ServiceSocketAuthentication {
     if (credentials.password !== undefined) {
       telnetConfig.password = credentials.password
     }
+    if (this.context.state.clientIp !== null) {
+      telnetConfig.clientKey = this.context.state.clientIp
+    }
 
     const loginPrompt = buildOptionalRegex(this.context.config.telnet?.auth.loginPrompt)
     if (loginPrompt !== undefined) {
@@ -686,6 +712,12 @@ export class ServiceSocketAuthentication {
     const failurePattern = buildOptionalRegex(this.context.config.telnet?.auth.failurePattern)
     if (failurePattern !== undefined) {
       telnetConfig.failurePattern = failurePattern
+    }
+
+    // The TCP connection is not a login: auth_success or auth_failure is
+    // logged only when the automated login is seen to end
+    telnetConfig.onLoginResult = (outcome) => {
+      this.logTelnetLoginResult(outcome, target.host, target.port)
     }
 
     const result = await telnetService.connect(telnetConfig)
@@ -714,6 +746,8 @@ export class ServiceSocketAuthentication {
     this.context.state.connectionId = connectionId
     this.context.state.sessionId = sessionId
     this.context.state.username = authCredentials.username
+    this.context.state.targetHost = authCredentials.host
+    this.context.state.targetPort = authCredentials.port
     this.recordBudgetOwner(connectionId)
     // Replaces any earlier login's replay state: a password never outlives
     // the connection it was entered for
@@ -735,7 +769,11 @@ export class ServiceSocketAuthentication {
       })
     }
 
-    this.logAuthSuccess(authCredentials, connectionId)
+    if (this.context.protocol === 'telnet') {
+      this.logTelnetConnected(authCredentials, connectionId)
+    } else {
+      this.logAuthSuccess(authCredentials, connectionId)
+    }
     this.emitAuthSuccess(authCredentials)
     this.emitConnectionInfo(connected)
 
@@ -861,10 +899,7 @@ export class ServiceSocketAuthentication {
     errorType: ConnectionErrorPayload['errorType'],
     data?: Record<string, unknown>
   ): void {
-    const baseData = { reason, errorType }
-    const combinedData = data === undefined
-      ? baseData
-      : { ...baseData, ...data }
+    const combinedData = { reason, errorType, ...this.attemptLogData(), ...data }
 
     emitSocketLog(this.context, 'warn', 'connection_failure', 'Connection failed', {
       status: 'failure',
@@ -1024,17 +1059,53 @@ export class ServiceSocketAuthentication {
     })
   }
 
+  /** A telnet TCP connection is open; the login, if any, happens in the stream */
+  private logTelnetConnected(credentials: ConnectedLogin, connectionId: string): void {
+    emitSocketLog(this.context, 'info', 'session_start', 'Telnet connection established', {
+      status: 'success',
+      data: {
+        host: credentials.host,
+        port: credentials.port,
+        connection_id: connectionId
+      }
+    })
+  }
+
+  private logTelnetLoginResult(outcome: TelnetLoginOutcome, host: string, port: number): void {
+    if (outcome === 'authenticated') {
+      emitSocketLog(this.context, 'info', 'auth_success', 'Authentication succeeded', {
+        status: 'success',
+        data: { host, port }
+      })
+      return
+    }
+    this.logAuthFailure('Telnet login failed', { host, port })
+  }
+
   private logAuthFailure(reason: string, data?: Record<string, unknown>): void {
-    const combinedData =
-      data === undefined || Object.keys(data).length === 0
-        ? { reason }
-        : { reason, ...data }
+    const combinedData = { reason, ...this.attemptLogData(), ...data }
 
     emitSocketLog(this.context, 'warn', 'auth_failure', 'Authentication failed', {
       status: 'failure',
       reason,
       data: combinedData
     })
+  }
+
+  /**
+   * The user and target of the login in progress. While another login is
+   * established its identity stays in the record's context, so a failed
+   * attempt names its own user and target here.
+   */
+  private attemptLogData(): Record<string, unknown> {
+    if (this.attempt === null) {
+      return {}
+    }
+    return {
+      requested_username: this.attempt.credentials.username,
+      host: this.attempt.target.host,
+      port: this.attempt.target.port
+    }
   }
 
   private buildAuthLogData(login: SshLogin): Record<string, unknown> {

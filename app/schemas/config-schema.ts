@@ -466,6 +466,20 @@ const TelnetSchema = z
   .optional()
 
 /**
+ * Name resolution limits schema (optional)
+ */
+const DnsSchema = z
+  .object({
+    timeoutMs: z.number().int().min(100).max(120_000),
+    attemptTimeoutMs: z.number().int().min(100).max(60_000),
+    tries: z.number().int().min(1).max(10),
+    maxPerClient: z.number().int().min(1).max(1000),
+    maxInFlight: z.number().int().min(1).max(10_000),
+    fallbackMaxInFlight: z.number().int().min(1).max(64)
+  })
+  .optional()
+
+/**
  * Main configuration schema
  */
 export const ConfigSchema = z.object({
@@ -479,6 +493,7 @@ export const ConfigSchema = z.object({
   sso: SsoSchema,
   csp: CspSchema,
   telnet: TelnetSchema,
+  dns: DnsSchema,
   terminal: TerminalSchema,
   logging: LoggingSchema,
   allowedSubnets: z.array(z.string()).optional(),

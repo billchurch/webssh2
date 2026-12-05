@@ -22,7 +22,7 @@ describe('parseShiftEnterNewlineEnv', () => {
     expect(parseShiftEnterNewlineEnv(raw)).toEqual({ value: expected, warning: undefined })
   })
 
-  it.each([['yes'], ['TRUE'], [''], ['null']])('falls back to false for %j', (raw) => {
+  it.each([['maybe'], ['enable'], [''], ['null']])('falls back to false for %j', (raw) => {
     const result = parseShiftEnterNewlineEnv(raw)
     expect(result.value).toBe(false)
     expect(result.warning).toContain(SHIFT_ENTER_NEWLINE_SETTING)

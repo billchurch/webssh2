@@ -1,3 +1,4 @@
+import { createUrlCredentialGuard } from './middleware/request-guards.middleware.js'
 import express, { type Application, type RequestHandler } from 'express'
 import type session from 'express-session'
 import type { Server as HttpServer } from 'node:http'
@@ -14,9 +15,11 @@ import {
   createAppStructuredLogger,
   createNamespacedDebug,
   applyLoggingConfiguration,
+  logHttpRequestError,
   logSecurityPostureWarning,
   shutdownLogging
 } from './logger.js'
+import { createFinalErrorHandler } from './middleware/error-handler.middleware.js'
 import { auditSecurityPosture } from './security-posture.js'
 import { MESSAGES } from './constants/index.js'
 import { getClientPublicPath } from './client-path.js'
@@ -68,14 +71,20 @@ export function createAppAsync(appConfig: Config, options: CreateAppOptions = {}
       options.sessionStore === undefined ? {} : { sessionStore: options.sessionStore }
     )
     const sshRoutes = createRoutes(appConfig)
-    app.use('/ssh/assets', express.static(clientPath, STATIC_OPTIONS))
+    // The raw client page is also a static file: refuse credentials in its
+    // query string as the page routes do
+    const urlCredentialGuard = createUrlCredentialGuard(appConfig)
+    app.use('/ssh/assets', urlCredentialGuard, express.static(clientPath, STATIC_OPTIONS))
     app.use('/ssh', sshRoutes)
 
     if (appConfig.telnet?.enabled === true) {
       const telnetRoutes = createTelnetRoutes(appConfig)
-      app.use('/telnet/assets', express.static(clientPath, STATIC_OPTIONS))
+      app.use('/telnet/assets', urlCredentialGuard, express.static(clientPath, STATIC_OPTIONS))
       app.use('/telnet', telnetRoutes)
     }
+
+    // Last: malformed requests get one structured record, never a stack trace
+    app.use(createFinalErrorHandler({ logHttpRequestError }))
 
     return { app, sessionMiddleware }
   } catch (err) {

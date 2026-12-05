@@ -40,6 +40,30 @@ export function parseArrayValue(value: string): string[] {
     .filter((item) => item.length > 0)
 }
 
+const BOOLEAN_WORDS: ReadonlyMap<string, boolean> = new Map([
+  ['true', true],
+  ['1', true],
+  ['yes', true],
+  ['on', true],
+  ['false', false],
+  ['0', false],
+  ['no', false],
+  ['off', false]
+])
+
+/** The words parseBooleanValue accepts, for warnings */
+export const BOOLEAN_WORDS_TEXT = 'true/false, 1/0, yes/no or on/off'
+
+/**
+ * Parse a boolean environment value strictly, ignoring case and surrounding
+ * space: true/1/yes/on and false/0/no/off. Anything else is undefined, so
+ * the caller keeps its default and warns, never reads it as false.
+ * @pure
+ */
+export function parseBooleanValue(value: string): boolean | undefined {
+  return BOOLEAN_WORDS.get(value.trim().toLowerCase())
+}
+
 /**
  * Parse an environment variable value based on its type
  * @param value - String value from environment
@@ -61,7 +85,8 @@ export function parseEnvValue(
   
   switch (type) {
     case 'boolean':
-      return value === 'true' || value === '1'
+      // Unrecognised words are null here; env-mapper skips them with a warning
+      return parseBooleanValue(value) ?? null
     case 'number':
       return Number.parseFloat(value)
     case 'array':
@@ -94,7 +119,8 @@ function parseJsonValue(value: string): Record<string, unknown> | unknown[] | nu
 }
 
 /**
- * Parse boolean environment variable with default
+ * Parse boolean environment variable with default (an unrecognised value
+ * keeps the default)
  * @param value - String value from environment
  * @param defaultValue - Default boolean value
  * @returns Parsed boolean
@@ -104,7 +130,7 @@ export function parseBooleanEnv(value: string | undefined, defaultValue: boolean
   if (value === undefined) {
     return defaultValue
   }
-  return value === 'true' || value === '1'
+  return parseBooleanValue(value) ?? defaultValue
 }
 
 /**

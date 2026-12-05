@@ -1,3 +1,5 @@
+import { BOOLEAN_WORDS_TEXT, parseBooleanValue } from './env-parser.js'
+
 /**
  * Pure parsers for opt-in boolean settings, such as
  * `options.terminal.shiftEnterNewline` (#497, #649) and
@@ -17,24 +19,18 @@ export interface OptInBooleanParseResult {
   readonly warning: string | undefined
 }
 
-const ENV_BOOLEANS: ReadonlyMap<string, boolean> = new Map([
-  ['true', true],
-  ['1', true],
-  ['false', false],
-  ['0', false],
-])
-
 /**
- * Parse an opt-in boolean environment value. `true`/`1` and `false`/`0`
- * keep their meaning; anything else is off, with a warning naming `setting`.
+ * Parse an opt-in boolean environment value: true/1/yes/on or
+ * false/0/no/off, in any case. Anything else keeps the default (off), with
+ * a warning naming `setting`.
  * @pure
  */
 export function parseOptInBooleanEnv(setting: string, raw: string): OptInBooleanParseResult {
-  const parsed = ENV_BOOLEANS.get(raw)
+  const parsed = parseBooleanValue(raw)
   if (parsed === undefined) {
     return {
       value: false,
-      warning: `${setting}: expected true, false, 1 or 0; using false`,
+      warning: `${setting}: expected ${BOOLEAN_WORDS_TEXT}; using false`,
     }
   }
   return { value: parsed, warning: undefined }

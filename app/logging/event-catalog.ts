@@ -50,6 +50,8 @@ export const LOG_EVENT_NAMES = [
   'terminal_config_invalid',
   'connection_info_config_invalid',
   'basic_auth_hosts_config_invalid',
+  'allowed_subnets_config_invalid',
+  'env_boolean_invalid',
   'algorithm_preset_config_invalid',
   'algorithm_audit_config_invalid',
   'security_posture',

@@ -221,18 +221,36 @@ describe('hostname-resolver', () => {
   })
 
   describe('resolveAllowedTarget', () => {
-    it('returns the host unchanged, without resolving, when no subnets are set', async () => {
+    it('resolves a name once and returns it with its addresses when no subnets are set', async () => {
       const resolve = resolverReturning(TEST_IPS.PUBLIC_DNS)
 
       expect(await resolveAllowedTarget('example.com', undefined, resolve)).toEqual({
         ok: true,
-        value: { allowed: true, connectHost: 'example.com' }
+        value: { allowed: true, connectHost: 'example.com', addresses: [TEST_IPS.PUBLIC_DNS] }
       })
       expect(await resolveAllowedTarget('example.com', [], resolve)).toEqual({
         ok: true,
-        value: { allowed: true, connectHost: 'example.com' }
+        value: { allowed: true, connectHost: 'example.com', addresses: [TEST_IPS.PUBLIC_DNS] }
+      })
+      expect(resolve).toHaveBeenCalledTimes(2)
+    })
+
+    it('returns an IP literal unchanged, without resolving, when no subnets are set', async () => {
+      const resolve = resolverReturning(TEST_IPS.PUBLIC_DNS)
+
+      expect(await resolveAllowedTarget(TEST_IPS.PRIVATE_10, undefined, resolve)).toEqual({
+        ok: true,
+        value: { allowed: true, connectHost: TEST_IPS.PRIVATE_10 }
       })
       expect(resolve).not.toHaveBeenCalled()
+    })
+
+    it('fails without subnets when the name cannot be resolved', async () => {
+      const resolve = vi.fn(() => Promise.resolve({ ok: false as const, error: new Error('nope') }))
+
+      const result = await resolveAllowedTarget('example.com', undefined, resolve)
+
+      expect(result.ok).toBe(false)
     })
 
     it('returns the resolved address when every answer is allowed', async () => {

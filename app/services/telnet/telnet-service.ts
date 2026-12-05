@@ -25,6 +25,12 @@ import { TelnetConnectionPool, type TelnetConnection } from './telnet-connection
 import { TelnetNegotiator } from './telnet-negotiation.js'
 import { TelnetAuthenticator, type TelnetAuthOptions } from './telnet-auth.js'
 import { resolveAllowedTarget } from '../../ssh/hostname-resolver.js'
+import {
+  createBoundedResolver,
+  isResolverBusy,
+  replayLookup,
+  type BoundedResolver
+} from '../../ssh/bounded-resolver.js'
 import { randomUUID } from 'node:crypto'
 import { Socket as NetSocket } from 'node:net'
 import debug from 'debug'
@@ -100,7 +106,11 @@ export class TelnetServiceImpl implements TelnetProtocolService {
   private readonly pool = new TelnetConnectionPool()
   private readonly meta = new Map<ConnectionId, ConnectionMeta>()
 
-  constructor(private readonly deps: ServiceDependencies) {}
+  private readonly resolveHost: BoundedResolver
+
+  constructor(private readonly deps: ServiceDependencies) {
+    this.resolveHost = deps.resolveHost ?? createBoundedResolver()
+  }
 
   /**
    * Establish a TCP connection to the telnet server.
@@ -110,11 +120,11 @@ export class TelnetServiceImpl implements TelnetProtocolService {
    */
   async connect(config: TelnetConnectionConfig): Promise<Result<ProtocolConnection>> {
     // Enforce subnet restrictions before establishing the TCP connection
-    const subnetResult = await this.validateSubnets(config.host)
+    const subnetResult = await this.validateSubnets(config.host, config.clientKey)
     if (!subnetResult.ok) {
       return err(subnetResult.error)
     }
-    const connectHost = subnetResult.value
+    const { host: connectHost, addresses } = subnetResult.value
 
     const connectionId = createConnectionId(randomUUID())
 
@@ -142,8 +152,12 @@ export class TelnetServiceImpl implements TelnetProtocolService {
       })
 
       // connectHost is the address allowedSubnets checked; config.host stays
-      // the connection's name
-      socket.connect({ host: connectHost, port: config.port }, () => {
+      // the connection's name. A name resolved once already connects to
+      // those addresses without a second lookup.
+      const connectOptions = addresses === undefined
+        ? { host: connectHost, port: config.port }
+        : { host: connectHost, port: config.port, lookup: replayLookup(addresses) }
+      socket.connect(connectOptions, () => {
         if (settled) {
           return
         }
@@ -321,25 +335,29 @@ export class TelnetServiceImpl implements TelnetProtocolService {
   // ── Private helpers ────────────────────────────────────────────────
 
   /**
-   * Validate the target host against configured subnet restrictions.
-   * Returns the host to connect to: the host itself without restrictions,
-   * otherwise the resolved address that passed, so the socket does not
-   * resolve the name a second time.
+   * Resolve the target once, within the lookup limits, and check it against
+   * the subnet restrictions. Returns where to connect: an allowed address,
+   * an IP literal as given, or (without restrictions) the name with the
+   * addresses it resolved to, so the socket never resolves it again.
    */
-  private async validateSubnets(host: string): Promise<Result<string>> {
-    const allowedSubnets = this.deps.config.telnet?.allowedSubnets
-    if (allowedSubnets === undefined || allowedSubnets.length === 0) {
-      return ok(host)
-    }
+  private async validateSubnets(
+    host: string,
+    clientKey: string | undefined
+  ): Promise<Result<{ host: string; addresses?: string[] }>> {
+    const allowedSubnets = this.deps.config.telnet?.allowedSubnets ?? []
 
-    logger('Validating telnet connection to %s against subnet restrictions', host)
-    const validationResult = await resolveAllowedTarget(host, allowedSubnets)
+    logger('Resolving %s and checking telnet subnet restrictions', host)
+    const validationResult = await resolveAllowedTarget(
+      host,
+      allowedSubnets,
+      (hostname) => this.resolveHost(hostname, clientKey)
+    )
 
     if (validationResult.ok) {
       if (validationResult.value.allowed) {
-        const { connectHost } = validationResult.value
+        const { connectHost, addresses } = validationResult.value
         logger('Host %s (%s) passed telnet subnet validation', host, connectHost)
-        return ok(connectHost)
+        return ok(addresses === undefined ? { host: connectHost } : { host: connectHost, addresses })
       }
 
       const errorMessage = `Telnet connection to host ${host} is not permitted by subnet policy`
@@ -347,7 +365,13 @@ export class TelnetServiceImpl implements TelnetProtocolService {
       return err(new Error(errorMessage))
     }
 
+    // Detail for the server log only. Under allowedSubnets the client gets
+    // the same answer as for a forbidden address, so it cannot tell whether
+    // the name resolves; a busy refusal (no lookup made) keeps its message.
     logger('Telnet host validation failed: %s', validationResult.error.message)
+    if (allowedSubnets.length > 0 && !isResolverBusy(validationResult.error)) {
+      return err(new Error(`Telnet connection to host ${host} is not permitted by subnet policy`))
+    }
     return err(new Error(`Host validation failed: ${validationResult.error.message}`))
   }
 
@@ -381,6 +405,9 @@ export class TelnetServiceImpl implements TelnetProtocolService {
     }
     if (config.failurePattern !== undefined) {
       authOptions.failurePattern = config.failurePattern
+    }
+    if (config.onLoginResult !== undefined) {
+      authOptions.onResult = config.onLoginResult
     }
 
     return new TelnetAuthenticator(authOptions)

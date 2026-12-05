@@ -217,3 +217,31 @@ describe('JSON config block injection', () => {
     expect(JSON.parse(match![1])).toEqual({ a: 1, theming: { enabled: false } })
   })
 })
+
+const readBlock = (html: string): unknown => {
+  const match = /<script type="application\/json" id="webssh2-config">([\s\S]*?)<\/script>/.exec(html)
+  return JSON.parse(match?.[1] ?? 'undefined') as unknown
+}
+
+describe('replacement patterns in injected text', () => {
+  const PATTERNS = ['$&', '$`', "$'", '$1', '$$', '$<name>']
+  const TEMPLATE = `<head></head><body>${JSON_BLOCK}<main></main></body>`
+
+  it.each(PATTERNS)('keeps %s literal in an injected value', (pattern) => {
+    const config = { header: { text: `${pattern}SPOOFED${pattern}` }, ssh: { host: 'locked' } }
+    const html = injectConfig(TEMPLATE, config)
+    expect(readBlock(html)).toEqual(config)
+    expect(html.match(/webssh2-config/g)).toHaveLength(1)
+    expect(html.endsWith('<main></main></body>')).toBe(true)
+  })
+
+  it.each(PATTERNS)('keeps %s literal beside a theming slice', (pattern) => {
+    const html = injectConfigWithThemingString(TEMPLATE, { header: { text: pattern } }, '{"enabled":true}')
+    expect(readBlock(html)).toEqual({ header: { text: pattern }, theming: { enabled: true } })
+  })
+
+  it('inserts a base path with $ literally', () => {
+    expect(transformAssetPaths('<script src="app.js"></script>', '/a$&b/'))
+      .toBe('<script src="/a$&b/app.js"></script>')
+  })
+})

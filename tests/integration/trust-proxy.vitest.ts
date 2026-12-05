@@ -250,3 +250,24 @@ describe('http.trustProxy values the schema accepts', () => {
     expect(processConfig(defaults, fileConfig).ok).toBe(false)
   })
 })
+
+describe('a __Host- session cookie name (opt-in)', () => {
+  const HOST_NAME = '__Host-webssh2.sid'
+  const withHostName = (config: Config): void => {
+    config.session.name = HOST_NAME
+  }
+
+  it('is set with Secure, Path=/ and no Domain over HTTPS through a trusted proxy', async () => {
+    const res = await request(buildApp(true, withHostName)).get(SSH_PAGE).set(FORWARDED_HTTPS)
+    const cookies = res.headers['set-cookie'] as unknown as string[]
+    expect(cookies).toHaveLength(1)
+    expect(cookies[0]?.startsWith(`${HOST_NAME}=`)).toBe(true)
+    expect(cookieAttributes(res.headers)).toEqual(SECURE_COOKIE_ATTRIBUTES)
+  })
+
+  it('is never sent without Secure: no cookie over plain HTTP', async () => {
+    const res = await request(buildApp(true, withHostName)).get(SSH_PAGE).set('X-Forwarded-Proto', 'http')
+    expect(res.status).toBe(200)
+    expect(res.headers['set-cookie']).toBeUndefined()
+  })
+})

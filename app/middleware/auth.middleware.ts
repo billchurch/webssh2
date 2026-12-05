@@ -10,6 +10,7 @@ import { isErr } from '../utils/index.js'
 import { createNamespacedDebug } from '../logger.js'
 import { isBasicAuthTargetAllowed } from '../auth/basic-auth-target.js'
 import { parseGetRouteTarget } from '../routes/handlers/ssh-handler.js'
+import { rotateSessionForCredentials } from './session-rotation.js'
 
 type SavableSession = Record<string, unknown> & {
   save?: (callback: (err: unknown) => void) => void
@@ -87,22 +88,56 @@ export function createAuthMiddleware(config: Config): RequestHandler {
       session['authFailed'] = undefined
       session['usedBasicAuth'] = false
       session['sshCredentials'] = undefined
-    } else if (authResult.value.source === 'basicAuth' && !isRequestTargetAllowed(req, config)) {
-      withholdBasicAuth(session, res)
-    } else {
-      Object.assign(session, sessionData)
+      saveAndContinue(session, next)
+      return
     }
-
-    if (typeof session.save !== 'function') {
-      next()
+    if (authResult.value.source === 'basicAuth' && !isRequestTargetAllowed(req, config)) {
+      withholdBasicAuth(session, res)
+      saveAndContinue(session, next)
       return
     }
 
-    session.save((err: unknown) => {
-      if (err != null) {
-        debug('Session save error: %O', err)
-      }
-      next()
-    })
+    storeCredentials(req, res, next, sessionData)
   }
+}
+
+function saveAndContinue(session: SavableSession, next: NextFunction): void {
+  if (typeof session.save !== 'function') {
+    next()
+    return
+  }
+
+  session.save((err: unknown) => {
+    if (err != null) {
+      debug('Session save error: %O', err)
+    }
+    next()
+  })
+}
+
+/**
+ * Store the credentials in a session with a new id, unless the session
+ * already holds exactly these (a browser resends Basic Auth on every page
+ * load). A session id issued before login must not carry the login.
+ */
+function storeCredentials(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  sessionData: Record<string, unknown>
+): void {
+  void rotateSessionForCredentials(req, sessionData).then((rotation) => {
+    if (!rotation.ok && rotation.error === 'store-error') {
+      // Never store credentials under an id issued before login
+      res.status(HTTP.INTERNAL_SERVER_ERROR).send(HTTP.INTERNAL_ERROR_MESSAGE)
+      return
+    }
+    const session = (req as unknown as { session?: SavableSession }).session
+    if (session == null) {
+      next()
+      return
+    }
+    Object.assign(session, sessionData)
+    saveAndContinue(session, next)
+  })
 }

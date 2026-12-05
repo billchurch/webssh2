@@ -16,6 +16,38 @@ WebSSH2 supports configuration through URL query parameters, allowing you to cus
 | `headerBackground` | string | green | Header background color |
 | `env` | string | - | Environment variables for SSH session |
 
+### Credentials are not accepted in the URL
+
+A page request (`GET /ssh`, `/ssh/host/:host`, `/telnet`,
+`/telnet/host/:host`) whose query string has a `password`, `privateKey`
+or `passphrase` parameter is refused with `400` and this JSON body:
+
+```json
+{ "error": "Credentials are not accepted in the URL. Remove password, privateKey and passphrase from the link and enter them in the login form, or send them with a POST from an allowed origin (see docs/configuration/URL-PARAMETERS.md)." }
+```
+
+The parameter counts even when its value is empty, and the gateway logs a
+`policy_block` event (`reason: url_credentials`) with the parameter names
+only. A link may still name `host`, `port`, `username` and the other
+parameters above: the page then opens the login form with them filled in,
+and the user types the password.
+
+**Upgrade note (releases after 6.3.0).** Earlier releases accepted these
+parameters and the bundled client logged in on load. Any link could
+therefore log a visitor in to a host and account the link chose (login
+CSRF): a GET navigation carries no `Origin`, so the origin check that
+protects the credential POST routes
+([ADR 0001](../adr/0001-origin-allowlist-for-credential-posts.md)) cannot
+protect it. Replace such links with one of:
+
+- a link without credentials (the user types them in the form);
+- a `POST` to `/ssh` or `/ssh/host/:host` from your portal, with its origin
+  in `http.allowedPostOrigins` (see [SSO](../features/SSO.md));
+- HTTP Basic Auth on `/ssh/host/:host`, limited by
+  `ssh.basicAuthAllowedHosts`.
+
+See [ADR 0002](../adr/0002-new-features-are-opt-in.md), exception (g).
+
 ## Usage Examples
 
 ### Basic Connection
@@ -142,6 +174,7 @@ Format: `KEY:value,KEY2:value2`
 - Values cannot contain shell special characters
 - SSH server must allow variables via `AcceptEnv`
 - `env` is accepted only on a request that also carries credentials (`/ssh/host/...` with HTTP Basic Auth, or a POST login). On `/ssh` without credentials and on `/telnet` routes it is ignored, and any env vars kept from an earlier login are cleared
+- On `/ssh/host/...` pages that log in by themselves (HTTP Basic Auth, or the server-configured `user.*` credentials), `env` and the header parameters are read only when the browser says the request came from a gateway page or from the user (`Sec-Fetch-Site: same-origin` or `none`). Requests without `Sec-Fetch-Site` lose them: non-browser clients, and browsers on a gateway served over plain HTTP under a host name (browsers send Fetch Metadata only to HTTPS, `localhost` and loopback addresses). To pass `env` by URL on these pages, serve the gateway over HTTPS (or use it on `localhost`); a credential POST can still carry `env` in its body. A link on another site still opens the page and logs in, without them: a browser resends cached Basic Auth credentials on any navigation, so the link must not choose the session's environment or header text
 - If the operator sets `ssh.envAllowlist`, only listed names are forwarded
 - See [Environment Forwarding](../features/ENVIRONMENT-FORWARDING.md) for details
 
@@ -217,7 +250,7 @@ Encoded: `%23FF5733`
 ## Security Considerations
 
 1. **URL parameters are visible** in browser history and server logs
-2. **Don't pass sensitive data** via URL parameters
+2. **Credentials in the URL are refused** (`password`, `privateKey`, `passphrase`; see above)
 3. **Use POST authentication** for credentials
 4. **Configure allowlists** for environment variables
 5. **Validate all inputs** on the server side

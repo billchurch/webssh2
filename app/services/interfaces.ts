@@ -17,7 +17,9 @@ import type { SessionSlots } from './session-capacity.js'
 import type { Socket as SocketIoSocket } from 'socket.io'
 import type { Duplex } from 'node:stream'
 import type { FileService } from './sftp/file-service.js'
+import type { BoundedResolver, ConnectSocket } from '../ssh/bounded-resolver.js'
 import type { HostKeyService } from './host-key/host-key-service.js'
+import type { TelnetLoginOutcome } from './telnet/telnet-auth.js'
 
 /**
  * Authentication result
@@ -96,6 +98,11 @@ export interface SSHConfig {
    * will set up the hostVerifier callback for the connection.
    */
   socket?: SocketIoSocket
+  /**
+   * The client's address, which bounds the name lookups one client can have
+   * in progress (app/ssh/bounded-resolver.ts)
+   */
+  clientKey?: string
 }
 
 /**
@@ -356,6 +363,13 @@ export interface TelnetConnectionConfig {
   passwordPrompt?: RegExp
   failurePattern?: RegExp
   expectTimeout?: number
+  /** The client's address, for the name lookup limits (app/ssh/bounded-resolver.ts) */
+  clientKey?: string
+  /**
+   * Told when the automated login (loginPrompt set) is seen to succeed or
+   * fail. Without loginPrompt the gateway cannot tell, and it is never called.
+   */
+  onLoginResult?: (outcome: TelnetLoginOutcome) => void
 }
 
 /**
@@ -400,4 +414,14 @@ export interface ServiceDependencies {
   config: Config
   logger: Logger
   createStructuredLogger: (options?: StructuredLoggerOptions) => StructuredLogger
+  /**
+   * Bounded name resolution shared by the SSH and telnet services
+   * (app/ssh/bounded-resolver.ts); a process-wide one when not given
+   */
+  resolveHost?: BoundedResolver
+  /**
+   * Opens the TCP socket ssh2 runs over when a name was resolved already
+   * (app/ssh/bounded-resolver.ts); net.Socket#connect when not given
+   */
+  connectSocket?: ConnectSocket
 }

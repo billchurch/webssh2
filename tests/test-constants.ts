@@ -312,6 +312,28 @@ export const TEST_SUBNETS = {
   ANY_V6: '::/0' //NOSONAR
 } as const
 
+// allowedSubnets entries that do not parse (each was once read as 0.0.0.0/N
+// or matched the wrong family)
+export const TEST_MALFORMED_SUBNETS = {
+  THREE_OCTETS: '172.30.1/24', //NOSONAR
+  TWO_OCTETS: '10.0.0/8', //NOSONAR
+  ONE_OCTET: '10/8', //NOSONAR
+  PREFIX_TRAILING: '172.30.1.0/1e1', //NOSONAR
+  PREFIX_TOO_LONG: '10.0.0.0/33', //NOSONAR
+  PREFIX_EMPTY: '10.0.0.0/', //NOSONAR
+  PREFIX_NEGATIVE: '10.0.0.0/-1', //NOSONAR
+  DOUBLE_SLASH: '10.0.0.0/8/8', //NOSONAR
+  OCTET_TOO_BIG: '10.0.0.256/32', //NOSONAR
+  WILDCARD_SHORT: '10.*.*', //NOSONAR
+  WILDCARD_BAD_OCTET: '10.0.x.*', //NOSONAR
+  V6_PREFIX_TOO_LONG: '2001:db8::/129', //NOSONAR
+  NOT_AN_ADDRESS: 'example.com' //NOSONAR
+} as const
+
+// An IPv6 entry with an embedded IPv4 tail and a short prefix: an IPv6
+// rule, so it never admits an IPv4 address
+export const TEST_V6_EMBEDDED_V4_SUBNET = 'fe80::1.2.3.4/10' //NOSONAR
+
 export const TEST_IPS = {
   // IPv4 addresses
   ANY: '0.0.0.0', //NOSONAR

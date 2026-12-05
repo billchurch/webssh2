@@ -15,7 +15,7 @@ import type { Result } from '../../types/result.js'
 import type { SftpServiceError, UploadStartRequest } from './sftp-service.js'
 import type { TransferError, StartTransferParams, ManagedTransfer } from './transfer-manager.js'
 import { validateFileName, validatePath, type PathValidationOptions } from './path-validator.js'
-import { needsHomeDir } from './path-confinement.js'
+import { needsHomeDir, resolveStartPath } from './path-confinement.js'
 import {
   getMimeType,
   SFTP_DEFAULTS,
@@ -96,6 +96,11 @@ export interface OperationPathRequest {
   /** Whether to check file extension against blocked list */
   readonly checkExtension: boolean
   readonly transferId?: TransferId | undefined
+  /**
+   * A directory listing: `~` begins at the first allowed path when
+   * allowedPaths does not include the home directory
+   */
+  readonly startAtAllowedPath?: boolean
 }
 
 /**
@@ -121,8 +126,11 @@ export async function validateOperationPath(
     return err({ ...homeDir.error, transferId: request.transferId })
   }
 
+  const path = request.startAtAllowedPath === true
+    ? resolveStartPath(request.path, config.allowedPaths, homeDir.value)
+    : request.path
   return validateOperationPreconditions(
-    config, request.path, request.checkExtension, request.transferId, homeDir.value
+    config, path, request.checkExtension, request.transferId, homeDir.value
   )
 }
 
@@ -176,9 +184,26 @@ export function mapChunkUpdateError(
   transferId: TransferId
 ): SftpServiceError {
   return {
-    code: error.code === 'CHUNK_MISMATCH' ? 'SFTP_CHUNK_ERROR' : 'SFTP_INVALID_REQUEST',
+    code: chunkErrorCode(error.code),
     message: error.message,
     transferId
+  }
+}
+
+function chunkErrorCode(code: TransferError['code']): SftpServiceError['code'] {
+  switch (code) {
+    case 'CHUNK_MISMATCH':
+      return 'SFTP_CHUNK_ERROR'
+    case 'SIZE_EXCEEDED':
+      return 'SFTP_FILE_TOO_LARGE'
+    case 'TRANSFER_NOT_FOUND':
+    case 'MAX_TRANSFERS':
+    case 'INVALID_STATE':
+      return 'SFTP_INVALID_REQUEST'
+    default: {
+      const unhandled: never = code
+      return unhandled
+    }
   }
 }
 

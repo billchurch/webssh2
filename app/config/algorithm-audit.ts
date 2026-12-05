@@ -3,6 +3,7 @@
 // and the profile its negotiated algorithms are checked against (#677).
 
 import { ok, err } from '../utils/result.js'
+import { BOOLEAN_WORDS_TEXT, parseBooleanValue } from './env-parser.js'
 import type { Result } from '../types/result.js'
 import { ALGORITHM_PRESETS, getAlgorithmPreset } from './algorithm-presets.js'
 import type { AlgorithmAuditProfile } from '../types/config.js'
@@ -113,7 +114,7 @@ export function parseAlgorithmAuditProfile(raw: unknown): Result<AlgorithmAuditP
 
 /**
  * Parse the `enabled` switch: a boolean, or from the environment
- * `true`/`false` (any case).
+ * true/false, 1/0, yes/no or on/off (any case).
  * @pure
  */
 export function parseAlgorithmAuditEnabled(raw: unknown): Result<boolean, string> {
@@ -121,15 +122,12 @@ export function parseAlgorithmAuditEnabled(raw: unknown): Result<boolean, string
     return ok(raw)
   }
   if (typeof raw === 'string') {
-    const lowered = raw.trim().toLowerCase()
-    if (lowered === 'true') {
-      return ok(true)
-    }
-    if (lowered === 'false' || lowered === '') {
-      return ok(false)
+    const parsed = raw.trim() === '' ? false : parseBooleanValue(raw)
+    if (parsed !== undefined) {
+      return ok(parsed)
     }
   }
-  return err('enabled must be true or false')
+  return err(`enabled must be ${BOOLEAN_WORDS_TEXT}`)
 }
 
 function isUnset(value: unknown): boolean {
