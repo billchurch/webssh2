@@ -7,6 +7,13 @@ import type { Result } from '../types/result.js'
 import { ok, err } from '../utils/result.js'
 import { createNamespacedDebug } from '../logger.js'
 import { needsSessionRotation } from '../security/session-rotation.js'
+import type { AuthEvent } from '../auth/auth-session.js'
+import type { SshTargetDefaults } from '../validation/ssh-target.js'
+import {
+  applyAuthEvent,
+  authSessionFields,
+  previewAuthEvent
+} from '../auth/auth-session-adapter.js'
 
 const debug = createNamespacedDebug('middleware:session-rotation')
 
@@ -56,4 +63,30 @@ export function rotateSessionForCredentials(
       resolve(ok(true))
     })
   })
+}
+
+/**
+ * Store a login an HTTP route received (Basic Auth or a POST) in a session
+ * with a new id, unless the session already holds exactly these
+ * credentials. A session id issued before login must not carry the login.
+ * @returns false when the session could not be given a new id; nothing was
+ *   stored then, and the caller answers with a server error
+ */
+export async function storeLoginInSession(
+  req: Request,
+  event: AuthEvent,
+  defaults: SshTargetDefaults
+): Promise<boolean> {
+  const current = (req as unknown as SessionRequest).session
+  const incoming = authSessionFields(previewAuthEvent(current, event, defaults))
+  const rotation = await rotateSessionForCredentials(req, incoming)
+  if (!rotation.ok && rotation.error === 'store-error') {
+    return false
+  }
+  // Regeneration replaced req.session with the new, empty session
+  const session = (req as unknown as SessionRequest).session
+  if (session !== undefined) {
+    applyAuthEvent(session, event, defaults)
+  }
+  return true
 }

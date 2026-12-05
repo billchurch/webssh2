@@ -14,6 +14,8 @@ import type { Config, ThemingConfig } from './types/config.js'
 import { getConfig } from './config.js'
 import { getClientPublicPath } from './client-path.js'
 import { isWellFormedSocketToken, issueSocketToken } from './security/socket-token.js'
+import { resolveAuth } from './auth/auth-session.js'
+import { readAuthState } from './auth/auth-session-adapter.js'
 
 const debug = createNamespacedDebug('connectionHandler')
 
@@ -41,16 +43,6 @@ export function setHandlerThemingConfig(cfg: ThemingConfig | undefined): void {
  */
 export function resetHandlerThemingConfigForTests(): void {
   loadedTheming = null
-}
-
-/**
- * Check if session has any type of credentials (Basic Auth or POST)
- */
-function hasSessionCredentials(session: Sess): boolean {
-  return Boolean(
-    session.sshCredentials != null &&
-    (session.usedBasicAuth === true || session.authMethod === 'POST'),
-  )
 }
 
 function buildSocketConfig(
@@ -116,30 +108,35 @@ function buildTermConfig(cfg: Config, isTelnet: boolean): Record<string, unknown
   return { ssh: { sshterm: cfg.ssh.term } }
 }
 
+/**
+ * The stored login the page connects with on load, as the socket will
+ * resolve it (app/auth/auth-session.ts). Only its target reaches the page;
+ * the credentials stay in the session.
+ */
 function buildSshCredentials(
   session: Sess | undefined,
   req: Request & { sessionID?: string },
-  defaultTerm: string,
+  cfg: Config,
 ): Record<string, unknown> {
-  if (session == null || !hasSessionCredentials(session) || session.sshCredentials == null) {
+  const resolution = resolveAuth(readAuthState(session, cfg), cfg)
+  if (resolution.method === 'manual') {
     return {}
   }
-  const creds = session.sshCredentials
+  const { target } = resolution.login
   const sshFragment: Record<string, unknown> = {
-    host: creds.host,
-    port: creds.port,
+    host: target.host,
+    port: target.port,
   }
-  // Session term > config.ssh.term > nothing (#572)
-  const term = creds.term == null || creds.term === '' ? defaultTerm : creds.term
-  if (term !== '') {
-    sshFragment['sshterm'] = term
+  // Session term > config.ssh.term > nothing (#572); the stored term is
+  // config.ssh.term when the login was stored without one
+  if (target.term !== '') {
+    sshFragment['sshterm'] = target.term
   }
-  const authType = session.usedBasicAuth === true ? 'Basic Auth' : (session.authMethod ?? 'Unknown')
   debug('Session-only auth enabled - credentials remain server-side: %O', {
-    authType,
-    host: creds.host,
-    port: creds.port,
-    term: creds.term,
+    authType: resolution.method === 'basicAuth' ? 'Basic Auth' : 'POST',
+    host: target.host,
+    port: target.port,
+    term: target.term,
     sessionId: req.sessionID,
     hasCredentials: true,
   })
@@ -277,7 +274,7 @@ export function buildTempConfig(
   // Session credentials are SSH-only: a telnet page never auto-connects
   // with them, nor takes the stored SSH target
   if (!isTelnet) {
-    Object.assign(tempConfig, buildSshCredentials(req.session, req, cfg.ssh.term))
+    Object.assign(tempConfig, buildSshCredentials(req.session, req, cfg))
   }
   Object.assign(tempConfig, buildHeaderConfig(cfg, opts?.headerOverride))
   Object.assign(tempConfig, buildTerminalConfig(cfg))

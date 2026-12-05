@@ -6,7 +6,7 @@ import basicAuth from 'basic-auth'
 import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug, logCspViolation } from '../logger.js'
 import { createAuthMiddleware, createPostOriginGuards } from '../middleware/index.js'
-import { rotateSessionForCredentials } from '../middleware/session-rotation.js'
+import { storeLoginInSession } from '../middleware/session-rotation.js'
 import {
   createSameOriginGuard,
   createUrlCredentialGuard
@@ -18,21 +18,28 @@ import {
 } from '../auth/auth-utils.js'
 import { HTTP } from '../constants/index.js'
 import type { Config } from '../types/config.js'
-import { evaluateAuthMethodPolicy } from '../auth/auth-method-policy.js'
+import { evaluateAuthMethodPolicy, hasUsableCredential } from '../auth/auth-method-policy.js'
 import {
   CONFIG_CREDENTIALS_TARGET_ERROR,
-  isConfigCredentialSource,
   isConfiguredSshTarget
 } from '../middleware/auth-processor.js'
+import type { AuthEvent, StoredLogin } from '../auth/auth-session.js'
+import {
+  persistRequestAuthEvent,
+  readAuthState,
+  resetAuthSession
+} from '../auth/auth-session-adapter.js'
+import type {
+  SocketSessionRequest,
+  SocketSessionWriteDeps
+} from '../socket/adapters/socket-session-write.js'
 
 // Import pure handlers
 import {
-  parseSessionCredentials,
   parseGetRouteTarget,
   processPostAuthRequest,
-  createAuthSessionUpdates,
-  processReauthRequest,
-  processClearCredentialsRequest,
+  CLEAR_CREDENTIALS_RESPONSE,
+  REAUTH_REDIRECT_PATH,
   hasOnlyConfiguredTargetFields,
   sanitizeCredentialsForLogging
 } from './handlers/ssh-handler.js'
@@ -57,6 +64,14 @@ type ExpressRequest = Request & {
   sessionID: string
 }
 
+const sessionWriteDeps: SocketSessionWriteDeps = {
+  onError: (stage, error) => {
+    if (stage !== 'missing') {
+      debug('Session %s error: %O', stage, error)
+    }
+  }
+}
+
 const headerValue = (value: string | string[] | undefined): string | undefined =>
   Array.isArray(value) ? value[0] : value
 
@@ -65,22 +80,15 @@ const logInvalidTerm = (): void => {
   debug('Ignoring invalid sshterm, using config.ssh.term')
 }
 
-function updateSessionCredentials(
-  session: AuthSession & Record<string, unknown>,
-  connection: SshTarget
-): void {
-  const existing = session.sshCredentials
-  if (existing == null) {
-    return
+/**
+ * Why the session's stored login can't log in, or null when it can: there
+ * is none, or it has no password or private key
+ */
+const storedLoginError = (login: StoredLogin | null): string | null => {
+  if (login === null) {
+    return 'Missing SSH credentials in session'
   }
-
-  session.sshCredentials = {
-    ...existing,
-    host: connection.host,
-    port: connection.port,
-    term: connection.term
-  }
-  debug('Updated session credentials with host/port/term from URL')
+  return hasUsableCredential(login.credentials) ? null : 'Either password or private key required'
 }
 
 interface ServeClientOptions {
@@ -181,19 +189,20 @@ async function handleSshGetRoute(
   }
   const routeRequest = extractRouteRequest(expressReq)
 
-  const credentialResult = parseSessionCredentials(routeRequest.session.sshCredentials)
-  if (!credentialResult.ok) {
+  const login = readAuthState(expressReq.session, config).login
+  const loginError = storedLoginError(login)
+  if (login === null || loginError !== null) {
     applyRouteResponse({
       status: HTTP.UNAUTHORIZED,
       headers: { [HTTP.AUTHENTICATE]: HTTP.REALM },
-      data: { error: credentialResult.error.message }
+      data: { error: loginError }
     }, res)
     return
   }
 
   const policyResult = evaluateAuthMethodPolicy(config.ssh.allowedAuthMethods, {
-    password: credentialResult.value.password,
-    privateKey: credentialResult.value.privateKey
+    password: login.credentials.password,
+    privateKey: login.credentials.privateKey
   })
 
   if (!policyResult.ok) {
@@ -220,7 +229,7 @@ async function handleSshGetRoute(
   }
 
   if (
-    isConfigCredentialSource(routeRequest.session.sshCredentials) &&
+    login.source === 'config' &&
     !isConfiguredSshTarget(config, connectionResult.value.host, connectionResult.value.port)
   ) {
     debug('Blocking SSH GET: server-configured credentials requested for a non-configured target')
@@ -233,10 +242,27 @@ async function handleSshGetRoute(
 
   debug(
     'SSH credentials validated (policy check only), serving client:',
-    sanitizeCredentialsForLogging(credentialResult.value, connectionResult.value)
+    sanitizeCredentialsForLogging(login.credentials, connectionResult.value)
   )
 
-  updateSessionCredentials(expressReq.session, connectionResult.value)
+  // Reloaded first, so a failure a socket recorded since the auth
+  // middleware saved is kept
+  const targetWrite = await persistRequestAuthEvent(
+    expressReq,
+    { type: 'targetChosen', target: connectionResult.value },
+    config,
+    sessionWriteDeps
+  )
+  if (targetWrite === 'missing' || targetWrite === 'store-error') {
+    // The stored login can't be pointed at this target, so this page must
+    // not connect with it
+    applyRouteResponse({
+      status: HTTP.INTERNAL_SERVER_ERROR,
+      data: { error: HTTP.INTERNAL_ERROR_MESSAGE }
+    }, res)
+    return
+  }
+  debug('Updated session credentials with host/port/term from URL')
   // This page logs in by itself, and a browser resends cached Basic Auth on
   // any navigation, so a link on another site could pick its env vars and
   // header. They are read from the query only when the browser says the
@@ -347,20 +373,19 @@ async function handlePostAuthRoute(
 
   // Create and apply session updates, in a session with a new id unless it
   // already holds exactly these credentials
-  const sessionUpdates = createAuthSessionUpdates(
-    authResult.value.credentials,
-    authResult.value.connection,
-    usesConfigCredentials ? 'config' : undefined
-  )
-  const rotation = await rotateSessionForCredentials(expressReq, sessionUpdates)
-  if (!rotation.ok && rotation.error === 'store-error') {
+  const posted: AuthEvent = {
+    type: 'credentialsPosted',
+    credentials: authResult.value.credentials,
+    target: authResult.value.connection,
+    source: usesConfigCredentials ? 'config' : 'client'
+  }
+  if (!(await storeLoginInSession(expressReq, posted, config))) {
     applyRouteResponse({
       status: HTTP.INTERNAL_SERVER_ERROR,
       data: { error: HTTP.INTERNAL_ERROR_MESSAGE }
     }, res)
     return
   }
-  Object.assign(expressReq.session, sessionUpdates)
 
   // Log sanitized data
   const sanitized = sanitizeCredentialsForLogging(
@@ -476,32 +501,30 @@ export function createRoutesV2(config: Config): Router {
     const expressReq = req as unknown as ExpressRequest
     debug('Clearing SSH credentials from session')
 
-    const result = processClearCredentialsRequest(expressReq.session)
-    if (!result.ok) {
-      res.status(HTTP.INTERNAL_SERVER_ERROR).json({ error: result.error.message })
-      return
-    }
-
-    const session = expressReq.session as unknown as Record<string, unknown>
-    for (const key of result.value.keysToRemove) {
-      Reflect.deleteProperty(session, key)
-    }
-
-    applyRouteResponse(result.value.response, res)
+    resetAuthSession(expressReq.session, config)
+    applyRouteResponse(CLEAR_CREDENTIALS_RESPONSE, res)
   })
 
   /**
    * Force reconnect route
    */
-  router.get('/force-reconnect', (req: Request, res: Response) => {
-    const expressReq = req as unknown as ExpressRequest
-    
-    // Clear credentials using session cleaner
-    const session = expressReq.session as unknown as Record<string, unknown>
-    Reflect.deleteProperty(session, 'sshCredentials')
-    
+  router.get('/force-reconnect', asyncRouteHandler(async (req: Request, res: Response) => {
+    // Drops the stored login; a recorded failure stays, so a cached Basic
+    // Auth header still can't refill it. Reloaded first, so a failure a
+    // socket recorded during this request is kept.
+    const write = await persistRequestAuthEvent(
+      req as unknown as SocketSessionRequest,
+      { type: 'cleared' },
+      config,
+      sessionWriteDeps
+    )
+    if (write === 'store-error') {
+      res.status(HTTP.INTERNAL_SERVER_ERROR).send(HTTP.INTERNAL_ERROR_MESSAGE)
+      return
+    }
+    // 'missing': the store holds no such session, so nothing to clear
     res.status(HTTP.UNAUTHORIZED).send(HTTP.AUTH_REQUIRED)
-  })
+  }))
 
   /**
    * Re-authentication route
@@ -510,17 +533,10 @@ export function createRoutesV2(config: Config): Router {
     const expressReq = req as unknown as ExpressRequest
     debug('GET /reauth - Clearing session and forcing re-authentication')
     
-    // Process reauth request with pure handler
-    const { keysToRemove, redirectPath } = processReauthRequest(expressReq.session)
-    
-    // Clear session keys
-    const session = expressReq.session as unknown as Record<string, unknown>
-    for (const key of keysToRemove) {
-      Reflect.deleteProperty(session, key)
-    }
-    
-    // Redirect to login
-    res.redirect(redirectPath)
+    // The whole auth state goes, and the env vars with it, so they don't
+    // carry over to the next user of the session
+    resetAuthSession(expressReq.session, config)
+    res.redirect(REAUTH_REDIRECT_PATH)
   })
 
   // Error handler must come after the routes so it receives their errors

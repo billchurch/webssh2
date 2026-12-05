@@ -175,6 +175,9 @@ export const TEST_SSH: TestSSHConstants = {
   }
 } as const
 
+/** An SSH target other than TEST_SSH.HOST, for tests of which targets a login may reach */
+export const TEST_SSH_OTHER_HOST = 'other.example.com'
+
 export const TEST_NETWORK = {
   LOOPBACK_IP: '127.0.0.1', //NOSONAR
   CLIENT_CONTEXT_IP: '198.51.100.1', //NOSONAR

@@ -5,7 +5,13 @@ import type { Config } from '../types/config.js'
 import type { Result } from '../types/result.js'
 import { ok, err } from '../utils/index.js'
 import escape from 'validator/lib/escape.js'
-import { parseCredentials, type Credentials } from '../validation/ssh-target.js'
+import {
+  parseCredentials,
+  parseSshTarget,
+  type Credentials,
+  type SshTarget
+} from '../validation/ssh-target.js'
+import type { AuthEvent } from '../auth/auth-session.js'
 
 /**
  * Authentication result with credentials and metadata
@@ -201,41 +207,25 @@ export function processAuthentication(
 }
 
 /**
- * Create session data from authentication result
+ * The configured target (ssh.host/ssh.port) Basic Auth credentials are
+ * stored with, or null when no ssh.host is set and the GET route names it
  * Pure function - no side effects
- *
- * @param authResult - Authentication result
- * @param config - Application configuration for SSH host/port
- * @returns Session data object
  */
-export function createSessionData(
-  authResult: AuthResult,
-  config: Config
-): Record<string, unknown> {
-  const sessionData: Record<string, unknown> = {
-    sshCredentials: {
-      username: authResult.credentials.username,
-      host: config.ssh.host,
-      port: config.ssh.port,
-      // Marks server-configured credentials so they stay pinned to ssh.host/ssh.port
-      ...(authResult.source === 'config' ? { credentialSource: 'config' } : {})
-    },
-    usedBasicAuth: authResult.usedBasicAuth
+export function configuredSshTarget(config: Config): SshTarget | null {
+  const target = parseSshTarget({ host: config.ssh.host, port: config.ssh.port }, config)
+  return target.ok ? target.value : null
+}
+
+/**
+ * The auth session event for credentials the auth middleware accepted:
+ * Basic Auth, or the server-configured user.* credentials
+ * Pure function - no side effects
+ */
+export function basicAuthReceivedEvent(authResult: AuthResult, config: Config): AuthEvent {
+  return {
+    type: 'basicAuthReceived',
+    credentials: authResult.credentials,
+    source: authResult.source === 'config' ? 'config' : 'client',
+    target: configuredSshTarget(config)
   }
-
-  const creds = sessionData['sshCredentials'] as Record<string, unknown>
-
-  if (authResult.credentials.password !== undefined) {
-    creds['password'] = authResult.credentials.password
-  }
-
-  if (authResult.credentials.privateKey !== undefined) {
-    creds['privateKey'] = authResult.credentials.privateKey
-  }
-
-  if (authResult.credentials.passphrase !== undefined) {
-    creds['passphrase'] = authResult.credentials.passphrase
-  }
-
-  return sessionData
 }

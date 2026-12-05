@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildTempConfig } from '../../../app/connectionHandler.js'
 import type { Config } from '../../../app/types/config.js'
-import { TEST_SSH } from '../../test-constants.js'
+import { TEST_PASSWORD, TEST_SSH, TEST_USERNAME } from '../../test-constants.js'
 import { makeReq, defaultConfig, type TestReq } from './injection-test-helpers.js'
 
 const CONFIGURED_TERM = 'xterm-256color'
@@ -24,7 +24,13 @@ function manualReq(): TestReq {
 function sessionReq(term: string | undefined): TestReq {
   const req = makeReq()
   req.session = {
-    sshCredentials: { host: TEST_SSH.HOST, port: TEST_SSH.PORT, term },
+    sshCredentials: {
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD,
+      host: TEST_SSH.HOST,
+      port: TEST_SSH.PORT,
+      term
+    },
     usedBasicAuth: false,
     authMethod: 'POST'
   } as TestReq['session']

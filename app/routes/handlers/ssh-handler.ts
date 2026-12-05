@@ -10,7 +10,6 @@ import { HEADERS, HTTP } from '../../constants/index.js'
 import { isConfiguredSshTarget } from '../../middleware/auth-processor.js'
 import { hasUsableCredential } from '../../auth/auth-method-policy.js'
 import {
-  INVALID_CREDENTIALS_MESSAGE,
   parseCredentials,
   parseSshTarget,
   type Credentials,
@@ -35,26 +34,6 @@ export interface SshRouteResponse {
 
 /** HTTP 400 body for POST credentials that are missing or malformed */
 export const POST_CREDENTIALS_ERROR = 'Missing required fields: username and password'
-
-/**
- * Parse the credentials an earlier request stored in the session (Basic Auth
- * or server-configured). The session is storage, not a typed value, so it is
- * parsed when read, and must carry a password or a private key.
- */
-export const parseSessionCredentials = (stored: unknown): Result<Credentials> => {
-  if (stored === undefined || stored === null) {
-    return { ok: false, error: new Error('Missing SSH credentials in session') }
-  }
-
-  const parsed = parseCredentials(stored)
-  if (!parsed.ok) {
-    return { ok: false, error: new Error(INVALID_CREDENTIALS_MESSAGE) }
-  }
-  if (!hasUsableCredential(parsed.value)) {
-    return { ok: false, error: new Error('Either password or private key required') }
-  }
-  return parsed
-}
 
 /**
  * Parse the target of a GET /ssh/host route: the URL host (or config.ssh.host
@@ -166,85 +145,19 @@ const toPortNumber = (value: unknown): number | undefined => {
   return undefined
 }
 
-/**
- * Create session updates from successful authentication
- */
-export const createAuthSessionUpdates = (
-  credentials: Credentials,
-  connection: SshTarget,
-  credentialSource?: 'config'
-): Record<string, unknown> => {
-  return {
-    sshCredentials: {
-      ...credentials,
-      host: connection.host,
-      port: connection.port,
-      term: connection.term,
-      ...(credentialSource === undefined ? {} : { credentialSource })
-    },
-    sshHost: connection.host,
-    sshPort: connection.port,
-    sshterm: connection.term,
-    authMethod: 'POST'
-  }
-}
+/** Where /reauth sends the browser after clearing the session's auth state */
+export const REAUTH_REDIRECT_PATH = '/ssh'
 
 /**
- * Process re-authentication request
+ * The response to /clear-credentials. It asks the browser to drop cached
+ * Basic credentials, so the next /ssh/host/ visit cannot restore the session
+ * without a new login. The route clears the session's auth state itself.
  */
-export const processReauthRequest = (
-  session: AuthSession
-): { keysToRemove: string[], redirectPath: string } => {
-  const standardKeys = [
-    'sshCredentials',
-    'privateKey', 
-    'passphrase',
-    'username',
-    'userpassword',
-    'sshhost',
-    'sshport',
-    'sshterm'
-  ]
-
-  // Find any additional auth-related keys
-  const sessionKeys = Object.keys(session)
-  const authRelatedKeys = sessionKeys.filter(key => 
-    key.toLowerCase().includes('auth') || 
-    key.toLowerCase().includes('ssh')
-  )
-
-  const allKeysToRemove = [...new Set([...standardKeys, ...authRelatedKeys])]
-
-  return {
-    keysToRemove: allKeysToRemove,
-    redirectPath: '/ssh'
-  }
-}
-
-/**
- * Process clear-credentials request
- * Selects the same keys as re-authentication plus the session env vars.
- * The response asks the browser to drop cached Basic credentials, so the
- * next /ssh/host/ visit cannot restore the session without a new login.
- * The caller removes the keys from the session and sends the response.
- */
-export const processClearCredentialsRequest = (
-  session: AuthSession
-): Result<{ keysToRemove: string[], response: SshRouteResponse }> => {
-  const { keysToRemove } = processReauthRequest(session)
-
-  return {
-    ok: true,
-    value: {
-      keysToRemove: [...new Set([...keysToRemove, 'envVars'])],
-      response: {
-        status: HTTP.OK,
-        headers: { [HEADERS.CLEAR_SITE_DATA]: HTTP.CLEAR_SITE_DATA_COOKIES },
-        data: { message: HTTP.CREDENTIALS_CLEARED }
-      }
-    }
-  }
-}
+export const CLEAR_CREDENTIALS_RESPONSE: SshRouteResponse = Object.freeze({
+  status: HTTP.OK,
+  headers: { [HEADERS.CLEAR_SITE_DATA]: HTTP.CLEAR_SITE_DATA_COOKIES },
+  data: { message: HTTP.CREDENTIALS_CLEARED }
+})
 
 /**
  * Create sanitized credentials for logging
