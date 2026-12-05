@@ -8,6 +8,7 @@ import {
   normalizeHostName,
   preferStoredHostKeyTypes,
 } from '../../../../app/services/host-key/host-key-decision.js'
+import { TEST_IPS } from '../../../test-constants.js'
 
 // Deterministic test data, not real SSH keys
 const KEY_ED25519 = 'AAAAC3NzaC1lZDI1NTE5AAAAIHVKcNtf2JfGHbMHOiT6VNBBpJIxMZpL'
@@ -85,8 +86,8 @@ describe('hostKeyType', () => {
 describe('normalizeHostName', () => {
   it('ignores ASCII case, IPv6 brackets and a trailing dot', () => {
     expect(normalizeHostName('Server1.Example.COM.')).toBe('server1.example.com')
-    expect(normalizeHostName('[fe80::1]')).toBe('fe80::1')
-    expect(normalizeHostName('FE80::A')).toBe('fe80::a')
+    expect(normalizeHostName(`[${TEST_IPS.LINK_LOCAL_V6}]`)).toBe(TEST_IPS.LINK_LOCAL_V6)
+    expect(normalizeHostName(TEST_IPS.LINK_LOCAL_V6_ALT_UPPER)).toBe(TEST_IPS.LINK_LOCAL_V6_ALT)
     expect(normalizeHostName('server1.example.com')).toBe('server1.example.com')
   })
 })
