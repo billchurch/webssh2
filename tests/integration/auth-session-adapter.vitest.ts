@@ -139,8 +139,10 @@ describe('auth session adapter: HTTP writes', () => {
     const h = startHarness()
     const app = h.app
 
-    for (let i = 0; i < 3; i++) {
-      const res = await request(app).get('/ssh/force-reconnect').expect(401)
+    const responses = await Promise.all(
+      [1, 2, 3].map(() => request(app).get('/ssh/force-reconnect').expect(401))
+    )
+    for (const res of responses) {
       expect(res.headers['set-cookie']).toBeUndefined()
     }
     expect(h.store.stats().provisional.count).toBe(0)
