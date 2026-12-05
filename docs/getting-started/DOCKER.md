@@ -34,6 +34,8 @@ Images are published to both GitHub Container Registry and Docker Hub; the examp
 
 All tags reference the same multi-architecture manifest (`linux/amd64` and `linux/arm64`) and use the Node 22 Alpine runtime.
 
+Images are signed with cosign and carry build provenance. To check an image before you deploy it, and pin the digest you checked, see [Verifying releases](../security/verifying-releases.md).
+
 ## Building Custom Image
 
 ### Basic Build

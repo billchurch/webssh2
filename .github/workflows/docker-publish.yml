@@ -358,9 +358,12 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     environment: release
+    # id-token and attestations sign and attest the pushed index (ADR 0014).
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download digests
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
@@ -486,3 +489,25 @@ jobs:
           ${MARKER}
           "
           gh release edit "$RELEASE_TAG" --notes "${CURRENT_BODY}${DOCKER_SECTION}"
+
+      # Only the local signing action, from the ref this workflow runs on.
+      - name: Check out the signing action
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      # Last, so a signing failure fails the job without skipping the steps
+      # above (ADR 0014).
+      - name: Sign and attest (Docker Hub)
+        uses: ./.github/actions/sign-image
+        with:
+          image: docker.io/billchurch/webssh2
+          subject-name: index.docker.io/billchurch/webssh2
+          tag: ${{ steps.meta.outputs.version }}
+
+      - name: Sign and attest (GHCR)
+        uses: ./.github/actions/sign-image
+        with:
+          image: ghcr.io/billchurch/webssh2
+          tag: ${{ steps.meta.outputs.version }}

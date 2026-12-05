@@ -1,0 +1,37 @@
+# ADR 0014: Releases are signed keyless and carry build provenance
+
+- **Status:** Accepted
+- **Date:** 2026-12-05
+- **Issue/PR:** [#691](https://github.com/billchurch/webssh2/issues/691), [#711](https://github.com/billchurch/webssh2/pull/711)
+
+Release images are rebuilt in place under the same tags (ADR 0009), and the
+tarball's `.sha256` is uploaded by the job that uploads the tarball, so
+neither let a user tell our build from a substitute. Each job that publishes
+now signs what it published, with a short-lived Sigstore certificate issued
+for the workflow's GitHub OIDC token:
+
+- The `merge` job of `docker-publish.yml` and the `rebuild-merge` job of
+  `rebuild-release-tags.yml` sign each registry's multi-arch **index digest**
+  with `cosign sign` (stored in the registry) and attest SLSA build
+  provenance for it with `actions/attest-build-provenance`, pushed to the
+  registry as well as GitHub's attestation store. Subjects are
+  `index.docker.io/billchurch/webssh2` and `ghcr.io/billchurch/webssh2`.
+  Both jobs call one local action, `.github/actions/sign-image`, as their
+  last steps: the tags have already moved by then, so a signing failure
+  fails the run (rerun the job to sign) without skipping the release notes
+  or the sha-tag check.
+- The `upload-assets` job of `release-please.yml` attests the tarball and
+  uploads the bundle as `webssh2-X.Y.Z.tar.gz.sigstore.json`.
+
+Only the publishing jobs get `id-token: write` and `attestations: write`; the
+build jobs, which run the project's toolchain, get neither. An in-place
+rebuild signs its new digest under its own workflow identity, so
+verification accepts `docker-publish.yml` and `rebuild-release-tags.yml` on
+`refs/tags/webssh2-server-v*` or `refs/heads/main`. The commands are in
+[Verifying releases](../security/verifying-releases.md).
+
+**Considered options:** a long-lived cosign key (a secret to guard and
+rotate, and a stolen key signs anything); attestations alone (no cosign
+signature for policy tools that check only that, such as Kyverno or
+Connaisseur setups); cosign alone (no provenance naming the commit and
+workflow). Chosen: both, keyless.

@@ -79,8 +79,11 @@ jobs:
   upload-assets:
     needs: [release-please, build-artifact]
     runs-on: ubuntu-latest
+    # id-token and attestations attest the tarball's provenance (ADR 0014).
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download release artifact
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
@@ -88,11 +91,8 @@ jobs:
           name: release-artifact
           path: release-artifacts
 
-      # Upload tarball and checksum to GitHub release
-      - name: Upload release assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+      - name: Locate release artifact
+        id: artifact
         run: |
           set -eu
           tarball_path=$(find release-artifacts -maxdepth 1 -name 'webssh2-*.tar.gz' -print -quit)
@@ -100,13 +100,32 @@ jobs:
             echo 'tarball not found' >&2
             exit 1
           fi
-          checksum_path="${tarball_path}.sha256"
-          if [ ! -f "$checksum_path" ]; then
+          if [ ! -f "${tarball_path}.sha256" ]; then
             echo 'checksum file not found' >&2
             exit 1
           fi
-          gh release upload "$RELEASE_TAG" "$tarball_path" "$checksum_path" \
-            --repo "$GITHUB_REPOSITORY" --clobber
+          echo "tarball=${tarball_path}" >> "$GITHUB_OUTPUT"
+
+      # Signed SLSA provenance for the tarball; the certificate names this
+      # workflow, so a substituted asset fails verification.
+      - name: Attest provenance
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.artifact.outputs.tarball }}
+
+      # Upload the tarball, its checksum and its Sigstore bundle to the release
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
+          TARBALL: ${{ steps.artifact.outputs.tarball }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -eu
+          cp "$BUNDLE" "${TARBALL}.sigstore.json"
+          gh release upload "$RELEASE_TAG" "$TARBALL" "${TARBALL}.sha256" \
+            "${TARBALL}.sigstore.json" --repo "$GITHUB_REPOSITORY" --clobber
 
       # docker-publish.yml listens for release:published and fires automatically
       # because the release above was created via the App token (not GITHUB_TOKEN).

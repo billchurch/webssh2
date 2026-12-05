@@ -357,9 +357,12 @@ jobs:
     needs: [guard, rebuild-build]
     if: needs.guard.outputs.proceed == 'true'
     environment: release
+    # id-token and attestations sign and attest the new index (ADR 0014).
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     env:
       RELEASE_TAG: ${{ needs.guard.outputs.release_tag }}
       RELEASE_SHA: ${{ needs.guard.outputs.release_sha }}
@@ -464,6 +467,31 @@ jobs:
           current=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
           notes=$(printf '%s\n\n%s\n' "${current}" "${body}")
           gh release edit "$RELEASE_TAG" --notes "${notes}"
+
+      # Only the local signing action, from the ref this workflow runs on.
+      - name: Check out the signing action
+        if: env.SIMULATE != 'true'
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      # Last, so a signing failure fails the job without skipping the steps
+      # above (ADR 0014).
+      - name: Sign and attest (Docker Hub)
+        if: env.SIMULATE != 'true'
+        uses: ./.github/actions/sign-image
+        with:
+          image: docker.io/billchurch/webssh2
+          subject-name: index.docker.io/billchurch/webssh2
+          tag: ${{ steps.semver.outputs.full }}
+
+      - name: Sign and attest (GHCR)
+        if: env.SIMULATE != 'true'
+        uses: ./.github/actions/sign-image
+        with:
+          image: ghcr.io/billchurch/webssh2
+          tag: ${{ steps.semver.outputs.full }}
 
       - name: Simulate (dry-run) summary
         if: env.SIMULATE == 'true'

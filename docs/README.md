@@ -40,6 +40,7 @@ Explore WebSSH2 capabilities:
 ### 🔒 Security
 
 - **[Security Policy](../SECURITY.md)** - Reporting vulnerabilities and the default security posture
+- **[Verifying Releases](./security/verifying-releases.md)** - Check image signatures and the build provenance of images and release tarballs
 - **[Post-quantum Readiness](./security/post-quantum.md)** - NSA's post-quantum advisory applied to WebSSH2: TLS profiles, SSH presets and the roadmap
 
 ### 🔌 API Reference

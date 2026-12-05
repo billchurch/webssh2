@@ -431,6 +431,15 @@ restart. Run the server under a supervisor that restarts it: a Docker or
 Compose restart policy (`--restart unless-stopped`), systemd `Restart=always`,
 or a Kubernetes Deployment.
 
+## Release signing and provenance
+
+Images on Docker Hub and GHCR are signed with cosign (keyless, GitHub OIDC)
+and carry SLSA build provenance, and so does the release tarball, whose
+Sigstore bundle is a release asset. The `.sha256` asset only detects
+corruption. To check an image or tarball before you deploy it, see
+[Verifying releases](docs/security/verifying-releases.md); the design is
+[ADR 0014](docs/adr/0014-keyless-signatures-and-provenance-for-releases.md).
+
 ## Client bundle provenance
 
 The browser client is built from source in this repository, in the same
