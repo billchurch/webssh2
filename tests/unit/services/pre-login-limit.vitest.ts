@@ -24,6 +24,12 @@ const wsTransport = (): { socket: { _receiver: { _maxPayload: number } } } => ({
   socket: { _receiver: { _maxPayload: FULL } }
 })
 
+/** A polling transport as Engine.IO 6.6.13 builds it: its limits in its own `opts` */
+const pollingWithOpts = (): { name: string; opts: { maxHttpBufferSize: number; maxBufferedChunks: number } } => ({
+  name: 'polling',
+  opts: { maxHttpBufferSize: FULL, maxBufferedChunks: 10_000 }
+})
+
 class FakeConnection extends EventEmitter {
   readonly close = vi.fn()
   constructor(public transport: unknown) {
@@ -54,11 +60,6 @@ describe('limitTransport', () => {
 })
 
 describe('limitTransport on Engine.IO 6.6.13 transports', () => {
-  const pollingWithOpts = (): { name: string; opts: { maxHttpBufferSize: number; maxBufferedChunks: number } } => ({
-    name: 'polling',
-    opts: { maxHttpBufferSize: FULL, maxBufferedChunks: 10_000 }
-  })
-
   it("sets a polling transport's own options: body size and buffered reads", () => {
     const polling = pollingWithOpts()
     expect(limitTransport(polling, SMALL, 256)).toBe(true)
