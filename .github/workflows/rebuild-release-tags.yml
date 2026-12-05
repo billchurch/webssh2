@@ -36,9 +36,16 @@ jobs:
       new_digest: ${{ steps.extract.outputs.new_digest }}
       release_tag: ${{ steps.release.outputs.tag }}
       release_sha: ${{ steps.release.outputs.sha }}
-    # NOTE: workflow_dispatch intentionally bypasses ALLOW_AUTO_REBUILD so operators
-    # retain a manual rebuild path even when the kill-switch is set to 'false'.
-    # Only users with write access can dispatch; the branch is still protected.
+    # NOTE: workflow_dispatch bypasses only the bot-actor checks and the
+    # ALLOW_AUTO_REBUILD kill switch, so operators keep a manual rebuild path
+    # (base digest PRs are merged by a person since
+    # https://github.com/billchurch/webssh2/issues/688). A dispatch from any
+    # ref but main fails. The signed-commit and digest-only-diff checks judge
+    # the triggering commit, so they run on workflow_run only; a dispatch takes
+    # nothing from main but the BASE_IMAGE value, which must match the strict
+    # pattern on both paths (here and again before the overlay). The defer
+    # window applies to both. The publishing jobs run in the `release`
+    # environment.
     if: >-
       (
         github.event_name == 'workflow_run' &&
@@ -51,6 +58,14 @@ jobs:
       ) ||
       github.event_name == 'workflow_dispatch'
     steps:
+      - name: Require main for a manual dispatch
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::workflow_dispatch is allowed only from main (got ${GITHUB_REF})"
+            exit 1
+          fi
+
       - id: ctx
         name: Resolve triggering commit SHA
         run: |
@@ -81,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
         run: |
-          verification=$(gh api repos/${{ github.repository }}/commits/${HEAD_SHA} \
+          verification=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}" \
             --jq '.commit.verification')
           verified=$(echo "$verification" | jq -r '.verified')
           reason=$(echo  "$verification" | jq -r '.reason')
@@ -95,7 +110,7 @@ jobs:
         env:
           HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
         run: |
-          parent=$(git rev-parse ${HEAD_SHA}^)
+          parent=$(git rev-parse "${HEAD_SHA}^")
 
           # 1. Exactly one file must have changed, and it must be Dockerfile.
           files=$(git diff --name-status "${parent}" "${HEAD_SHA}")
@@ -132,7 +147,6 @@ jobs:
           fi
 
       - name: Defer if a release was published in the last 10 minutes
-        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -150,6 +164,11 @@ jobs:
         run: |
           digest=$(grep -E '^ARG BASE_IMAGE=' Dockerfile | head -1 | sed 's/^ARG BASE_IMAGE=//')
           if [ -z "$digest" ]; then echo "::error::Could not read BASE_IMAGE"; exit 1; fi
+          # Same strict pattern as the diff check: this value is overlaid onto
+          # the release Dockerfile and pushed.
+          if [[ ! "$digest" =~ ^node:22-alpine@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::BASE_IMAGE does not match strict pattern: $digest"; exit 1
+          fi
           echo "new_digest=$digest" >> "$GITHUB_OUTPUT"
 
       - id: release
@@ -165,7 +184,7 @@ jobs:
             echo "sha=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          sha=$(gh api repos/${{ github.repository }}/git/ref/tags/${tag} \
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" \
                 --jq '.object.sha')
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -192,6 +211,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     needs: guard
     if: needs.guard.outputs.proceed == 'true'
+    # DOCKER_TOKEN is a secret of the `release` environment.
+    environment: release
     timeout-minutes: 45
     permissions:
       contents: read
@@ -238,6 +259,11 @@ jobs:
       - name: Overlay new BASE_IMAGE digest onto release-src Dockerfile
         working-directory: release-src
         run: |
+          set -euo pipefail
+          # Re-check the strict pattern here, before the value reaches sed.
+          if [[ ! "$NEW_DIGEST" =~ ^node:22-alpine@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::BASE_IMAGE does not match strict pattern: ${NEW_DIGEST}"; exit 1
+          fi
           sed -i "s|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=${NEW_DIGEST}|" Dockerfile
           grep -E '^ARG BASE_IMAGE=' Dockerfile
 
@@ -330,6 +356,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [guard, rebuild-build]
     if: needs.guard.outputs.proceed == 'true'
+    environment: release
     permissions:
       contents: write
       packages: write

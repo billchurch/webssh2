@@ -100,6 +100,13 @@ jobs:
       cancel-in-progress: true
     permissions:
       contents: read
+    # The publishing token (DOCKER_TOKEN) lives in the `release`
+    # environment and never reaches PR jobs. The login below only raises the
+    # anonymous pull rate limit, so it uses an optional pull-only token and is
+    # skipped when that secret is not set.
+    env:
+      DOCKER_PULL_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PULL_TOKEN: ${{ secrets.DOCKER_PULL_TOKEN }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
@@ -136,11 +143,13 @@ jobs:
         if: >-
           steps.filter.outputs.image == 'true' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
-          github.actor != 'dependabot[bot]'
+          github.actor != 'dependabot[bot]' &&
+          env.DOCKER_PULL_USERNAME != '' &&
+          env.DOCKER_PULL_TOKEN != ''
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_TOKEN }}
+          username: ${{ env.DOCKER_PULL_USERNAME }}
+          password: ${{ env.DOCKER_PULL_TOKEN }}
 
       - name: Set up buildx
         if: >-

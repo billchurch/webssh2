@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       publish_latest:
-        description: 'Also publish the latest tag'
-        default: 'true'
+        description: 'Also move the latest tag (only for the newest release, given as release_tag)'
+        default: 'false'
         required: true
         type: choice
         options:
           - 'true'
           - 'false'
       release_tag:
-        description: 'Tag to build (e.g. webssh2-server-v2.3.5); leave blank to use the selected ref'
+        description: 'Release tag to build (e.g. webssh2-server-v2.3.5); leave blank to build main. Dispatch from main only.'
         default: ''
         required: false
         type: string
@@ -61,9 +61,6 @@ jobs:
       !startsWith(github.event.head_commit.message, 'chore(main): release webssh2-server')
     permissions:
       contents: read
-    env:
-      DOCKERHUB_USER: ${{ secrets.DOCKER_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKER_TOKEN }}
     # NOTE: only secret-free scalars are exposed as outputs. Image names and
     # metadata tags/labels contain the owner ("billchurch"), which equals the
     # DOCKER_USERNAME secret value — GitHub scrubs secret-containing job outputs
@@ -75,12 +72,32 @@ jobs:
       semver_minor: ${{ steps.release_meta.outputs.semver_minor }}
       semver_major: ${{ steps.release_meta.outputs.semver_major }}
       effective_ref_name: ${{ steps.ctx.outputs.effective_ref_name }}
+      publish_latest: ${{ steps.latest.outputs.publish_latest }}
     steps:
-      - name: Check required secrets
-        if: ${{ env.DOCKERHUB_USER == '' || env.DOCKERHUB_TOKEN == '' }}
+      # A manual dispatch runs from main only, and its release_tag must name an
+      # existing release tag. Checked before the checkout below uses it.
+      - name: Validate dispatch ref and release_tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
         run: |
-          echo '::error::DOCKER_USERNAME and DOCKER_TOKEN secrets are required' >&2
-          exit 1
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::workflow_dispatch is allowed only from main (got ${GITHUB_REF})"
+            exit 1
+          fi
+          if [ -z "$RELEASE_TAG_INPUT" ]; then
+            exit 0
+          fi
+          if [[ ! "$RELEASE_TAG_INPUT" =~ ^webssh2-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release_tag must match webssh2-server-vX.Y.Z"
+            exit 1
+          fi
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG_INPUT}" --silent; then
+            echo "::error::release tag ${RELEASE_TAG_INPUT} does not exist"
+            exit 1
+          fi
 
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
@@ -139,9 +156,40 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # A dispatch moves `latest` only when asked explicitly, and only for the
+      # newest published release: anything else fails before a build.
+      # "Newest" is the release GitHub flags as Latest (release-please sets it);
+      # if none is flagged, the guard fails closed.
+      - name: Decide whether a dispatch may move latest
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_LATEST: ${{ inputs.publish_latest || 'false' }}
+          EFFECTIVE_REF_NAME: ${{ steps.ctx.outputs.effective_ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] || [ "$PUBLISH_LATEST" != "true" ]; then
+            echo "publish_latest=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ ! "$EFFECTIVE_REF_NAME" =~ ^webssh2-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::publish_latest=true needs release_tag set to the newest release (got '${EFFECTIVE_REF_NAME}')"
+            exit 1
+          fi
+          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 \
+            --json tagName,isLatest,isDraft,isPrerelease \
+            --jq '.[] | select(.isLatest==true and .isDraft==false and .isPrerelease==false) | .tagName')
+          if [ "$EFFECTIVE_REF_NAME" != "$newest" ]; then
+            echo "::error::publish_latest=true only for the newest release (${newest:-none}); got ${EFFECTIVE_REF_NAME}"
+            exit 1
+          fi
+          echo "publish_latest=true" >> "$GITHUB_OUTPUT"
+
   build:
     needs: prepare
     runs-on: ${{ matrix.runner }}
+    # DOCKER_TOKEN is a secret of the `release` environment.
+    environment: release
     timeout-minutes: 45
     permissions:
       contents: read
@@ -163,6 +211,17 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+
+      - name: Check required secrets
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKER_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKERHUB_USER" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo '::error::DOCKER_USERNAME and DOCKER_TOKEN secrets are required' >&2
+            exit 1
+          fi
 
       # No setup-qemu-action: each arch builds on its native runner.
       - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
@@ -189,7 +248,7 @@ jobs:
             ghcr.io/billchurch/webssh2
           tags: |
             type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.action == 'published' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_latest == 'true' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.publish_latest == 'true' }}
             type=raw,value=main,enable=${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'release' && github.event.action == 'published') }}
             type=raw,value=${{ needs.prepare.outputs.semver_full }},priority=900,enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
@@ -298,6 +357,7 @@ jobs:
   merge:
     needs: [prepare, build]
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
       contents: write
       packages: write
@@ -339,7 +399,7 @@ jobs:
             ghcr.io/billchurch/webssh2
           tags: |
             type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.action == 'published' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && github.event.inputs.publish_latest == 'true' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.publish_latest == 'true' }}
             type=raw,value=main,enable=${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'release' && github.event.action == 'published') }}
             type=raw,value=${{ needs.prepare.outputs.semver_full }},priority=900,enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}

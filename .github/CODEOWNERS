@@ -1,0 +1,5 @@
+# Changes to the CI and publishing workflows, and to this file, need the
+# maintainer's review (enforced when branch protection requires code owner
+# reviews).
+/.github/workflows/ @billchurch
+/.github/CODEOWNERS @billchurch

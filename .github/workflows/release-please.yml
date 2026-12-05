@@ -14,6 +14,9 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    # RELEASE_APP_PRIVATE_KEY is a secret of the `release`
+    # environment, so this job (which mints the App token) runs in it.
+    environment: release
     permissions:
       contents: write
       pull-requests: write
