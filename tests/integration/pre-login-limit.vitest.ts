@@ -112,6 +112,25 @@ function openWebSocket(gateway: Gateway): Promise<NetSocket> {
   })
 }
 
+/** Start a long-polling POST of `bodyBytes` to a polling session by hand, headers only */
+function openPollingPost(gateway: Gateway, sid: string, bodyBytes: number): Promise<NetSocket> {
+  const { hostname, port } = new URL(gateway.url)
+  return new Promise((resolve, reject) => {
+    const socket = connectTcp(Number(port), hostname, () => {
+      socket.setNoDelay(true)
+      socket.write(
+        `POST ${DEFAULTS.IO_PATH}/?EIO=4&transport=polling&sid=${encodeURIComponent(sid)} HTTP/1.1\r\n` +
+          `Host: ${hostname}:${port}\r\nContent-Type: text/plain;charset=UTF-8\r\n` +
+          `Content-Length: ${bodyBytes}\r\n\r\n`,
+        () => {
+          resolve(socket)
+        }
+      )
+    })
+    socket.once('error', reject)
+  })
+}
+
 /** Write `data` to `socket` one piece at a time, a turn of the event loop apart */
 async function writeInPieces(socket: NetSocket, data: Buffer, pieceBytes: number, maxPieces: number): Promise<number> {
   let pieces = 0
@@ -288,6 +307,24 @@ describe('message size before login', () => {
     expect(sent).toBeLessThan(2000)
   }, TEST_TIMEOUTS.network)
 
+  it('closes a long-polling request whose body arrives one byte per segment before login', async () => {
+    const gateway = await limited()
+    const sid = await pollingSession(gateway)
+    const post = await openPollingPost(gateway, sid, 60 * KIB)
+    let closed = false
+    post.on('close', () => {
+      closed = true
+    })
+    post.on('error', () => undefined)
+    // A body under the size limit, one byte per write
+    const sent = await writeInPieces(post, Buffer.alloc(60 * KIB, 0x20), 1, 2000)
+    await vi.waitFor(() => {
+      expect(closed).toBe(true)
+    }, { timeout: 3000 })
+    // Each read is held until the body ends: refused past the pre-login read limit
+    expect(sent).toBeLessThan(2000)
+  }, TEST_TIMEOUTS.network)
+
   it('takes a 900 KB message in full-size segments after login', async () => {
     const peer = await startNonReadingSshPeer()
     const gateway = await limited()
@@ -350,6 +387,25 @@ describe('message size before login', () => {
       password: TEST_PASSWORD
     })
     expect(auth.success).toBe(true)
+
+    client.emit(SOCKET_EVENTS.RESIZE, { junk: 'x'.repeat(512 * KIB) })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(client.connected).toBe(true)
+  }, TEST_TIMEOUTS.network)
+
+  it('allows the full message size over long-polling once logged in', async () => {
+    const peer = await startNonReadingSshPeer()
+    const gateway = await limited()
+    const client = pollingClient(gateway)
+    await connected(client)
+    const auth = await login(client, {
+      host: TEST_IPS.LOCALHOST,
+      port: peer.port,
+      username: TEST_USERNAME,
+      password: TEST_PASSWORD
+    })
+    expect(auth.success).toBe(true)
+    expect(client.io.engine.transport.name).toBe('polling')
 
     client.emit(SOCKET_EVENTS.RESIZE, { junk: 'x'.repeat(512 * KIB) })
     await new Promise((resolve) => setTimeout(resolve, 300))

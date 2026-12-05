@@ -53,6 +53,40 @@ describe('limitTransport', () => {
   })
 })
 
+describe('limitTransport on Engine.IO 6.6.13 transports', () => {
+  const pollingWithOpts = (): { name: string; opts: { maxHttpBufferSize: number; maxBufferedChunks: number } } => ({
+    name: 'polling',
+    opts: { maxHttpBufferSize: FULL, maxBufferedChunks: 10_000 }
+  })
+
+  it("sets a polling transport's own options: body size and buffered reads", () => {
+    const polling = pollingWithOpts()
+    expect(limitTransport(polling, SMALL, 256)).toBe(true)
+    expect(polling.opts).toEqual({ maxHttpBufferSize: SMALL, maxBufferedChunks: 256 })
+    expect(limitTransport(polling, FULL)).toBe(true)
+    expect(polling.opts).toEqual({ maxHttpBufferSize: FULL, maxBufferedChunks: 256 })
+  })
+
+  it("sets a WebSocket transport's receiver, not its options", () => {
+    const ws = {
+      name: 'websocket',
+      opts: { maxHttpBufferSize: FULL },
+      socket: { _receiver: { _maxPayload: FULL } }
+    }
+    expect(limitTransport(ws, SMALL)).toBe(true)
+    expect(ws.socket._receiver._maxPayload).toBe(SMALL)
+    expect(ws.opts.maxHttpBufferSize).toBe(FULL)
+  })
+
+  it('raises the limit on login', () => {
+    const polling = pollingWithOpts()
+    const { limit, connection } = attached(polling)
+    expect(polling.opts.maxHttpBufferSize).toBe(SMALL)
+    limit.lift(connection)
+    expect(polling.opts.maxHttpBufferSize).toBe(FULL)
+  })
+})
+
 describe('packetPayloadBytes', () => {
   it('counts strings in UTF-8 and binary by length', () => {
     expect(packetPayloadBytes('€')).toBe(3)
