@@ -49,8 +49,8 @@ const startHarness = (): Harness => {
   app.get('/test/extras', (req, res) => {
     const session = (req as Request & { session: Record<string, unknown> }).session
     session['envVars'] = { FOO: 'bar' }
-    session[SESSION_LOGIN_VERIFIED_KEY] = true
-    session[OTHER_KEY] = 'kept'
+    Reflect.set(session, SESSION_LOGIN_VERIFIED_KEY, true)
+    Reflect.set(session, OTHER_KEY, 'kept')
     res.sendStatus(204)
   })
   app.use('/ssh', createRoutesV2(config))
@@ -122,8 +122,8 @@ describe('auth session adapter: HTTP writes', () => {
     for (const key of ['sshCredentials', 'usedBasicAuth', 'authMethod', 'authFailed', 'envVars']) {
       expect(stored).not.toHaveProperty(key)
     }
-    expect(stored[OTHER_KEY]).toBe('kept')
-    expect(stored[SESSION_LOGIN_VERIFIED_KEY]).toBe(true)
+    expect(stored).toHaveProperty(OTHER_KEY, 'kept')
+    expect(stored).toHaveProperty(SESSION_LOGIN_VERIFIED_KEY, true)
   })
 
   it('/force-reconnect drops the login but keeps a recorded failure', async () => {
