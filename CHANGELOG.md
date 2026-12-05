@@ -1,5 +1,30 @@
 # Changelog
 
+## [6.4.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.3.0...webssh2-server-v6.4.0) (2026-12-05)
+
+
+### Features
+
+* **security:** bound memory per socket, across sockets, before login, in the session store, SFTP and telnet paths, with a memory backstop and per-address and total connection limits ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** limit concurrent logged-in sessions by default, derived from the memory limit (153 with 1 GiB); set ssh.maxSessions and ssh.maxSessionsPerClient to raise it ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+
+
+### Bug Fixes
+
+* **config:** read boolean environment values strictly, warning on any other value ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **deps:** engine.io 6.6.13 and cross-spawn 7.1.1 ([#703](https://github.com/billchurch/webssh2/issues/703)) ([7171e1f](https://github.com/billchurch/webssh2/commit/7171e1f1f4bffe706f0e22b787a4a3bb7cceeef7))
+* **logging:** keep every log record whole, log telnet sessions as telnet, and keep a socket's identity until a new login succeeds ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **routes:** insert the page config block literally, whatever ?header= holds ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** bound name lookups per client and in total, and read /etc/hosts first ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** credential replay is off by default (options.allowReplay); it only sends the password the visitor typed for the current connection; set WEBSSH2_OPTIONS_ALLOW_REPLAY=true to keep the Credentials menu item ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** refuse password, privateKey and passphrase in the URL query string; on auto-login pages apply query env and header only to same-origin or typed navigation ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** renew the session at login and refuse cross-site logout requests ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** require the page handshake token or a listed http.origins entry for Socket.IO connections ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** telnet never logs in automatically with SSH session credentials ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **security:** use one shared syslog connection, and take the socket client address from http.trustProxy ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **sftp:** stop an upload once its bytes pass the declared size, and open the file browser at the first allowed path ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+* **ssh:** match /0 allowedSubnets entries and drop malformed ones with a warning ([53b308a](https://github.com/billchurch/webssh2/commit/53b308a0168a8ae3bcdf8b0f9c55e94b44d1f223))
+
 ## [6.3.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.2.1...webssh2-server-v6.3.0) (2026-12-04)
 
 
