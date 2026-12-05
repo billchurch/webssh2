@@ -372,6 +372,9 @@ export const TEST_IPS = {
   UNIQUE_LOCAL_V6: 'fd00::5', //NOSONAR
   UNIQUE_LOCAL_V6_ALT: 'fd00::6', //NOSONAR
   UNIQUE_LOCAL_V6_ALT_UPPER: 'FD00::6', //NOSONAR
+  LINK_LOCAL_V6: 'fe80::1', //NOSONAR
+  LINK_LOCAL_V6_ALT: 'fe80::a', //NOSONAR
+  LINK_LOCAL_V6_ALT_UPPER: 'FE80::A', //NOSONAR
   LINK_LOCAL_V6_ZONE: 'fe80::1%eth0', //NOSONAR - link-local address with a zone id
   NAT64_PREFIX: '64:ff9b::', //NOSONAR - NAT64 well-known prefix
   // IPv4-mapped IPv6 addresses in hex form
