@@ -11,7 +11,7 @@ import {
   type Socket as NetSocket
 } from 'node:net'
 import express from 'express'
-import { Server as SshServer, utils as sshUtils, type Connection, type ServerChannel } from 'ssh2'
+import { Server as SshServer, type Connection, type ServerChannel } from 'ssh2'
 import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client'
 import type { Server as IOServer, Socket as IOSocket } from 'socket.io'
 import { createDefaultConfig } from '../../app/config/config-processor.js'
@@ -27,6 +27,7 @@ import { SOCKET_EVENTS } from '../../app/constants/socket-events.js'
 import type { Config } from '../../app/types/config.js'
 import type { Services } from '../../app/services/interfaces.js'
 import { TEST_NETWORK, TEST_SESSION_SECRET_VALID, TEST_USERNAME, TEST_PASSWORD } from '../test-constants.js'
+import { generateTestHostKey } from './test-host-keys.js'
 
 type Closer = () => Promise<void>
 const closers: Closer[] = []
@@ -207,7 +208,7 @@ export interface SshPeer {
  * whose input it never reads.
  */
 export async function startNonReadingSshPeer(): Promise<SshPeer> {
-  const hostKey = sshUtils.generateKeyPairSync('ed25519').private
+  const hostKey = generateTestHostKey()
   let open = 0
   const shells: ServerChannel[] = []
   const server = new SshServer({ hostKeys: [hostKey] }, (client) => {
@@ -255,7 +256,7 @@ export async function startNonReadingSshPeer(): Promise<SshPeer> {
  * instead of queueing it on the channel.
  */
 export async function startBigWindowSshPeer(options: { rekey?: boolean } = {}): Promise<SshPeer> {
-  const hostKey = sshUtils.generateKeyPairSync('ed25519').private
+  const hostKey = generateTestHostKey()
   let open = 0
   const shells: ServerChannel[] = []
   const rawSockets: unknown[] = []

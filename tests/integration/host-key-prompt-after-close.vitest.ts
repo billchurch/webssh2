@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { AddressInfo } from 'node:net'
-import { Server as SSH2Server, utils as ssh2Utils } from 'ssh2'
+import { Server as SSH2Server } from 'ssh2'
 import type { Socket as SocketIoSocket } from 'socket.io'
 import { SSHServiceImpl } from '../../app/services/ssh/ssh-service.js'
 import { HostKeyService } from '../../app/services/host-key/host-key-service.js'
@@ -15,6 +15,7 @@ import { SOCKET_EVENTS } from '../../app/constants/socket-events.js'
 import { createSessionId } from '../../app/types/branded.js'
 import { createMockDependencies, createMockStore } from '../test-utils.js'
 import { TEST_NETWORK, TEST_PASSWORD, TEST_USERNAME } from '../test-constants.js'
+import { generateTestHostKey } from './test-host-keys.js'
 
 const READY_TIMEOUT_MS = 300
 
@@ -34,7 +35,7 @@ afterEach(async () => {
 })
 
 const startServer = async (): Promise<number> => {
-  const hostKey = ssh2Utils.generateKeyPairSync('ed25519').private
+  const hostKey = generateTestHostKey()
   const server = new SSH2Server({ hostKeys: [hostKey] }, (client) => {
     client.on('error', () => {
       // The gateway side drops the connection; nothing to do here
