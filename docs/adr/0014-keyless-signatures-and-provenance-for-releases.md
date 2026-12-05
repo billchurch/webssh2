@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-05
-- **Issue/PR:** [#691](https://github.com/billchurch/webssh2/issues/691)
+- **Issue/PR:** [#691](https://github.com/billchurch/webssh2/issues/691), [#711](https://github.com/billchurch/webssh2/pull/711)
 
 Release images are rebuilt in place under the same tags (ADR 0009), and the
 tarball's `.sha256` is uploaded by the job that uploads the tarball, so
@@ -16,10 +16,14 @@ for the workflow's GitHub OIDC token:
   provenance for it with `actions/attest-build-provenance`, pushed to the
   registry as well as GitHub's attestation store. Subjects are
   `index.docker.io/billchurch/webssh2` and `ghcr.io/billchurch/webssh2`.
+  Both jobs call one local action, `.github/actions/sign-image`, as their
+  last steps: the tags have already moved by then, so a signing failure
+  fails the run (rerun the job to sign) without skipping the release notes
+  or the sha-tag check.
 - The `upload-assets` job of `release-please.yml` attests the tarball and
   uploads the bundle as `webssh2-X.Y.Z.tar.gz.sigstore.json`.
 
-Only those three jobs get `id-token: write` and `attestations: write`; the
+Only the publishing jobs get `id-token: write` and `attestations: write`; the
 build jobs, which run the project's toolchain, get neither. An in-place
 rebuild signs its new digest under its own workflow identity, so
 verification accepts `docker-publish.yml` and `rebuild-release-tags.yml` on

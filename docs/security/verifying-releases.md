@@ -82,8 +82,14 @@ cosign verify \
 ```
 
 After a base-image rebuild the release tag points at the rebuilt image,
-which `rebuild-release-tags.yml` signed, so this stricter check fails on it
-by design; the `IMAGE_IDENTITY` check above accepts both.
+which `rebuild-release-tags.yml` signed; after a manual re-publish of a
+release (a `docker-publish` run dispatched with `release_tag`) it points at
+an image signed on `refs/heads/main`. This stricter check fails on both by
+design; the `IMAGE_IDENTITY` check above accepts them.
+
+`IMAGE_IDENTITY` accepts release tags of the form `webssh2-server-vX.Y.Z`
+only, the only form this project releases under; a pre-release suffix would
+not verify.
 
 ## Release tarball
 

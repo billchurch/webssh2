@@ -1,0 +1,56 @@
+name: Sign and attest an image index
+description: >-
+  Resolves the index digest a tag points at, attests its SLSA build
+  provenance (pushed to the registry and GitHub) and signs it with cosign
+  keyless. The calling job needs id-token: write, attestations: write and
+  packages: write, and must be logged in to the registry (ADR 0014).
+
+inputs:
+  image:
+    description: Image name without tag, e.g. docker.io/billchurch/webssh2
+    required: true
+  tag:
+    description: A tag this job just pushed to the image
+    required: true
+  subject-name:
+    description: Attestation subject; defaults to image (Docker Hub needs index.docker.io/...)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve index digest
+      id: digest
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')
+        if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error::bad index digest for ${IMAGE}:${TAG}: ${DIGEST}"
+          exit 1
+        fi
+        echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+        echo "${IMAGE}@${DIGEST}"
+
+    - name: Attest provenance
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ inputs.subject-name != '' && inputs.subject-name || inputs.image }}
+        subject-digest: ${{ steps.digest.outputs.digest }}
+        push-to-registry: true
+        # Storage records exist only for organization-owned repositories.
+        create-storage-record: false
+
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    # Keyless: the certificate names the calling workflow and its ref.
+    - name: Sign (cosign keyless)
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ steps.digest.outputs.digest }}
+      run: cosign sign --yes "${IMAGE}@${DIGEST}"
