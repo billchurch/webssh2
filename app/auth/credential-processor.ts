@@ -1,5 +1,5 @@
 // app/auth/credential-processor.ts
-// Pure functions for processing request parameters stored with SSH credentials
+// The shape of the SSH credentials a session stores
 
 /**
  * SSH credentials as the session stores them.
@@ -18,25 +18,4 @@ export interface SshCredentials {
   passphrase?: string
   term?: string | null
   [k: string]: unknown // For backward compatibility
-}
-
-/**
- * Extract ready timeout from parameters
- * Pure function - no side effects
- */
-export function extractReadyTimeout(params: Record<string, unknown>): number | null {
-  const timeout = params['readyTimeout']
-
-  if (typeof timeout === 'number' && timeout > 0) {
-    return Math.min(timeout, 300000) // Max 5 minutes
-  }
-
-  if (typeof timeout === 'string') {
-    const parsed = Number.parseInt(timeout, 10)
-    if (!Number.isNaN(parsed) && parsed > 0) {
-      return Math.min(parsed, 300000) // Max 5 minutes
-    }
-  }
-
-  return null
 }

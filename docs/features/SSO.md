@@ -160,6 +160,7 @@ username=john&password=secret123&port=2222
 | `allowreplay` | boolean | Ignored: replay is set by [`options.allowReplay`](../configuration/CONFIG-JSON.md#credential-replay-optionsallowreplay) | No |
 | `mrhsession` | string | Ignored and not stored | No |
 | `readyTimeout` | number | Ignored: the timeout is `ssh.readyTimeout` | No |
+| `replaydatestart`, `replaydateend`, `replayexitcode`, `replayexitsignal`, `sessionid`, `sessionusername`, `userhash` | string | Ignored and not stored (old session-recording fields that nothing read) | No |
 
 > Note: the legacy `header.color` POST field was removed in
 > [issue #102](https://github.com/billchurch/webssh2_client/issues/102).

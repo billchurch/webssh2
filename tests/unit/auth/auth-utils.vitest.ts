@@ -74,7 +74,18 @@ describe('processAuthParameters', () => {
   it('stores nothing from recording or replay parameters on a credentialed request', () => {
     const session: AuthSession = {}
     processAuthParameters(
-      { mrhsession: { nested: 'A'.repeat(1000) }, allowreplay: 'true', readyTimeout: '3000' },
+      {
+        mrhsession: { nested: 'A'.repeat(1000) },
+        allowreplay: 'true',
+        readyTimeout: '3000',
+        replaydatestart: '2026-01-01',
+        replaydateend: '2026-01-02',
+        replayexitcode: '0',
+        replayexitsignal: 'SIGTERM',
+        sessionid: 'abc',
+        sessionusername: 'u',
+        userhash: 'h'
+      },
       session,
       { acceptEnv: true }
     )
