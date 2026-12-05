@@ -358,9 +358,12 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     environment: release
+    # id-token and attestations sign and attest the pushed index (ADR 0014).
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download digests
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
@@ -432,6 +435,53 @@ jobs:
               *linux/arm64*) ;; *) echo "::error::${NAME} missing arm64: $plats"; exit 1;; esac
             echo "Verified ${NAME}: $plats"
           done
+
+      # The index digest each registry holds: what gets signed and attested.
+      - name: Resolve index digests
+        id: digests
+        env:
+          PREPARE_TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          set -euo pipefail
+          for KEY in dockerhub ghcr; do
+            case "$KEY" in
+              dockerhub) NAME=docker.io/billchurch/webssh2 ;;
+              ghcr) NAME=ghcr.io/billchurch/webssh2 ;;
+            esac
+            TAG=$(printf '%s\n' "${PREPARE_TAGS}" | grep -m1 "^${NAME}:")
+            DIGEST=$(docker buildx imagetools inspect "$TAG" --format '{{.Manifest.Digest}}')
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad index digest for ${NAME}: ${DIGEST}"; exit 1; }
+            echo "${KEY}=${DIGEST}" >> "$GITHUB_OUTPUT"
+            echo "${NAME}@${DIGEST}"
+          done
+
+      - name: Attest provenance (Docker Hub)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/billchurch/webssh2
+          subject-digest: ${{ steps.digests.outputs.dockerhub }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest provenance (GHCR)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/billchurch/webssh2
+          subject-digest: ${{ steps.digests.outputs.ghcr }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Keyless: the certificate names this workflow and its ref (ADR 0014).
+      - name: Sign images (cosign keyless)
+        env:
+          DOCKER_DIGEST: ${{ steps.digests.outputs.dockerhub }}
+          GHCR_DIGEST: ${{ steps.digests.outputs.ghcr }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "docker.io/billchurch/webssh2@${DOCKER_DIGEST}"
+          cosign sign --yes "ghcr.io/billchurch/webssh2@${GHCR_DIGEST}"
 
       - name: Update release notes with Docker images
         if: ${{ needs.prepare.outputs.has_release == 'true' }}

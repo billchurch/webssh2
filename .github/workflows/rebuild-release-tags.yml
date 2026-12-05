@@ -357,9 +357,12 @@ jobs:
     needs: [guard, rebuild-build]
     if: needs.guard.outputs.proceed == 'true'
     environment: release
+    # id-token and attestations sign and attest the new index (ADR 0014).
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     env:
       RELEASE_TAG: ${{ needs.guard.outputs.release_tag }}
       RELEASE_SHA: ${{ needs.guard.outputs.release_sha }}
@@ -433,6 +436,57 @@ jobs:
             case "$plats" in *linux/amd64*) ;; *) echo "::error::${NAME} missing amd64"; exit 1;; esac
             case "$plats" in *linux/arm64*) ;; *) echo "::error::${NAME} missing arm64"; exit 1;; esac
           done
+
+      # The in-place rebuild has a new index digest; sign and attest it like a
+      # release publish. The certificate names this workflow (ADR 0014).
+      - name: Resolve index digests
+        id: digests
+        if: env.SIMULATE != 'true'
+        env:
+          SEMVER_FULL: ${{ steps.semver.outputs.full }}
+        run: |
+          set -euo pipefail
+          for KEY in dockerhub ghcr; do
+            case "$KEY" in
+              dockerhub) NAME=docker.io/billchurch/webssh2 ;;
+              ghcr) NAME=ghcr.io/billchurch/webssh2 ;;
+            esac
+            DIGEST=$(docker buildx imagetools inspect "${NAME}:${SEMVER_FULL}" --format '{{.Manifest.Digest}}')
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad index digest for ${NAME}: ${DIGEST}"; exit 1; }
+            echo "${KEY}=${DIGEST}" >> "$GITHUB_OUTPUT"
+            echo "${NAME}@${DIGEST}"
+          done
+
+      - name: Attest provenance (Docker Hub)
+        if: env.SIMULATE != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/billchurch/webssh2
+          subject-digest: ${{ steps.digests.outputs.dockerhub }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Attest provenance (GHCR)
+        if: env.SIMULATE != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/billchurch/webssh2
+          subject-digest: ${{ steps.digests.outputs.ghcr }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: env.SIMULATE != 'true'
+
+      - name: Sign images (cosign keyless)
+        if: env.SIMULATE != 'true'
+        env:
+          DOCKER_DIGEST: ${{ steps.digests.outputs.dockerhub }}
+          GHCR_DIGEST: ${{ steps.digests.outputs.ghcr }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "docker.io/billchurch/webssh2@${DOCKER_DIGEST}"
+          cosign sign --yes "ghcr.io/billchurch/webssh2@${GHCR_DIGEST}"
 
       - name: Assert sha-tag digest unchanged
         if: env.SIMULATE != 'true'
