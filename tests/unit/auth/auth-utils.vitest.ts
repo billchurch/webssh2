@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { TEST_USERNAME } from '../../test-constants.js'
 import {
   processAuthParameters,
   resolveHeaderOverride,
@@ -61,7 +62,7 @@ describe('processAuthParameters', () => {
         mrhsession: 'A'.repeat(1000),
         allowreplay: 'true',
         sessionid: 'abc',
-        sessionusername: 'u',
+        sessionusername: TEST_USERNAME,
         userhash: 'h',
         replaydatestart: '2026-01-01',
         readyTimeout: '3000'
@@ -74,7 +75,18 @@ describe('processAuthParameters', () => {
   it('stores nothing from recording or replay parameters on a credentialed request', () => {
     const session: AuthSession = {}
     processAuthParameters(
-      { mrhsession: { nested: 'A'.repeat(1000) }, allowreplay: 'true', readyTimeout: '3000' },
+      {
+        mrhsession: { nested: 'A'.repeat(1000) },
+        allowreplay: 'true',
+        readyTimeout: '3000',
+        replaydatestart: '2026-01-01',
+        replaydateend: '2026-01-02',
+        replayexitcode: '0',
+        replayexitsignal: 'SIGTERM',
+        sessionid: 'abc',
+        sessionusername: TEST_USERNAME,
+        userhash: 'h'
+      },
       session,
       { acceptEnv: true }
     )

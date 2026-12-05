@@ -43,17 +43,3 @@ export function extractEnvironmentVars(params: Record<string, unknown>): Record<
 
   return null
 }
-
-/**
- * Merge session parameters
- * Pure function - returns new object
- */
-export function mergeSessionParams(
-  existing: Record<string, unknown>,
-  updates: Record<string, unknown>
-): Record<string, unknown> {
-  return {
-    ...existing,
-    ...updates
-  }
-}
