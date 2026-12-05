@@ -1,15 +1,89 @@
 # WebSSH2 v2.0 Migration Guide
 
-## Upgrading past 6.3.0: credential replay is off by default
+## Upgrading to 6.4.0
+
+6.4.0 is a security release. Most deployments need no change, but read the
+first three items before you upgrade.
 
 > [!IMPORTANT]
-> `options.allowReplay` (`WEBSSH2_OPTIONS_ALLOW_REPLAY`) now defaults to
-> `false`; it was `true`. If your users rely on the **Credentials** menu item
-> (replaying their own password, for example after a BIG-IP APM WebSSO login,
-> for `sudo` or step-up prompts), set `WEBSSH2_OPTIONS_ALLOW_REPLAY=true` or
-> `"options": { "allowReplay": true }`. Replay never sends the
-> server-configured `user.password`. See
+> **Credential replay is off by default.** `options.allowReplay`
+> (`WEBSSH2_OPTIONS_ALLOW_REPLAY`) now defaults to `false`; it was `true`.
+> If your users rely on the **Credentials** menu item (replaying their own
+> password, for example after a BIG-IP APM WebSSO login with an ephemeral
+> password, for `sudo` or step-up prompts), set
+> `WEBSSH2_OPTIONS_ALLOW_REPLAY=true` or `"options": { "allowReplay": true }`.
+> Replay only ever sends the password the visitor typed for the current
+> connection, never the server-configured `user.password`. See
 > [Credential Replay](../configuration/CONFIG-JSON.md#credential-replay-optionsallowreplay).
+
+> [!IMPORTANT]
+> **Passwords in the URL are refused.** A request to `/ssh`, `/ssh/host/…`,
+> `/telnet` or `/telnet/host/…` with `password`, `privateKey` or
+> `passphrase` in the query string now gets HTTP 400. Send credentials in a
+> POST body, with HTTP Basic Auth, or let the user type them. On auto-login
+> `/ssh/host/…` pages, `env` and header values in the query apply only to
+> same-origin or typed navigation, so setting `env` by URL there needs HTTPS
+> or `localhost`. See [URL parameters](../configuration/URL-PARAMETERS.md).
+
+> [!IMPORTANT]
+> **Concurrent logged-in sessions are limited by default**, derived from the
+> container's memory limit (or the machine's memory when there is none):
+>
+> | Memory limit | `ssh.maxSessions` | `ssh.maxSessionsPerClient` |
+> | --- | --- | --- |
+> | 512 MiB | 76 | 10 |
+> | 1 GiB | 153 | 20 |
+> | 2 GiB | 307 | 39 |
+> | 4 GiB | 614 | 77 |
+>
+> At a limit, a new login gets "Server busy: session limit reached"; no
+> running session is closed. If you run more sessions at once, give the
+> container more memory or set `WEBSSH2_SSH_MAX_SESSIONS` and
+> `WEBSSH2_SSH_MAX_SESSIONS_PER_CLIENT`.
+
+### Behind a reverse proxy: set `http.trustProxy`
+
+Per-address limits, rate limits and the client address in logs and syslog
+now use the forwarded address only when the proxy is trusted through
+[`http.trustProxy`](../configuration/CONFIG-JSON.md#running-behind-a-reverse-proxy-httptrustproxy).
+Without it, every visitor shares the proxy's address. While it is unset,
+the per-address connection and session limits are skipped for loopback and
+private peers, and a `security_posture` warning says so once.
+
+### Other changes you may notice
+
+- **Socket.IO handshakes** need the page token the gateway puts in the
+  client page, or an origin listed in
+  [`http.origins`](../configuration/CONFIG-JSON.md#socketio-origins-httporigins).
+  If you embed the client from another origin, list that origin. Open tabs
+  from before the upgrade must be reloaded once.
+- **Telnet** never logs in automatically with SSH session credentials.
+- **The session is renewed at login**, and a cross-site request to
+  `/ssh/clear-credentials` is refused (403).
+- **Resource limits** ship on by default (ADR 0002 exception (f)): output
+  flow control, input and exec budgets, a memory backstop that refuses new
+  sockets and sheds the largest holders under pressure, at most 32 open
+  connections per client address and 2,000 in total, a 128 KiB message
+  limit before login (1 MB after), bounded SFTP listings
+  (`truncated` / `omitted` in replies), and a bounded session store
+  (sessions that never complete a login expire after 10 minutes). Every
+  limit is a setting; see
+  [SSH stream backpressure and output limits](../configuration/CONFIG-JSON.md#ssh-stream-backpressure-and-output-limits).
+- `npm start` and the Docker image run `node --expose-gc`.
+- **Exec output** reaches the client as binary data, not a string.
+- **Name lookups** use c-ares first, with per-client limits and a 10 s
+  deadline; `/etc/hosts` is read first, and short names and `localhost` use
+  the system resolver. See
+  [Name Resolution Limits](../configuration/CONFIG-JSON.md#name-resolution-limits-dns).
+- **Boolean environment variables** accept `true/false`, `1/0`, `yes/no`
+  and `on/off` in any case; any other value is ignored with a warning
+  instead of silently meaning `false`.
+- **`allowedSubnets`**: `0.0.0.0/0` and `::/0` now match everything (with a
+  warning), and a malformed entry is dropped with a warning; a list with no
+  valid entry refuses every target.
+- **Logs**: telnet sessions are logged as `protocol: "telnet"`; records are
+  escaped so a value cannot split or forge a line; new `socket_limit` and
+  `memory_pressure` events.
 
 This guide helps you migrate from WebSSH2 v0.2.x to v2.0, which includes the modernization to Node.js 22 and significant architectural improvements.
 
