@@ -21,10 +21,11 @@ a digest PR the rebuild runs from `workflow_dispatch` until the workflow is
 adjusted.
 
 **Update ([#689](https://github.com/billchurch/webssh2/issues/689)):** that
-manual dispatch runs from `main` only and goes through the same checks as the
-automatic path (signed commit, digest-only diff, strict `BASE_IMAGE` pattern,
-defer window), against the head of `main`; only the bot-actor check and the
-`ALLOW_AUTO_REBUILD` kill switch are skipped. The jobs that push images run
+manual dispatch runs from `main` only. It takes nothing from `main` but the
+`BASE_IMAGE` value, which must match the same strict pattern as on the
+automatic path, and it respects the defer window. The signed-commit and
+digest-only-diff checks judge the triggering commit, so they stay on the
+automatic path. The jobs that push images run
 in the `release` environment.
 
 So the semver tags move when the base is patched; only `sha-<commit>` tags

@@ -40,10 +40,12 @@ jobs:
     # ALLOW_AUTO_REBUILD kill switch, so operators keep a manual rebuild path
     # (base digest PRs are merged by a person since
     # https://github.com/billchurch/webssh2/issues/688). A dispatch from any
-    # ref but main fails, and every other check below (signed commit,
-    # digest-only diff, strict BASE_IMAGE pattern, defer window) applies to it
-    # unchanged, at the head of main. The publishing jobs also run in the
-    # `release` environment.
+    # ref but main fails. The signed-commit and digest-only-diff checks judge
+    # the triggering commit, so they run on workflow_run only; a dispatch takes
+    # nothing from main but the BASE_IMAGE value, which must match the strict
+    # pattern on both paths (here and again before the overlay). The defer
+    # window applies to both. The publishing jobs run in the `release`
+    # environment.
     if: >-
       (
         github.event_name == 'workflow_run' &&
@@ -88,7 +90,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify commit is signed and verified
+      - name: Verify commit is signed and verified (workflow_run only)
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
@@ -102,7 +105,8 @@ jobs:
             exit 1
           fi
 
-      - name: Verify diff is digest-only on Dockerfile
+      - name: Verify diff is digest-only on Dockerfile (workflow_run only)
+        if: github.event_name == 'workflow_run'
         env:
           HEAD_SHA: ${{ steps.ctx.outputs.head_sha }}
         run: |
