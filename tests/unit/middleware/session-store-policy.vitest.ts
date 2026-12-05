@@ -12,7 +12,7 @@ import {
   clientLimitsFor,
   networkLimitsFor,
 } from '../../../app/middleware/session-store-policy.js'
-import { TEST_IPS } from '../../test-constants.js'
+import { TEST_IPS, TEST_SUBNETS } from '../../test-constants.js'
 import { networkKeyFor } from '../../../app/utils/client-key.js'
 
 const limits = resolveSessionStoreLimits({ provisionalTtlMs: 1000, maxSessionBytes: 100 })
@@ -99,12 +99,14 @@ describe('networkLimitsFor', () => {
 
 describe('networkKeyFor', () => {
   it('groups IPv4 by /24 and IPv6 by /48', () => {
-    expect(networkKeyFor(TEST_IPS.PRIVATE_192_100)).toBe('192.168.1.0/24')
-    expect(networkKeyFor(TEST_IPS.PRIVATE_192_101)).toBe('192.168.1.0/24')
-    expect(networkKeyFor(TEST_IPS.PRIVATE_192_2_1)).toBe('192.168.2.0/24')
-    expect(networkKeyFor(`::ffff:${TEST_IPS.PRIVATE_10}`)).toBe('10.0.0.0/24')
-    expect(networkKeyFor(TEST_IPS.DOCUMENTATION_V6_SUBNET)).toBe('2001:db8:1::/48')
-    expect(networkKeyFor(TEST_IPS.DOCUMENTATION_V6_SUBNET_ALT)).toBe('2001:db8:ffff::/48')
+    expect(networkKeyFor(TEST_IPS.PRIVATE_192_100)).toBe(TEST_SUBNETS.PRIVATE_192)
+    expect(networkKeyFor(TEST_IPS.PRIVATE_192_101)).toBe(TEST_SUBNETS.PRIVATE_192)
+    expect(networkKeyFor(TEST_IPS.PRIVATE_192_2_1)).toBe(TEST_SUBNETS.PRIVATE_192_2_24)
+    expect(networkKeyFor(`::ffff:${TEST_IPS.PRIVATE_10}`)).toBe(TEST_SUBNETS.PRIVATE_10_24)
+    expect(networkKeyFor(TEST_IPS.DOCUMENTATION_V6_SUBNET))
+      .toBe(TEST_SUBNETS.DOCUMENTATION_V6_SUBNET_48)
+    expect(networkKeyFor(TEST_IPS.DOCUMENTATION_V6_SUBNET_ALT))
+      .toBe(TEST_SUBNETS.DOCUMENTATION_V6_SUBNET_ALT_48)
   })
 })
 
@@ -116,12 +118,12 @@ describe('clientKeyFor', () => {
 
   it('counts IPv6 addresses by their /64', () => {
     const key = clientKeyFor(TEST_IPS.DOCUMENTATION_V6)
-    expect(key).toBe('2001:db8:0:0::/64')
+    expect(key).toBe(TEST_SUBNETS.DOCUMENTATION_V6_CLIENT_KEY_64)
     expect(clientKeyFor(TEST_IPS.DOCUMENTATION_V6_ALT)).toBe(key)
     expect(clientKeyFor(TEST_IPS.DOCUMENTATION_V6_FFFF)).toBe(key)
-    expect(clientKeyFor('2001:0DB8:0000:0000:1:2:3:4')).toBe(key)
+    expect(clientKeyFor(TEST_IPS.DOCUMENTATION_V6_EXPANDED_UPPER)).toBe(key)
     expect(clientKeyFor(TEST_IPS.DOCUMENTATION_V6_SUBNET)).not.toBe(key)
-    expect(clientKeyFor(TEST_IPS.LOCALHOST_V6)).toBe('0:0:0:0::/64')
+    expect(clientKeyFor(TEST_IPS.LOCALHOST_V6)).toBe(TEST_SUBNETS.LOCALHOST_V6_CLIENT_KEY_64)
   })
 
   it('records the /64 of an established session', () => {
@@ -129,6 +131,6 @@ describe('clientKeyFor', () => {
       { data: { sshLoginVerified: true, sshLoginClient: TEST_IPS.DOCUMENTATION_V6_ALT }, bytes: 1, cookieExpiresAt: null, now: 0 },
       DEFAULT_SESSION_STORE_LIMITS
     )
-    expect(placed.ok && placed.value.client).toBe('2001:db8:0:0::/64')
+    expect(placed.ok && placed.value.client).toBe(TEST_SUBNETS.DOCUMENTATION_V6_CLIENT_KEY_64)
   })
 })
