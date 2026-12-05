@@ -1,5 +1,23 @@
 # WebSSH2 v2.0 Migration Guide
 
+## Upgrading to 6.4.1
+
+- **Host keys are decided per host.** When a host already has a key stored
+  (server store or browser store), a key of any other type is now refused
+  as a mismatch instead of being offered as a new, unknown key. For hosts
+  in the server store, their stored key types are offered first, so a host
+  that adds an ed25519 key next to a stored RSA key keeps connecting on RSA.
+  To trust a new key type, add it to the store (the seed CLI, or Settings in
+  the browser).
+- **`unknownKeyAction: 'reject'` now applies with the browser store**
+  (`hybrid` and `client` modes): a key the browser has not stored is refused
+  without a prompt. Keys the browser already trusts still connect.
+- If you change the host-key algorithm list or preset, a host pinned only in
+  the browser can now show a mismatch; remove the old key in Settings and
+  accept the new one.
+
+See [Host Key Verification](../configuration/CONFIG-JSON.md#host-key-verification).
+
 ## Upgrading to 6.4.0
 
 6.4.0 is a security release. Most deployments need no change, but read the
