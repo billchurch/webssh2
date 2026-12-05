@@ -77,7 +77,7 @@ const posted = (overrides: Partial<Extract<AuthEvent, { type: 'credentialsPosted
 })
 
 const run = (events: readonly AuthEvent[], from: AuthState = EMPTY_AUTH_STATE): AuthState =>
-  events.reduce(nextAuthState, from)
+  events.reduce((state, event) => nextAuthState(state, event), from)
 
 /** The state summarised for the table: method, target host and failure */
 const summary = (state: AuthState): string => {
