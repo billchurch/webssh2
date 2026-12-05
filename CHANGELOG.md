@@ -1,5 +1,14 @@
 # Changelog
 
+## [6.4.1](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.4.0...webssh2-server-v6.4.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **host-key:** apply unknownKeyAction 'reject' when the browser store is enabled ([0c6883e](https://github.com/billchurch/webssh2/commit/0c6883ec8a647e1cfdb4d57039316390364bfca0))
+* **host-key:** decide host keys per host, not per key type; a host with a stored key refuses a key of any other type as a mismatch, and its stored key types are offered first ([0c6883e](https://github.com/billchurch/webssh2/commit/0c6883ec8a647e1cfdb4d57039316390364bfca0))
+* **host-key:** warn at startup when the server store database is missing, and show the received fingerprint in the mismatch dialog ([0c6883e](https://github.com/billchurch/webssh2/commit/0c6883ec8a647e1cfdb4d57039316390364bfca0))
+
 ## [6.4.0](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.3.0...webssh2-server-v6.4.0) (2026-12-05)
 
 
