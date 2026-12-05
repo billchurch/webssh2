@@ -869,6 +869,69 @@ commit `ace7248f`, which counts pending automatic pongs and terminates the
 socket past the limit. 8.23.1 (2026-11-27) is still inside the quarantine; the
 override pins the release the advisory names as fixed.
 
+## December 2026 Dependabot highs (engine.io 6.6.13, cross-spawn 7.1.1)
+
+Assessed 2026-12-04. Dependabot raised two HIGH alerts on `main`. Both fix
+versions are inside the 7-day quarantine and were adopted under the HIGH-CVE
+exception, after these checks:
+
+- **engine.io 6.6.13** (published 2026-11-23) was published by GitHub Actions
+  trusted publishing, approved by `darrachequesne` (the Socket.IO maintainer
+  who approved 6.6.12). Its GitHub release `engine.io@6.6.13` lists the two
+  body fixes (`f0df2892`, bound polling request chunk buffering; `9adc438d`,
+  a timeout for polling request bodies) and the move of `ws` to `^8.23.0`.
+  The tarball diff from 6.6.12 touches only `build/` and `package.json`. It
+  adds no dependencies and no lifecycle scripts.
+- **cross-spawn 7.1.1** (published 2026-11-28) was published by `satazor`, the
+  package's sole maintainer, who also published 7.1.0. Its `gitHead`
+  (`f408280b`) is the `v7.1.1` tag of `moxystudio/node-cross-spawn`. The diff
+  from 7.1.0 touches only `lib/parse.js`, `lib/util/escape.js`,
+  `lib/util/resolveCommand.js`, the README and `package.json` (a `prepare`
+  script, which npm does not run for a registry install, and dev tooling). It
+  adds no dependencies. The fix quotes the command for `cmd.exe`, strips
+  double quotes from it, and uses the child's `PATHEXT`.
+
+After the change `npm audit --audit-level=high` passes (11 LOW findings
+remain, none HIGH or CRITICAL).
+
+### GHSA-c8pq-854x-25q2 (Engine.IO memory exhaustion via chunked polling bodies)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: a long-polling POST body sent in many small chunks is buffered without bound |
+| Affected versions | < 6.6.13 (HIGH) |
+| Our exposure | **Production**: `socket.io@4.8.3` → `engine.io@6.6.12`, pinned by our own `overrides`. Affected, but mitigated |
+| Status | **Remediated 2026-12-04**: `overrides` bumped to `engine.io@6.6.13` |
+
+webssh2 already counted the TCP reads of every polling request body and
+dropped the request past 256 reads before login, 2,048 after
+(`app/services/pre-login-limit.ts`), so a direct connection could not hold
+more than that many pieces per request. The upstream fix moves the bound into
+Engine.IO itself (`maxBufferedChunks`, default 10,000, and a 30-second
+`httpRequestBodyTimeout`).
+
+Engine.IO 6.6.13 also moved a polling transport's `maxHttpBufferSize` into
+the transport's own `opts`. The pre-login limit now sets the body size there
+(and `maxBufferedChunks` to the same 256 / 2,048 reads), so a login still
+raises the limit on a long-polling connection. Without that, a logged-in
+polling client's paste over the pre-login size (128 KiB by default) would
+have been refused. The read-counting wrapper still applies to 6.6.13 and
+stays as a backstop.
+
+### GHSA-w3gc-668g-rf8f (cross-spawn command injection on Windows)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Command injection through the command name when spawning through `cmd.exe` on Windows |
+| Affected versions | >= 7.0.0, < 7.1.1 and < 6.0.8 (HIGH) |
+| Our exposure | Dev toolchain only: `eslint` → `cross-spawn@7.1.0`. Not in the runtime image, and only exploitable on Windows. Not affected |
+| Status | **Remediated 2026-12-04**: `overrides` bumped to `cross-spawn@7.1.1` |
+
+The project builds, tests and runs on Linux and macOS, and eslint spawns no
+commands built from untrusted input; updated under the HIGH exception anyway.
+7.1.2 is also out, but the override pins the release the advisory names as
+fixed.
+
 ## December 2026 Dependabot moderates (qs, vitest, minimatch, glob)
 
 Assessed 2026-12-03. Six MODERATE Dependabot alerts were open on `main`
