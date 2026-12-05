@@ -21,13 +21,15 @@ import {
 import {
   TEST_PASSWORD,
   TEST_PASSWORD_ALT,
+  TEST_PORTS,
   TEST_SSH,
+  TEST_SSH_OTHER_HOST,
   TEST_SSH_PRIVATE_KEY_VALID,
   TEST_USERNAME
 } from '../../test-constants.js'
 
-const OTHER_HOST = 'other.example.com'
-const ALT_PORT = 2222
+const OTHER_HOST = TEST_SSH_OTHER_HOST
+const ALT_PORT = TEST_PORTS.sshServerUnit
 
 const makeConfig = (overrides: { host?: string | null; allowed?: string[] } = {}): Config => {
   const config = createDefaultConfig()

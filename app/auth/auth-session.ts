@@ -67,8 +67,6 @@ export type AuthEvent =
   /** Start over: no login, no failure (/reauth, /clear-credentials) */
   | { readonly type: 'reauthRequested' }
 
-export type AuthEventType = AuthEvent['type']
-
 /**
  * The rules, one event per line:
  *

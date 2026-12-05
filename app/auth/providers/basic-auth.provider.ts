@@ -17,8 +17,10 @@ const FALLBACK_TARGET_DEFAULTS: SshTargetDefaults = {
 
 /**
  * The session's stored Basic Auth login, read through the auth session
- * adapter. The socket's login choice is {@link resolveAuth}; this view is
- * kept for callers that only ask whether a Basic Auth login is stored.
+ * adapter. Compatibility view only: the server itself uses
+ * {@link resolveAuth}; this stays for callers (tests among them) that ask
+ * whether a Basic Auth login is stored. Without a config, the stored target
+ * is read with the built-in SSH port and term defaults.
  */
 export class BasicAuthProvider implements AuthProvider {
   constructor(
@@ -27,11 +29,15 @@ export class BasicAuthProvider implements AuthProvider {
   ) {}
 
   getCredentials(): SshLogin | null {
-    if (this.config === undefined) {
+    const { login } = readAuthState(this.req.session, this.defaults())
+    if (login?.method !== 'basicAuth' || login.target === null) {
       return null
     }
-    const resolution = resolveAuth(readAuthState(this.req.session, this.config), this.config)
-    return resolution.method === 'basicAuth' ? resolution.login : null
+    if (this.config !== undefined) {
+      const resolution = resolveAuth({ login, failed: false }, this.config)
+      return resolution.method === 'basicAuth' ? resolution.login : null
+    }
+    return { target: login.target, credentials: login.credentials }
   }
 
   getAuthMethod(): AuthMethod {
@@ -39,7 +45,10 @@ export class BasicAuthProvider implements AuthProvider {
   }
 
   isAuthenticated(): boolean {
-    const state = readAuthState(this.req.session, this.config ?? FALLBACK_TARGET_DEFAULTS)
-    return state.login?.method === 'basicAuth'
+    return this.getCredentials() !== null
+  }
+
+  private defaults(): SshTargetDefaults {
+    return this.config ?? FALLBACK_TARGET_DEFAULTS
   }
 }

@@ -60,10 +60,7 @@ export class UnifiedAuthPipeline {
    * Get authentication method
    */
   getAuthMethod(): AuthMethod {
-    if (this.manual !== null) {
-      return 'manual'
-    }
-    return this.resolution.method
+    return this.current().method
   }
 
   /**
@@ -77,10 +74,7 @@ export class UnifiedAuthPipeline {
    * Get credentials from current provider
    */
   getCredentials(): SshLogin | null {
-    if (this.manual !== null) {
-      return this.manual.getCredentials()
-    }
-    return this.resolution.method === 'manual' ? null : this.resolution.login
+    return this.current().login
   }
 
   /**
@@ -90,10 +84,18 @@ export class UnifiedAuthPipeline {
    * the client.
    */
   getCredentialSource(): CredentialSource {
-    if (this.manual !== null || this.resolution.method === 'manual') {
-      return 'client'
+    return this.current().source
+  }
+
+  /** The login in use: the client's own once it sent one, else the stored one */
+  private current(): { method: AuthMethod; login: SshLogin | null; source: CredentialSource } {
+    if (this.manual !== null) {
+      return { method: 'manual', login: this.manual.getCredentials(), source: 'client' }
     }
-    return this.resolution.source
+    if (this.resolution.method === 'manual') {
+      return { method: 'manual', login: null, source: 'client' }
+    }
+    return this.resolution
   }
 
   /**

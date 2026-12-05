@@ -6,7 +6,7 @@ import basicAuth from 'basic-auth'
 import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug, logCspViolation } from '../logger.js'
 import { createAuthMiddleware, createPostOriginGuards } from '../middleware/index.js'
-import { rotateSessionForCredentials } from '../middleware/session-rotation.js'
+import { storeLoginInSession } from '../middleware/session-rotation.js'
 import {
   createSameOriginGuard,
   createUrlCredentialGuard
@@ -25,12 +25,14 @@ import {
 } from '../middleware/auth-processor.js'
 import type { AuthEvent, StoredLogin } from '../auth/auth-session.js'
 import {
-  applyAuthEvent,
-  authSessionFields,
-  previewAuthEvent,
+  persistRequestAuthEvent,
   readAuthState,
   resetAuthSession
 } from '../auth/auth-session-adapter.js'
+import type {
+  SocketSessionRequest,
+  SocketSessionWriteDeps
+} from '../socket/adapters/socket-session-write.js'
 
 // Import pure handlers
 import {
@@ -60,6 +62,14 @@ const debug = createNamespacedDebug('routes:v2')
 type ExpressRequest = Request & {
   session: AuthSession & Record<string, unknown>
   sessionID: string
+}
+
+const sessionWriteDeps: SocketSessionWriteDeps = {
+  onError: (stage, error) => {
+    if (stage !== 'missing') {
+      debug('Session %s error: %O', stage, error)
+    }
+  }
 }
 
 const headerValue = (value: string | string[] | undefined): string | undefined =>
@@ -235,7 +245,14 @@ async function handleSshGetRoute(
     sanitizeCredentialsForLogging(login.credentials, connectionResult.value)
   )
 
-  applyAuthEvent(expressReq.session, { type: 'targetChosen', target: connectionResult.value }, config)
+  // Reloaded first, so a failure a socket recorded since the auth
+  // middleware saved is kept
+  await persistRequestAuthEvent(
+    expressReq,
+    { type: 'targetChosen', target: connectionResult.value },
+    config,
+    sessionWriteDeps
+  )
   debug('Updated session credentials with host/port/term from URL')
   // This page logs in by itself, and a browser resends cached Basic Auth on
   // any navigation, so a link on another site could pick its env vars and
@@ -353,16 +370,13 @@ async function handlePostAuthRoute(
     target: authResult.value.connection,
     source: usesConfigCredentials ? 'config' : 'client'
   }
-  const incoming = authSessionFields(previewAuthEvent(expressReq.session, posted, config))
-  const rotation = await rotateSessionForCredentials(expressReq, incoming)
-  if (!rotation.ok && rotation.error === 'store-error') {
+  if (!(await storeLoginInSession(expressReq, posted, config))) {
     applyRouteResponse({
       status: HTTP.INTERNAL_SERVER_ERROR,
       data: { error: HTTP.INTERNAL_ERROR_MESSAGE }
     }, res)
     return
   }
-  applyAuthEvent(expressReq.session, posted, config)
 
   // Log sanitized data
   const sanitized = sanitizeCredentialsForLogging(
@@ -478,22 +492,25 @@ export function createRoutesV2(config: Config): Router {
     const expressReq = req as unknown as ExpressRequest
     debug('Clearing SSH credentials from session')
 
-    resetAuthSession(expressReq.session)
+    resetAuthSession(expressReq.session, config)
     applyRouteResponse(CLEAR_CREDENTIALS_RESPONSE, res)
   })
 
   /**
    * Force reconnect route
    */
-  router.get('/force-reconnect', (req: Request, res: Response) => {
-    const expressReq = req as unknown as ExpressRequest
-    
+  router.get('/force-reconnect', asyncRouteHandler(async (req: Request, res: Response) => {
     // Drops the stored login; a recorded failure stays, so a cached Basic
-    // Auth header still can't refill it
-    applyAuthEvent(expressReq.session, { type: 'cleared' }, config)
-    
+    // Auth header still can't refill it. Reloaded first, so a failure a
+    // socket recorded during this request is kept.
+    await persistRequestAuthEvent(
+      req as unknown as SocketSessionRequest,
+      { type: 'cleared' },
+      config,
+      sessionWriteDeps
+    )
     res.status(HTTP.UNAUTHORIZED).send(HTTP.AUTH_REQUIRED)
-  })
+  }))
 
   /**
    * Re-authentication route
@@ -504,7 +521,7 @@ export function createRoutesV2(config: Config): Router {
     
     // The whole auth state goes, and the env vars with it, so they don't
     // carry over to the next user of the session
-    resetAuthSession(expressReq.session)
+    resetAuthSession(expressReq.session, config)
     res.redirect(REAUTH_REDIRECT_PATH)
   })
 

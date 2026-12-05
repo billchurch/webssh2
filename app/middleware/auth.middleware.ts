@@ -14,19 +14,13 @@ import { isErr } from '../utils/index.js'
 import { createNamespacedDebug } from '../logger.js'
 import { isBasicAuthTargetAllowed } from '../auth/basic-auth-target.js'
 import { parseGetRouteTarget } from '../routes/handlers/ssh-handler.js'
-import { rotateSessionForCredentials } from './session-rotation.js'
-import type { AuthEvent } from '../auth/auth-session.js'
+import { storeLoginInSession } from './session-rotation.js'
+import { applyAuthEvent, readAuthState } from '../auth/auth-session-adapter.js'
 import {
-  applyAuthEvent,
-  authSessionFields,
-  previewAuthEvent,
-  readAuthState,
-  refreshAuthSession,
-  saveAuthSession
-} from '../auth/auth-session-adapter.js'
-import type {
-  SocketSessionRequest,
-  SocketSessionWriteDeps
+  reloadRequestSession,
+  saveRequestSession,
+  type SocketSessionRequest,
+  type SocketSessionWriteDeps
 } from '../socket/adapters/socket-session-write.js'
 
 type SessionRecord = Record<string, unknown>
@@ -88,11 +82,16 @@ export function createAuthMiddleware(config: Config): RequestHandler {
       return
     }
 
-    void storeAuthResult(req, res, config, authResult.value).then((proceed) => {
-      if (proceed) {
-        next()
+    storeAuthResult(req, res, config, authResult.value).then(
+      (proceed) => {
+        if (proceed) {
+          next()
+        }
+      },
+      (error: unknown) => {
+        next(error)
       }
-    })
+    )
   }
 }
 
@@ -109,7 +108,21 @@ async function storeAuthResult(
   authResult: AuthResult
 ): Promise<boolean> {
   const request = req as unknown as SocketSessionRequest
-  await refreshAuthSession(request, sessionWriteDeps)
+  // Express-session loaded the session when the request arrived; a socket
+  // may have written since. A session the store does not hold yet (a new
+  // one) is kept as it is. If the store can't be read, the request's copy
+  // may predate a failed SSH login, so nothing is decided on it.
+  const reload = { storeFailed: false }
+  await reloadRequestSession(request, {
+    onError: (stage, error) => {
+      reload.storeFailed = stage === 'reload'
+      sessionWriteDeps.onError(stage, error)
+    }
+  })
+  if (reload.storeFailed) {
+    res.status(HTTP.INTERNAL_SERVER_ERROR).send(HTTP.INTERNAL_ERROR_MESSAGE)
+    return false
+  }
   const session = sessionOf(req)
   if (session === undefined) {
     return true
@@ -121,7 +134,7 @@ async function storeAuthResult(
   if (readAuthState(session, config).failed) {
     debug('Skipping credential repopulation due to recent auth failure')
     applyAuthEvent(session, basicAuthReceivedEvent(authResult, config), config)
-    await saveAuthSession(request, sessionWriteDeps)
+    await saveRequestSession(request, sessionWriteDeps)
     return true
   }
 
@@ -130,36 +143,17 @@ async function storeAuthResult(
     // Tells the route to serve the login form for the target
     res.locals['webssh2BasicAuthWithheld'] = true
     applyAuthEvent(session, { type: 'cleared' }, config)
-    await saveAuthSession(request, sessionWriteDeps)
+    await saveRequestSession(request, sessionWriteDeps)
     return true
   }
 
-  return storeCredentials(req, res, config, basicAuthReceivedEvent(authResult, config))
-}
-
-/**
- * Store the credentials in a session with a new id, unless the session
- * already holds exactly these (a browser resends Basic Auth on every page
- * load). A session id issued before login must not carry the login.
- */
-async function storeCredentials(
-  req: Request,
-  res: Response,
-  config: Config,
-  event: AuthEvent
-): Promise<boolean> {
-  const incoming = authSessionFields(previewAuthEvent(sessionOf(req), event, config))
-  const rotation = await rotateSessionForCredentials(req, incoming)
-  if (!rotation.ok && rotation.error === 'store-error') {
+  // A browser resends Basic Auth on every page load: the session keeps its
+  // id when it already holds exactly these credentials
+  if (!(await storeLoginInSession(req, basicAuthReceivedEvent(authResult, config), config))) {
     // Never store credentials under an id issued before login
     res.status(HTTP.INTERNAL_SERVER_ERROR).send(HTTP.INTERNAL_ERROR_MESSAGE)
     return false
   }
-  const session = sessionOf(req)
-  if (session === undefined) {
-    return true
-  }
-  applyAuthEvent(session, event, config)
-  await saveAuthSession(req as unknown as SocketSessionRequest, sessionWriteDeps)
+  await saveRequestSession(request, sessionWriteDeps)
   return true
 }

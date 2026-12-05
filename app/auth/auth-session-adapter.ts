@@ -195,9 +195,12 @@ export function previewAuthEvent(
  * at all, and no env vars, so env vars from one Basic Auth login don't
  * carry over to the next user of the session.
  */
-export function resetAuthSession(session: SessionRecord): void {
-  for (const key of [...AUTH_SESSION_KEYS, ENV_VARS_KEY]) {
-    Reflect.deleteProperty(session, key)
+export function resetAuthSession(session: SessionRecord, defaults: SshTargetDefaults): void {
+  const next = applyAuthEvent(session, { type: 'reauthRequested' }, defaults)
+  if (next.login === null && !next.failed) {
+    for (const key of [...AUTH_SESSION_KEYS, ENV_VARS_KEY]) {
+      Reflect.deleteProperty(session, key)
+    }
   }
 }
 
@@ -225,23 +228,23 @@ export function persistSocketAuthEvent(
 }
 
 /**
- * Bring an HTTP request's session up to date with the store before the
- * request decides on its auth state. Express-session loaded it when the
- * request arrived; a socket may have written since (an SSH login failed).
- * Deciding on the stale copy and saving it would undo that write. A session
- * the store does not hold yet (a new one) is kept as it is.
+ * Apply an auth event from an HTTP route: reload the session from the
+ * store, apply, save. A socket may have written since express-session
+ * loaded the request's copy (an SSH login failed); applying to that copy
+ * and saving it would undo the write. A session the store does not hold
+ * yet keeps the request's copy.
  */
-export function refreshAuthSession(
+export async function persistRequestAuthEvent(
   request: SocketSessionRequest,
-  deps: SocketSessionWriteDeps
-): Promise<boolean> {
-  return reloadRequestSession(request, deps)
-}
-
-/** Save an HTTP request's session after an auth write; errors go to deps */
-export function saveAuthSession(
-  request: SocketSessionRequest,
+  event: AuthEvent,
+  defaults: SshTargetDefaults,
   deps: SocketSessionWriteDeps
 ): Promise<void> {
-  return saveRequestSession(request, deps)
+  await reloadRequestSession(request, deps)
+  const session = request.session
+  if (session === undefined) {
+    return
+  }
+  applyAuthEvent(session, event, defaults)
+  await saveRequestSession(request, deps)
 }

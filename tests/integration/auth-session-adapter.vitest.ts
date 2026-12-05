@@ -204,6 +204,33 @@ describe('auth session adapter: a socket write during a Basic Auth request', () 
 })
 
 /** The session id from the signed session cookie a response set */
+describe('auth session adapter: the store fails during a Basic Auth request', () => {
+  it('answers 500 and stores nothing when the session cannot be reloaded', async () => {
+    const h = startHarness()
+    const sid = sessionIdOf(await basicLogin(h).expect(200))
+    await writeToStore(h.store, sid, (data) => {
+      applyAuthEvent(data, { type: 'authFailed' }, h.config)
+    })
+
+    // express-session's own load succeeds; the middleware's reload fails
+    const realGet = h.store.get.bind(h.store)
+    let calls = 0
+    vi.spyOn(h.store, 'get').mockImplementation((id, callback) => {
+      calls += 1
+      if (calls === 2) {
+        callback(new Error('store unavailable'))
+        return
+      }
+      realGet(id, callback)
+    })
+
+    await basicLogin(h).expect(500)
+    const stored = await storedSession(h.store)
+    expect(stored).not.toHaveProperty('sshCredentials')
+    expect(stored['authFailed']).toBe(true)
+  })
+})
+
 function sessionIdOf(res: request.Response): string {
   const header = res.headers['set-cookie'] as string[] | string | undefined
   const cookies = header === undefined ? [] : [header].flat()
