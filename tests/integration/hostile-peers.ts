@@ -6,13 +6,13 @@
 import type { AddressInfo } from 'node:net'
 import {
   Server as SshServer,
-  utils as sshUtils,
   type Connection,
   type Session as SshSession,
   type ServerChannel,
   type SFTPWrapper
 } from 'ssh2'
 import { TEST_NETWORK, TEST_PASSWORD, TEST_USERNAME } from '../test-constants.js'
+import { generateTestHostKey } from './test-host-keys.js'
 
 type Closer = () => Promise<void>
 
@@ -286,7 +286,7 @@ function serveSession(
 
 /** Start an SSH server with the behaviour in `options` on a loopback port */
 export async function startHostilePeer(options: HostilePeerOptions): Promise<HostilePeer> {
-  const hostKey = sshUtils.generateKeyPairSync('ed25519').private
+  const hostKey = generateTestHostKey()
   const counters = { execs: 0, reads: 0, readdirs: 0, shellBytes: 0 }
   const clients: Connection[] = []
   const server = new SshServer({ hostKeys: [hostKey] }, (client) => {

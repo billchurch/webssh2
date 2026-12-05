@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import Database from 'better-sqlite3'
-import { Server as SSH2Server, utils as ssh2Utils } from 'ssh2'
+import { Server as SSH2Server } from 'ssh2'
 import type { Socket as SocketIoSocket } from 'socket.io'
 import { SSHServiceImpl } from '../../app/services/ssh/ssh-service.js'
 import { HostKeyService } from '../../app/services/host-key/host-key-service.js'
@@ -23,35 +23,19 @@ import {
   createTempDbContext,
   type TestContext,
 } from '../unit/services/host-key/host-key-test-fixtures.js'
+import { generateTestHostKeyPair, type TestHostKeyPair } from './test-host-keys.js'
 
 const READY_TIMEOUT_MS = 5000
 const HOST_KEY_ALGORITHMS = ['ssh-ed25519', 'rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa']
 
-interface KeyPair {
-  privateKey: string
-  /** The public key blob, base64-encoded (as stored in the host key DB) */
-  publicBlob: string
-}
-
-const makeKeyPair = (type: 'ed25519' | 'rsa'): KeyPair => {
-  const pair = type === 'rsa'
-    ? ssh2Utils.generateKeyPairSync('rsa', { bits: 2048 })
-    : ssh2Utils.generateKeyPairSync('ed25519')
-  const publicBlob = pair.public.split(' ')[1]
-  if (publicBlob === undefined) {
-    throw new Error('generated public key has no blob')
-  }
-  return { privateKey: pair.private, publicBlob }
-}
-
 // Generated once: RSA generation is slow
-const ED25519_A = makeKeyPair('ed25519')
-const ED25519_B = makeKeyPair('ed25519')
-const RSA_A = makeKeyPair('rsa')
+const ED25519_A = generateTestHostKeyPair('ed25519')
+const ED25519_B = generateTestHostKeyPair('ed25519')
+const RSA_A = generateTestHostKeyPair('rsa')
 
 const servers: SSH2Server[] = []
 
-const startServer = async (hostKeys: KeyPair[]): Promise<number> => {
+const startServer = async (hostKeys: TestHostKeyPair[]): Promise<number> => {
   const server = new SSH2Server({ hostKeys: hostKeys.map((pair) => pair.privateKey) }, (client) => {
     client.on('authentication', (ctx) => {
       ctx.accept()
