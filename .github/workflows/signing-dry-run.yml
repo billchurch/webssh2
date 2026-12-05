@@ -20,11 +20,6 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    services:
-      registry:
-        image: registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
-        ports:
-          - 5000:5000
     env:
       IMAGE_NAME: localhost:5000/webssh2-dry-run
       ISSUER: https://token.actions.githubusercontent.com
@@ -38,11 +33,27 @@ jobs:
         with:
           driver-opts: network=host
 
-      # The attest action reads registry credentials from the docker config,
-      # as login-action leaves them in the publish jobs. The local registry
-      # has no auth, so any login succeeds.
-      - name: Log in to the local registry
-        run: echo dry-run | docker login localhost:5000 --username dry-run --password-stdin
+      # The attest action needs an auth challenge from the registry and
+      # credentials in the docker config (login-action leaves them there in
+      # the publish jobs), so the local registry runs with basic auth.
+      - name: Start a local registry with basic auth
+        run: |
+          set -euo pipefail
+          command -v htpasswd >/dev/null || sudo apt-get install -y -q apache2-utils
+          mkdir -p "$RUNNER_TEMP/auth"
+          PASS=$(openssl rand -hex 16)
+          htpasswd -Bbn dry-run "$PASS" > "$RUNNER_TEMP/auth/htpasswd"
+          docker run -d --name registry -p 5000:5000 \
+            -v "$RUNNER_TEMP/auth:/auth:ro" \
+            -e REGISTRY_AUTH=htpasswd \
+            -e REGISTRY_AUTH_HTPASSWD_REALM=dry-run \
+            -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
+            registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:5000/v2/ && break
+            sleep 1
+          done
+          echo "$PASS" | docker login localhost:5000 --username dry-run --password-stdin
 
       - name: Build and push a throwaway multi-arch index
         id: digests
