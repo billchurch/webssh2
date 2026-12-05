@@ -7,7 +7,7 @@
  * @module socket/adapters/service-socket-sftp
  */
 
-import type { AdapterContext } from './service-socket-shared.js'
+import { budgetOwnerOf, type AdapterContext } from './service-socket-shared.js'
 import {
   type ConnectionId,
   type SessionId,
@@ -28,10 +28,30 @@ import {
   validateSftpDownloadStartRequest,
   validateSftpDownloadCancelRequest
 } from '../../validation/socket/sftp.js'
-import type { SftpOperation } from '../../types/contracts/v1/sftp.js'
+import type { SftpDirectoryResponse, SftpOperation } from '../../types/contracts/v1/sftp.js'
 import { emitSocketLog } from '../../logging/socket-logger.js'
-import { createBackpressureController, type BackpressureController } from '../backpressure.js'
-import { STREAM_LIMITS } from '../../constants/core.js'
+import { admitSocketOutput, noteSocketOutput } from './socket-output-budget.js'
+import { admitExec, resolveSocketBudgetLimits } from '../socket-budget.js'
+import { SFTP_DEFAULTS } from '../../constants/sftp.js'
+
+/** What a listing reply weighs as JSON besides its names and paths, per entry */
+const LISTING_BYTES_PER_ENTRY = 256
+
+/** Rough size of a listing reply: names and paths plus a fixed cost per entry */
+function estimateListingBytes(listing: SftpDirectoryResponse): number {
+  let bytes = 0
+  for (const entry of listing.entries) {
+    bytes += entry.name.length + entry.path.length + LISTING_BYTES_PER_ENTRY
+  }
+  return bytes
+}
+
+const SFTP_OPERATION_LIMIT_MESSAGE = 'Too many SFTP requests running on this connection'
+import {
+  createOutputDrainWaiter,
+  type OutputConn,
+  type OutputDrainWaiter
+} from './socket-output-flow.js'
 import type { FileService } from '../../services/sftp/file-service.js'
 import type {
   SftpServiceError,
@@ -48,14 +68,89 @@ import type {
  * - Logging SFTP operations
  */
 export class ServiceSocketSftp {
-  private readonly activeDownloadControllers = new Map<TransferId, BackpressureController>()
+  private readonly activeDownloadControllers = new Map<TransferId, OutputDrainWaiter>()
 
-  constructor(private readonly context: AdapterContext) {}
+  private activeOperations = 0
+  private readonly maxOperations: number
+
+  constructor(private readonly context: AdapterContext) {
+    this.maxOperations =
+      context.config.ssh.sftp?.maxConcurrentOperations ?? SFTP_DEFAULTS.MAX_CONCURRENT_OPERATIONS
+  }
+
+  /** Handle sftp-list, within the socket's operation limit */
+  handleList(data: unknown): Promise<void> {
+    return this.limited('list', () => this.runList(data))
+  }
+
+  /** Handle sftp-stat, within the socket's operation limit */
+  handleStat(data: unknown): Promise<void> {
+    return this.limited('stat', () => this.runStat(data))
+  }
+
+  /** Handle sftp-mkdir, within the socket's operation limit */
+  handleMkdir(data: unknown): Promise<void> {
+    return this.limited('mkdir', () => this.runMkdir(data))
+  }
+
+  /** Handle sftp-delete, within the socket's operation limit */
+  handleDelete(data: unknown): Promise<void> {
+    return this.limited('delete', () => this.runDelete(data))
+  }
+
+  /** Handle sftp-upload-start, within the socket's operation limit */
+  handleUploadStart(data: unknown): Promise<void> {
+    return this.limited('upload', () => this.runUploadStart(data))
+  }
+
+  /** Handle sftp-upload-chunk, within the socket's operation limit */
+  handleUploadChunk(data: unknown): Promise<void> {
+    return this.limited('upload', () => this.runUploadChunk(data))
+  }
+
+  /** Handle sftp-download-start, within the socket's operation limit */
+  handleDownloadStart(data: unknown): Promise<void> {
+    return this.limited('download', () => this.runDownloadStart(data))
+  }
+
+  /**
+   * Run one SFTP request within the socket's limit on requests running at
+   * once; past it the request is refused. Each running request can hold a
+   * server reply (a listing, a shell-backend command's output), so this
+   * bounds what one socket can make the gateway hold.
+   */
+  private async limited(operation: SftpOperation, run: () => Promise<void>): Promise<void> {
+    const slot = admitExec(this.activeOperations, this.maxOperations)
+    if (!slot.ok) {
+      this.refuseOperation(operation, slot.error.active)
+      return
+    }
+    this.activeOperations = slot.value
+    try {
+      await run()
+    } finally {
+      this.activeOperations -= 1
+    }
+  }
+
+  private refuseOperation(operation: SftpOperation, active: number): void {
+    this.context.socket.emit(SOCKET_EVENTS.SFTP_ERROR, {
+      operation,
+      code: 'SFTP_RATE_LIMITED' as const,
+      message: SFTP_OPERATION_LIMIT_MESSAGE
+    })
+    emitSocketLog(this.context, 'warn', 'socket_limit', 'SFTP request refused: too many running', {
+      status: 'failure',
+      subsystem: 'sftp',
+      reason: SFTP_OPERATION_LIMIT_MESSAGE,
+      data: { limit: 'sftp_concurrency', operation, active, max: this.maxOperations }
+    })
+  }
 
   /**
    * Handle sftp-list event
    */
-  async handleList(data: unknown): Promise<void> {
+  private async runList(data: unknown): Promise<void> {
     const startTime = Date.now()
 
     if (!this.ensureSftpEnabled()) {
@@ -89,8 +184,7 @@ export class ServiceSocketSftp {
     )
 
     if (result.ok) {
-      this.context.socket.emit(SOCKET_EVENTS.SFTP_DIRECTORY, result.value)
-      this.logSftpOperation('list', 'success', Date.now() - startTime, { path: request.path })
+      this.sendListing(result.value, request.path, startTime)
     } else {
       this.emitSftpError('list', result.error)
       this.logSftpOperation('list', 'failure', Date.now() - startTime, {
@@ -103,7 +197,7 @@ export class ServiceSocketSftp {
   /**
    * Handle sftp-stat event
    */
-  async handleStat(data: unknown): Promise<void> {
+  private async runStat(data: unknown): Promise<void> {
     const startTime = Date.now()
 
     if (!this.ensureSftpEnabled()) {
@@ -146,7 +240,7 @@ export class ServiceSocketSftp {
   /**
    * Handle sftp-mkdir event
    */
-  async handleMkdir(data: unknown): Promise<void> {
+  private async runMkdir(data: unknown): Promise<void> {
     const startTime = Date.now()
 
     if (!this.ensureSftpEnabled()) {
@@ -189,7 +283,7 @@ export class ServiceSocketSftp {
   /**
    * Handle sftp-delete event
    */
-  async handleDelete(data: unknown): Promise<void> {
+  private async runDelete(data: unknown): Promise<void> {
     const startTime = Date.now()
 
     if (!this.ensureSftpEnabled()) {
@@ -240,7 +334,7 @@ export class ServiceSocketSftp {
    * Server generates the transferId and returns it in the response.
    * This ensures proper ownership tracking and prevents authorization bypass.
    */
-  async handleUploadStart(data: unknown): Promise<void> {
+  private async runUploadStart(data: unknown): Promise<void> {
     const startTime = Date.now()
 
     if (!this.ensureSftpEnabled()) {
@@ -313,7 +407,7 @@ export class ServiceSocketSftp {
    * SECURITY: Verifies that the requesting session owns the transfer
    * before processing the chunk to prevent authorization bypass attacks.
    */
-  async handleUploadChunk(data: unknown): Promise<void> {
+  private async runUploadChunk(data: unknown): Promise<void> {
     const validation = validateSftpUploadChunkRequest(data)
     if (!validation.ok) {
       this.emitValidationError('upload', validation.error.message)
@@ -351,12 +445,10 @@ export class ServiceSocketSftp {
     // Decode base64 data
     const dataBuffer = Buffer.from(request.data, 'base64')
 
-    const result = await sftp.processUploadChunk({
-      transferId: request.transferId,
-      chunkIndex: request.chunkIndex,
-      data: dataBuffer,
-      isLast: request.isLast
-    })
+    const result = await this.writeUploadChunk(sftp, { ...request, data: dataBuffer })
+    if (result === null) {
+      return
+    }
 
     if (result.ok) {
       this.context.socket.emit(SOCKET_EVENTS.SFTP_UPLOAD_ACK, result.value)
@@ -421,7 +513,7 @@ export class ServiceSocketSftp {
    * Server generates the transferId and returns it in the response.
    * This ensures proper ownership tracking and prevents authorization bypass.
    */
-  async handleDownloadStart(data: unknown): Promise<void> {
+  private async runDownloadStart(data: unknown): Promise<void> {
     const startTime = Date.now()
 
     if (!this.ensureSftpEnabled()) {
@@ -465,18 +557,20 @@ export class ServiceSocketSftp {
         fileSize: result.value.fileSize
       })
 
-      // Stream download chunks to client with backpressure control
-      const highWaterMark = this.context.config.ssh.socketHighWaterMark ?? STREAM_LIMITS.SOCKET_HIGH_WATER_MARK
-      const bpController = createBackpressureController(
-        this.context.socket as never,
-        highWaterMark
+      // Stream download chunks, waiting on the socket's queued output on
+      // every transport (a long-polling client that stops polling stops it)
+      const bpController = createOutputDrainWaiter(
+        this.getOutputConn,
+        resolveSocketBudgetLimits(this.context.config),
+        () => this.context.state.socketClosed
       )
       this.activeDownloadControllers.set(transferId, bpController)
 
       const downloadCallbacks: DownloadStreamCallbacks = {
         onChunk: async (chunk) => {
           this.context.socket.emit(SOCKET_EVENTS.SFTP_DOWNLOAD_CHUNK, chunk)
-          await bpController.waitForDrain()
+          noteSocketOutput(this.context)
+          await bpController.wait()
         },
         onProgress: (progress) => {
           this.context.socket.emit(SOCKET_EVENTS.SFTP_PROGRESS, progress)
@@ -578,6 +672,13 @@ export class ServiceSocketSftp {
     const ids = this.getConnectionAndSessionIds()
     const sftp = this.getSftpService()
 
+    // Release any download waiting on socket drain: the socket is gone, and
+    // the stream stops once its transfer is cancelled below
+    for (const bpController of this.activeDownloadControllers.values()) {
+      bpController.destroy()
+    }
+    this.activeDownloadControllers.clear()
+
     if (sftp !== undefined && ids !== null) {
       sftp.closeSession(ids.connectionId)
       sftp.cancelSessionTransfers(ids.sessionId)
@@ -587,6 +688,51 @@ export class ServiceSocketSftp {
   // ============================================================================
   // Private Helpers
   // ============================================================================
+
+  private readonly getOutputConn = (): OutputConn | null => {
+    const conn: unknown = Reflect.get(this.context.socket, 'conn')
+    if (typeof conn !== 'object' || conn === null) {
+      return null
+    }
+    return conn as OutputConn
+  }
+
+  /**
+   * A chunk waits in the gateway until the server acknowledges it, so it
+   * counts as queued input: a server that never acknowledges cannot make
+   * many sockets' chunks pile up past the process-wide budget. Null when
+   * the chunk was refused for the budget (the client has been told).
+   */
+  private async writeUploadChunk(
+    sftp: FileService,
+    chunk: Parameters<FileService['processUploadChunk']>[0]
+  ): Promise<Awaited<ReturnType<FileService['processUploadChunk']>> | null> {
+    const hold = this.context.services.budgets.queuedInput.open({ owner: budgetOwnerOf(this.context) })
+    try {
+      if (!hold.grow(chunk.data.length).ok) {
+        this.emitSftpError('upload', {
+          code: 'SFTP_RATE_LIMITED',
+          message: 'Server busy: upload limit reached',
+          transferId: chunk.transferId
+        })
+        return null
+      }
+      return await sftp.processUploadChunk(chunk)
+    } finally {
+      hold.release()
+    }
+  }
+
+  /** A listing is queued in one piece: it needs room in the output budget */
+  private sendListing(listing: SftpDirectoryResponse, path: string, startTime: number): void {
+    if (!admitSocketOutput(this.context, estimateListingBytes(listing))) {
+      this.emitSftpError('list', { code: 'SFTP_RATE_LIMITED', message: 'Server busy: output limit reached' })
+      return
+    }
+    this.context.socket.emit(SOCKET_EVENTS.SFTP_DIRECTORY, listing)
+    noteSocketOutput(this.context)
+    this.logSftpOperation('list', 'success', Date.now() - startTime, { path })
+  }
 
   private getSftpService(): FileService | undefined {
     return this.context.services.sftp

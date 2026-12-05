@@ -1,6 +1,5 @@
-import { releaseSession, type AdapterContext, type SSH2Stream } from './service-socket-shared.js'
+import { releaseSessionSlot, releaseSocketConnection, type AdapterContext } from './service-socket-shared.js'
 import { SOCKET_EVENTS } from '../../constants/socket-events.js'
-import { createConnectionId } from '../../types/branded.js'
 import { emitSocketLog } from '../../logging/socket-logger.js'
 import type { LogLevel } from '../../logging/levels.js'
 import type { LogStatus } from '../../logging/log-context.js'
@@ -29,26 +28,15 @@ export class ServiceSocketControl {
   handleDisconnect(): void {
     this.context.debug('Client disconnected')
 
-    if (this.context.state.connectionId !== null) {
-      const connId = createConnectionId(this.context.state.connectionId)
-      const pending = this.context.protocol === 'telnet' && this.context.services.telnet !== undefined
-        ? this.context.services.telnet.disconnect(connId)
-        : this.context.services.ssh.disconnect(connId)
-      // The socket is already gone; a failed teardown is logged, never left unhandled
-      pending.catch((error: unknown) => {
-        this.context.debug('Connection teardown failed:', error)
-      })
-    }
-
-    if (this.context.state.sessionId !== null) {
-      releaseSession(this.context.services, this.context.state.sessionId)
-    }
+    // Logins still in flight see this and close what they open
+    this.context.state.socketClosed = true
+    releaseSocketConnection(this.context)
+    releaseSessionSlot(this.context.state)
+    this.context.state.outputBudget?.release()
+    this.context.state.outputBudget = null
 
     this.context.state.replayCredential = null
-    this.context.state.shellStream = null
     this.context.state.shellConnectionId = null
-    this.context.state.connectionId = null
-    this.context.state.sessionId = null
     this.context.state.targetHost = null
     this.context.state.targetPort = null
     this.context.state.username = null
@@ -88,7 +76,7 @@ export class ServiceSocketControl {
         )
         return
       case 'send':
-        this.writeReplay(decision.stream, decision.password)
+        this.writeReplay(decision.password)
         return
       default: {
         const unhandled: never = decision
@@ -97,28 +85,34 @@ export class ServiceSocketControl {
     }
   }
 
-  private writeReplay(stream: SSH2Stream, password: string): void {
+  private writeReplay(password: string): void {
     const lineEnding = this.context.config.options.replayCRLF === true ? '\r\n' : '\n'
-    const passwordToSend = `${password}${lineEnding}`
-
-    try {
-      stream.write(passwordToSend)
-      this.context.debug(`Credential replay completed, socket=${this.context.socket.id} crlf=${this.context.config.options.replayCRLF === true ? '1' : '0'}`)
-      this.logCredentialReplay('info', 'success', 'Credential replay completed', {
-        allowReplay: true
-      })
-    } catch (error) {
-      this.context.debug('Failed to replay credentials:', error)
-      this.context.socket.emit(SOCKET_EVENTS.SSH_ERROR, 'Failed to replay credentials')
-      const reason = error instanceof Error ? error.message : 'Unknown error'
-      this.logCredentialReplay(
-        'error',
-        'failure',
-        'Credential replay failed to write',
-        undefined,
-        reason
+    const input = this.context.state.shellInput
+    if (input === null) {
+      this.rejectReplay(
+        'warn',
+        'No active shell for credential replay',
+        'Credential replay failed: no active shell',
+        'No active shell'
       )
+      return
     }
+
+    // Replays go through the same input flow and cap as typed input
+    const pushed = input.push(`${password}${lineEnding}`)
+    if (!pushed.ok) {
+      this.rejectReplay(
+        'warn',
+        'Credential replay dropped: the remote end is not reading input',
+        'Credential replay failed: input queue full',
+        'Remote end is not reading input'
+      )
+      return
+    }
+    this.context.debug(`Credential replay completed, socket=${this.context.socket.id} crlf=${this.context.config.options.replayCRLF === true ? '1' : '0'}`)
+    this.logCredentialReplay('info', 'success', 'Credential replay completed', {
+      allowReplay: true
+    })
   }
 
   /**

@@ -37,7 +37,13 @@ import {
   type TransferError
 } from './transfer-manager.js'
 import { ok, err } from '../../utils/result.js'
-import { SFTP_DEFAULTS, SFTP_ERROR_CODES, SFTP_ERROR_MESSAGES } from '../../constants/sftp.js'
+import {
+  SFTP_ERROR_CODES,
+  SFTP_ERROR_MESSAGES,
+  SFTP_LIMITS
+} from '../../constants/sftp.js'
+import { BoundedOutput } from './shell-output.js'
+import { ShellDownload } from './shell-download.js'
 import {
   validateOperationPath,
   getDownloadPath,
@@ -45,7 +51,8 @@ import {
   validateAndStartDownload,
   validateUploadPreFlight,
   mapChunkUpdateError,
-  buildCompleteResponse
+  buildCompleteResponse,
+  createProgressReporter
 } from './file-service-shared.js'
 import {
   buildListCommand,
@@ -58,6 +65,7 @@ import {
   parseStatEntry
 } from './shell-commands.js'
 import debug from 'debug'
+import { createResourceBudgets, type ResourceBudget, type ResourceBudgets } from '../resource-budget.js'
 
 const logger = debug('webssh2:services:sftp:shell')
 
@@ -82,13 +90,6 @@ interface UploadStream {
 }
 
 /**
- * Active download state
- */
-interface DownloadState {
-  cancelled: boolean
-}
-
-/**
  * Shell File Service Implementation
  *
  * Uses shell commands (ls, cat) via client.exec() to provide file
@@ -100,11 +101,14 @@ export class ShellFileService implements FileService {
   private readonly config: SftpConfig
   private readonly deps: SftpServiceDependencies
   private readonly uploadStreams = new Map<TransferId, UploadStream>()
-  private readonly downloadStates = new Map<TransferId, DownloadState>()
+  private readonly activeDownloads = new Map<TransferId, ShellDownload>()
+
+  private readonly budgets: ResourceBudgets
 
   constructor(config: SftpConfig, deps: SftpServiceDependencies) {
     this.config = config
     this.deps = deps
+    this.budgets = deps.budgets ?? createResourceBudgets({})
     this.transferManager = createTransferManager({
       maxConcurrentTransfers: config.maxConcurrentTransfers,
       defaultRateLimitBytesPerSec: config.transferRateLimitBytesPerSec
@@ -456,130 +460,93 @@ export class ShellFileService implements FileService {
       return
     }
 
-    const chunkSize = this.config.chunkSize
-    const downloadState: DownloadState = { cancelled: false }
-    this.downloadStates.set(transferId, downloadState)
+    const transfer = this.transferManager.getTransfer(transferId)
+    if (transfer === undefined) {
+      callbacks.onError({ code: 'SFTP_INVALID_REQUEST', message: 'Download not started', transferId })
+      return
+    }
 
-    const catCommand = buildReadFileCommand(remotePath)
+    const channel = await this.openReadChannel(client, remotePath)
+    if (!channel.ok) {
+      this.transferManager.cancelTransfer(transferId)
+      callbacks.onError({ ...channel.error, path: remotePath, transferId })
+      return
+    }
 
+    const download = this.createShellDownload(channel.value, transferId, remotePath, callbacks)
+    this.activeDownloads.set(transferId, download)
+    this.transferManager.holdSlot(transferId, transfer.sessionId)
+    try {
+      await download.run()
+    } finally {
+      this.activeDownloads.delete(transferId)
+      this.transferManager.releaseSlot(transferId)
+    }
+  }
+
+  private openReadChannel(
+    client: SSH2Client,
+    remotePath: string
+  ): Promise<Result<ClientChannel, SftpServiceError>> {
     return new Promise((resolve) => {
-      client.exec(catCommand, (execErr: Error | undefined, stream: ClientChannel) => {
+      client.exec(buildReadFileCommand(remotePath), (execErr: Error | undefined, stream: ClientChannel) => {
         if (execErr !== undefined) {
-          this.downloadStates.delete(transferId)
-          this.transferManager.cancelTransfer(transferId)
-          callbacks.onError({
-            code: 'SFTP_PERMISSION_DENIED',
-            message: execErr.message,
-            path: remotePath,
-            transferId
-          })
-          resolve()
+          resolve(err({ code: 'SFTP_PERMISSION_DENIED', message: execErr.message }))
           return
         }
-
-        let chunkIndex = 0
-        let buffer = Buffer.alloc(0)
-        let lastProgressTime = Date.now()
-        const progressInterval = SFTP_DEFAULTS.PROGRESS_INTERVAL_MS
-
-        const emitChunk = (data: Buffer, isLast: boolean): void => {
-          this.transferManager.updateProgress(transferId, chunkIndex, data.length)
-
-          void callbacks.onChunk({
-            transferId,
-            chunkIndex,
-            data,
-            isLast
-          })
-
-          // Emit progress periodically
-          const now = Date.now()
-          if (now - lastProgressTime >= progressInterval) {
-            lastProgressTime = now
-            const progressResult = this.transferManager.getProgress(transferId)
-            if (progressResult.ok) {
-              callbacks.onProgress(progressResult.value)
-            }
-          }
-
-          chunkIndex++
-        }
-
-        stream.on('data', (data: Buffer) => {
-          if (downloadState.cancelled) {
-            stream.destroy()
-            return
-          }
-
-          // Accumulate data and emit in chunk-sized pieces
-          buffer = Buffer.concat([buffer, data])
-
-          while (buffer.length >= chunkSize) {
-            const chunk = buffer.subarray(0, chunkSize)
-            buffer = buffer.subarray(chunkSize)
-            emitChunk(chunk, false)
-          }
-        })
-
-        stream.on('end', () => {
-          if (downloadState.cancelled) {
-            return
-          }
-
-          // Emit remaining buffer as final chunk
-          if (buffer.length > 0) {
-            emitChunk(buffer, true)
-          } else {
-            // Edge case: file was an exact multiple of chunk size
-            // The previous chunk should have been marked as last
-            // Send an empty final chunk
-            emitChunk(Buffer.alloc(0), true)
-          }
-
-          this.downloadStates.delete(transferId)
-          const completeResult = this.transferManager.completeTransfer(transferId)
-          if (completeResult.ok) {
-            callbacks.onComplete(buildCompleteResponse(transferId, 'download', completeResult.value))
-          }
-          logger('Download completed (shell):', transferId)
-          resolve()
-        })
-
-        stream.on('error', (streamErr: Error) => {
-          if (downloadState.cancelled) {
-            resolve()
-            return
-          }
-
-          this.downloadStates.delete(transferId)
-          this.transferManager.cancelTransfer(transferId)
-          callbacks.onError({
-            code: 'SFTP_CHUNK_ERROR',
-            message: streamErr.message,
-            path: remotePath,
-            transferId
-          })
-          resolve()
-        })
-
-        // Handle stderr (error output from cat)
+        // Error output from cat is logged, never kept
         stream.stderr.on('data', (data: Buffer) => {
-          const errorMessage = data.toString('utf8').trim()
-          if (errorMessage !== '') {
-            logger('Download stderr:', errorMessage)
-          }
+          logger('Download stderr: %d bytes', data.length)
         })
+        resolve(ok(stream))
       })
     })
   }
 
+  private createShellDownload(
+    channel: ClientChannel,
+    transferId: TransferId,
+    remotePath: string,
+    callbacks: DownloadStreamCallbacks
+  ): ShellDownload {
+    const reportProgress = createProgressReporter(
+      () => this.transferManager.getProgress(transferId),
+      callbacks.onProgress
+    )
+
+    return new ShellDownload({
+      channel,
+      transferId,
+      chunkSize: this.config.chunkSize,
+      maxBytes: this.config.maxFileSize,
+      isActive: () => this.transferManager.isActive(transferId),
+      onChunk: async (chunk) => {
+        this.transferManager.updateProgress(transferId, chunk.chunkIndex, chunk.data.length)
+        await callbacks.onChunk(chunk)
+        reportProgress()
+      },
+      onComplete: () => {
+        const completeResult = this.transferManager.completeTransfer(transferId)
+        if (completeResult.ok) {
+          callbacks.onComplete(buildCompleteResponse(transferId, 'download', completeResult.value))
+        }
+        logger('Download completed (shell):', transferId)
+      },
+      onFailure: (failure) => {
+        this.transferManager.cancelTransfer(transferId)
+        callbacks.onError({
+          code: failure.kind === 'too-large' ? 'SFTP_FILE_TOO_LARGE' : 'SFTP_CHUNK_ERROR',
+          message: failure.message,
+          path: remotePath,
+          transferId
+        })
+      }
+    })
+  }
+
   cancelDownload(transferId: TransferId): Result<void, SftpServiceError> {
-    const state = this.downloadStates.get(transferId)
-    if (state !== undefined) {
-      state.cancelled = true
-      this.downloadStates.delete(transferId)
-    }
     this.transferManager.cancelTransfer(transferId)
+    this.activeDownloads.get(transferId)?.stop()
     logger('Download cancelled (shell):', transferId)
     return ok(undefined)
   }
@@ -708,51 +675,46 @@ export class ShellFileService implements FileService {
 
   /**
    * Execute a shell command and capture stdout/stderr.
+   *
+   * Output is capped (SFTP_LIMITS.MAX_SHELL_COMMAND_OUTPUT_BYTES and
+   * MAX_SHELL_COMMAND_STDERR_BYTES): past the cap, or on timeout, the channel
+   * is closed and an error returned. The result is settled once.
    */
   private executeCommand(
     client: SSH2Client,
     command: string
-  ): Promise<Result<{ stdout: string; stderr: string; code: number }, SftpServiceError>> {
+  ): Promise<Result<CommandOutput, SftpServiceError>> {
     return new Promise((resolve) => {
+      let settled = false
+      let channel: ClientChannel | null = null
+      const finish = (result: Result<CommandOutput, SftpServiceError>): void => {
+        if (settled) {
+          return
+        }
+        settled = true
+        clearTimeout(timeout)
+        if (!result.ok) {
+          closeChannel(channel)
+        }
+        resolve(result)
+      }
       const timeout = setTimeout(() => {
-        resolve(err({
-          code: 'SFTP_TIMEOUT',
-          message: 'Command execution timeout'
-        }))
+        finish(err({ code: 'SFTP_TIMEOUT', message: 'Command execution timeout' }))
       }, this.config.timeout)
 
       client.exec(command, (execErr: Error | undefined, stream: ClientChannel) => {
         if (execErr !== undefined) {
-          clearTimeout(timeout)
-          resolve(err(mapExecError(execErr)))
+          finish(err(mapExecError(execErr)))
           return
         }
-
-        let stdout = ''
-        let stderr = ''
-
-        stream.on('data', (data: Buffer) => {
-          stdout += data.toString('utf8')
-        })
-
-        stream.stderr.on('data', (data: Buffer) => {
-          stderr += data.toString('utf8')
-        })
-
-        stream.on('close', (code: number) => {
-          clearTimeout(timeout)
-
-          if (code !== 0) {
-            resolve(err(mapCommandError(stderr, code)))
-            return
-          }
-
-          resolve(ok({ stdout, stderr, code }))
-        })
-
-        stream.on('error', (streamErr: Error) => {
-          clearTimeout(timeout)
-          resolve(err(mapExecError(streamErr)))
+        channel = stream
+        if (settled) {
+          closeChannel(stream)
+          return
+        }
+        collectCommandOutput(stream, finish, this.budgets.execOutput, {
+          owner: this.budgets.owners.get(client),
+          tag: client
         })
       })
     })
@@ -769,6 +731,80 @@ export class ShellFileService implements FileService {
       this.uploadStreams.delete(transferId)
     }
   }
+}
+
+interface CommandOutput {
+  readonly stdout: string
+  readonly stderr: string
+  readonly code: number
+}
+
+const OUTPUT_TOO_LARGE: SftpServiceError = {
+  code: 'SFTP_SESSION_ERROR',
+  message: 'Command output exceeds the size limit'
+}
+
+const SERVER_BUSY: SftpServiceError = {
+  code: 'SFTP_RATE_LIMITED',
+  message: 'Server busy: command output limit reached'
+}
+
+/** Close an exec channel; a channel that is already gone is ignored */
+function closeChannel(channel: ClientChannel | null): void {
+  if (channel === null) {
+    return
+  }
+  try {
+    channel.destroy()
+  } catch {
+    // Nothing to do: the channel is already closed
+  }
+}
+
+/**
+ * Collect a command's output within the limits and settle on close. What
+ * the command holds also counts against the process-wide budget: a command
+ * that cannot grow, or that is evicted for a smaller one, fails as busy.
+ */
+function collectCommandOutput(
+  stream: ClientChannel,
+  finish: (result: Result<CommandOutput, SftpServiceError>) => void,
+  budget: ResourceBudget,
+  holder: { readonly owner: string | undefined; readonly tag: object }
+): void {
+  const stdout = new BoundedOutput(SFTP_LIMITS.MAX_SHELL_COMMAND_OUTPUT_BYTES)
+  const stderr = new BoundedOutput(SFTP_LIMITS.MAX_SHELL_COMMAND_STDERR_BYTES)
+  const settle = (result: Result<CommandOutput, SftpServiceError>): void => {
+    handle.release()
+    finish(result)
+  }
+  const handle = budget.open({ ...holder, evict: () => { settle(err(SERVER_BUSY)) } })
+  const keep = (output: BoundedOutput, data: Buffer): void => {
+    if (!output.append(data).ok) {
+      settle(err(OUTPUT_TOO_LARGE))
+      return
+    }
+    if (!handle.grow(data.length).ok) {
+      settle(err(SERVER_BUSY))
+    }
+  }
+
+  stream.on('data', (data: Buffer) => {
+    keep(stdout, data)
+  })
+  stream.stderr.on('data', (data: Buffer) => {
+    keep(stderr, data)
+  })
+  stream.on('close', (code: number) => {
+    if (code !== 0) {
+      settle(err(mapCommandError(stderr.text(), code)))
+      return
+    }
+    settle(ok({ stdout: stdout.text(), stderr: stderr.text(), code }))
+  })
+  stream.on('error', (streamErr: Error) => {
+    settle(err(mapExecError(streamErr)))
+  })
 }
 
 /**

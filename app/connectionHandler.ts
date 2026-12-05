@@ -9,7 +9,7 @@ import {
   injectConfigWithThemingString,
 } from './utils/html-transformer.js'
 import { getCachedThemingJson } from './services/theming/index.js'
-import type { AuthSession } from './auth/auth-utils.js'
+import type { AuthSession, HeaderOverride } from './auth/auth-utils.js'
 import type { Config, ThemingConfig } from './types/config.js'
 import { getConfig } from './config.js'
 import { getClientPublicPath } from './client-path.js'
@@ -155,14 +155,14 @@ function buildSshCredentials(
  * Returns an empty object (no header slice) when nothing is configured —
  * the client falls back to its own default rendering (no bar shown).
  * Otherwise returns { header: {...} } with text and background populated
- * based on field-wise override precedence: session.headerOverride > cfg.header.
+ * based on field-wise override precedence: this request's override > cfg.header.
  */
 function buildHeaderConfig(
   cfg: Config,
-  session: Sess | undefined,
+  headerOverride: HeaderOverride | undefined,
 ): Record<string, unknown> {
-  const overrideText = session?.headerOverride?.text
-  const overrideBackground = session?.headerOverride?.background
+  const overrideText = headerOverride?.text
+  const overrideBackground = headerOverride?.background
 
   const text = overrideText ?? cfg.header.text
   const background = overrideBackground ?? cfg.header.background
@@ -248,6 +248,11 @@ interface ConnectionOptions {
    * /host/ page whose Basic Auth credentials were not kept
    */
   autoConnect?: false
+  /**
+   * Header text and background from this request's URL or form; applies to
+   * this page only and is never stored in the session (ADR 0007)
+   */
+  headerOverride?: HeaderOverride | undefined
 }
 
 export function buildTempConfig(
@@ -274,7 +279,7 @@ export function buildTempConfig(
   if (!isTelnet) {
     Object.assign(tempConfig, buildSshCredentials(req.session, req, cfg.ssh.term))
   }
-  Object.assign(tempConfig, buildHeaderConfig(cfg, req.session))
+  Object.assign(tempConfig, buildHeaderConfig(cfg, opts?.headerOverride))
   Object.assign(tempConfig, buildTerminalConfig(cfg))
   if (!isTelnet) {
     Object.assign(tempConfig, buildConnectionInfoConfig(cfg))

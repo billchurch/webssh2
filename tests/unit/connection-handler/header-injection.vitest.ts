@@ -24,23 +24,16 @@ function makeReq(overrides: Partial<TestReq> = {}): TestReq {
     session: {
       sshCredentials: baseSshCredentials,
       usedBasicAuth: false,
-      authMethod: 'password',
-      headerOverride: undefined
+      authMethod: 'password'
     },
     sessionID: 'test-session-id',
     ...overrides
   } as TestReq
 }
 
-function reqWithOverride(headerOverride: HeaderOverride): TestReq {
-  return makeReq({
-    session: {
-      sshCredentials: baseSshCredentials,
-      usedBasicAuth: false,
-      authMethod: 'password',
-      headerOverride
-    }
-  })
+// The override travels with the request's connection options, never the session
+function buildWithOverride(headerOverride: HeaderOverride, cfg: Config): Record<string, unknown> {
+  return buildTempConfig(makeReq(), cfg, { headerOverride })
 }
 
 const defaultConfig = createDefaultConfig()
@@ -53,7 +46,7 @@ function cfgWithHeader(text: string | null, background: string | null): Config {
 }
 
 describe('buildTempConfig - tempConfig.header', () => {
-  it('omits header when config defaults and no session override are set', () => {
+  it('omits header when config defaults and no request override are set', () => {
     const result = buildTempConfig(makeReq(), defaultConfig)
     expect(result['header']).toBeUndefined()
   })
@@ -69,20 +62,18 @@ describe('buildTempConfig - tempConfig.header', () => {
     expect(result['header']).toMatchObject({ background: '#ff00aa' })
   })
 
-  it('session headerOverride.text wins over config.header.text', () => {
-    const req = reqWithOverride({ text: 'Text from session' })
+  it('request headerOverride.text wins over config.header.text', () => {
     const cfg = cfgWithHeader('Text from config', '#ff00aa')
-    const result = buildTempConfig(req, cfg)
+    const result = buildWithOverride({ text: 'Text from session' }, cfg)
     expect(result['header']).toMatchObject({
       text: 'Text from session',
       background: '#ff00aa'
     })
   })
 
-  it('session headerOverride.background wins over config.header.background', () => {
-    const req = reqWithOverride({ background: '#125325' })
+  it('request headerOverride.background wins over config.header.background', () => {
     const cfg = cfgWithHeader('Text from config', '#ff00aa')
-    const result = buildTempConfig(req, cfg)
+    const result = buildWithOverride({ background: '#125325' }, cfg)
     expect(result['header']).toMatchObject({
       text: 'Text from config',
       background: '#125325'
@@ -90,16 +81,15 @@ describe('buildTempConfig - tempConfig.header', () => {
   })
 
   it('partial override merges field-wise: text from override, background from config', () => {
-    const req = reqWithOverride({ text: 'Text from session' })
     const cfg = cfgWithHeader('Text from config', '#ff00aa')
-    const result = buildTempConfig(req, cfg)
+    const result = buildWithOverride({ text: 'Text from session' }, cfg)
     expect(result['header']).toMatchObject({
       text: 'Text from session',
       background: '#ff00aa'
     })
   })
 
-  it('does not emit style field even when session.headerOverride.style is set', () => {
+  it('does not emit style field even when headerOverride.style is set', () => {
     // Defense-in-depth regression guard for #102. HeaderOverride no
     // longer carries a `style` field — the type system already enforces
     // what this test asserts. The runtime cast below forces a `style`
@@ -107,12 +97,11 @@ describe('buildTempConfig - tempConfig.header', () => {
     // future maintainer who reintroduces style consumption inside
     // buildHeaderConfig (e.g. by re-adding the field to the type).
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-    const req = reqWithOverride({
+    const result = buildWithOverride({
       text: 'Test',
       background: 'green',
       ...({ style: 'bg-red-500 text-white' } as any),
-    })
-    const result = buildTempConfig(req, defaultConfig)
+    }, defaultConfig)
     expect(result['header']).toMatchObject({ text: 'Test', background: 'green' })
     expect(result['header']).not.toHaveProperty('style')
   })
@@ -124,6 +113,19 @@ describe('buildTempConfig - tempConfig.header', () => {
   it('treats #000 as a normal configured background after the gate fix', () => {
     const result = buildTempConfig(makeReq(), cfgWithHeader(null, '#000'))
     expect(result['header']).toMatchObject({ background: '#000' })
+  })
+
+  it('ignores a headerOverride found in the session (ADR 0007)', () => {
+    const req = makeReq({
+      session: {
+        sshCredentials: baseSshCredentials,
+        usedBasicAuth: false,
+        authMethod: 'password',
+        headerOverride: { text: 'stored' }
+      }
+    })
+    const result = buildTempConfig(req, defaultConfig)
+    expect(result['header']).toBeUndefined()
   })
 
   it('omits header when both text and background are null', () => {

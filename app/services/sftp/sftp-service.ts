@@ -9,7 +9,6 @@
  */
 
 import type { Client as SSH2Client, SFTPWrapper } from 'ssh2'
-import type { Readable } from 'node:stream'
 import type { ConnectionId, SessionId, TransferId } from '../../types/branded.js'
 import type { Result } from '../../types/result.js'
 import type { SftpConfig } from '../../types/config.js'
@@ -26,7 +25,18 @@ import type {
 } from '../../types/contracts/v1/sftp.js'
 import type { FileService } from './file-service.js'
 import { ok, err } from '../../utils/result.js'
-import { SFTP_DEFAULTS, SFTP_ERROR_CODES, SFTP_ERROR_MESSAGES } from '../../constants/sftp.js'
+import {
+  SFTP_DEFAULTS,
+  SFTP_ERROR_CODES,
+  SFTP_ERROR_MESSAGES,
+  SFTP_LIMITS
+} from '../../constants/sftp.js'
+import {
+  DownloadPipeline,
+  computeReadWindow,
+  type DownloadPipelineFailure,
+  type ReadAheadBudget
+} from './download-pipeline.js'
 import {
   createSftpSessionManager,
   type SftpSession,
@@ -46,9 +56,11 @@ import {
   validateAndStartDownload,
   validateUploadPreFlight,
   mapChunkUpdateError,
-  buildCompleteResponse
+  buildCompleteResponse,
+  createProgressReporter
 } from './file-service-shared.js'
 import debug from 'debug'
+import { createResourceBudgets, type ResourceBudgets } from '../resource-budget.js'
 
 const logger = debug('webssh2:services:sftp')
 
@@ -69,6 +81,8 @@ export interface SftpServiceError {
 export interface SftpServiceDependencies {
   /** Get SSH client for a connection */
   getSSHClient: (connectionId: ConnectionId) => SSH2Client | undefined
+  /** Process-wide budgets; a service without them gets its own */
+  budgets?: ResourceBudgets
 }
 
 /**
@@ -168,15 +182,15 @@ export class SftpService implements FileService {
   // Active file handles for uploads
   private readonly uploadHandles = new Map<TransferId, { handle: Buffer; sftp: SFTPWrapper }>()
 
-  // Active download state (stream may be null for parallel read implementation)
-  private readonly downloadStreams = new Map<TransferId, {
-    stream: Readable | null
-    cancelled: boolean
-  }>()
+  // Running download pipelines, stopped on cancel and cleanup
+  private readonly activeDownloads = new Map<TransferId, DownloadPipeline>()
+
+  private readonly budgets: ResourceBudgets
 
   constructor(config: SftpConfig, deps: SftpServiceDependencies) {
     this.config = config
     this.deps = deps
+    this.budgets = deps.budgets ?? createResourceBudgets({})
     this.sessionManager = createSftpSessionManager({ timeout: config.timeout })
     this.transferManager = createTransferManager({
       maxConcurrentTransfers: config.maxConcurrentTransfers,
@@ -305,20 +319,29 @@ export class SftpService implements FileService {
 
     const { session, resolvedPath } = setup.value
 
-    // List directory
-    const listResult = await this.sessionManager.listDirectory(
-      session,
-      resolvedPath,
-      { showHidden }
-    )
+    // The entries kept count against the process-wide budget while the
+    // listing is read; the reply is then admitted to the output budget
+    const client = this.deps.getSSHClient(connectionId)
+    const handle = this.budgets.execOutput.open({
+      owner: client === undefined ? undefined : this.budgets.owners.get(client),
+      tag: client
+    })
+    const listResult = await this.sessionManager.listDirectory(session, resolvedPath, {
+      showHidden,
+      budget: { grow: (bytes) => handle.grow(bytes).ok }
+    })
+    handle.release()
 
     if (!listResult.ok) {
       return err(mapSessionError(listResult.error))
     }
 
+    const { entries, truncated, omitted } = listResult.value
     return ok({
       path: resolvedPath,
-      entries: listResult.value
+      entries,
+      ...(truncated ? { truncated } : {}),
+      ...(omitted > 0 ? { omitted } : {})
     })
   }
 
@@ -713,9 +736,10 @@ export class SftpService implements FileService {
   /**
    * Stream download chunks to client
    *
-   * Uses createReadStream for efficient pipelined reads with internal buffering.
-   * Must be called after startDownload() succeeds; reads the path that
-   * startDownload validated and recorded for the transfer.
+   * Pipelined reads with a bounded read-ahead (see DownloadPipeline). Must be
+   * called after startDownload() succeeds; reads the path that startDownload
+   * validated and recorded for the transfer. The transfer's slot stays
+   * occupied until the pipeline has stopped, even after a cancel.
    */
   async streamDownloadChunks(
     connectionId: ConnectionId,
@@ -723,14 +747,16 @@ export class SftpService implements FileService {
     fileSize: number,
     callbacks: DownloadStreamCallbacks
   ): Promise<void> {
+    const transfer = this.transferManager.getTransfer(transferId)
     const remotePathResult = getDownloadPath(this.transferManager, transferId)
-    if (!remotePathResult.ok) {
-      callbacks.onError(remotePathResult.error)
+    if (!remotePathResult.ok || transfer === undefined) {
+      callbacks.onError(remotePathResult.ok
+        ? { code: 'SFTP_INVALID_REQUEST', message: 'Download not started', transferId }
+        : remotePathResult.error)
       return
     }
     const remotePath = remotePathResult.value
 
-    // Get session
     const session = this.sessionManager.getSession(connectionId)
     if (session === undefined) {
       callbacks.onError({
@@ -741,197 +767,77 @@ export class SftpService implements FileService {
       return
     }
 
-    const sftp = session.sftp
+    // Read-ahead counts against the process-wide budget until every read has
+    // come back: a read already sent holds its buffer whatever the download
+    // does, so downloads are never evicted, only refused room
+    const client = this.deps.getSSHClient(connectionId)
+    const handle = this.budgets.execOutput.open({
+      owner: client === undefined ? undefined : this.budgets.owners.get(client),
+      tag: client
+    })
+    const pipeline = this.createDownloadPipeline(session.sftp, transferId, remotePath, fileSize, {
+      callbacks,
+      budget: {
+        grow: (bytes) => handle.grow(bytes).ok,
+        shrink: (bytes) => {
+          handle.shrink(bytes)
+        }
+      }
+    })
+    this.activeDownloads.set(transferId, pipeline)
+    this.transferManager.holdSlot(transferId, transfer.sessionId)
+    try {
+      await pipeline.run()
+    } finally {
+      handle.release()
+      this.activeDownloads.delete(transferId)
+      this.transferManager.releaseSlot(transferId)
+    }
+  }
+
+  private createDownloadPipeline(
+    sftp: SFTPWrapper,
+    transferId: TransferId,
+    remotePath: string,
+    fileSize: number,
+    { callbacks, budget }: { callbacks: DownloadStreamCallbacks; budget: ReadAheadBudget }
+  ): DownloadPipeline {
     const chunkSize = this.config.chunkSize
-
-    // Use parallel reads for better throughput (similar to SSH2's fastGet)
-    // This hides network latency by having multiple read requests in-flight
-    const concurrency = SFTP_DEFAULTS.DOWNLOAD_CONCURRENCY
-    const totalChunks = Math.ceil(fileSize / chunkSize)
-
-    return new Promise((resolve) => {
-      let nextChunkToRead = 0
-      let nextChunkToEmit = 0
-      let bytesTransferred = 0
-      let lastProgressTime = Date.now()
-      const progressInterval = SFTP_DEFAULTS.PROGRESS_INTERVAL_MS
-      let hasError = false
-      let fileHandle: Buffer | null = null
-      const startTime = Date.now()
-
-      // Buffer to hold out-of-order chunks until they can be emitted in order
-      const chunkBuffer = new Map<number, Buffer>()
-
-      // Track cancellation
-      const downloadState = { cancelled: false }
-      this.downloadStreams.set(transferId, { stream: null, cancelled: false })
-
-      // Emit progress to callbacks.onProgress at most once per progressInterval
-      const emitProgressIfDue = (now: number): void => {
-        if (now - lastProgressTime < progressInterval) {
-          return
-        }
-        lastProgressTime = now
-        const progressResult = this.getProgress(transferId)
-        if (progressResult.ok) {
-          callbacks.onProgress(progressResult.value)
-        }
-      }
-
-      // Log the transfer rate every 100 chunks
-      const logChunkRateIfDue = (chunkIndex: number, now: number): void => {
-        if (chunkIndex === 0 || chunkIndex % 100 !== 0) {
-          return
-        }
-        const currentRate = bytesTransferred / ((now - startTime) / 1000)
-        logger('Download chunk #%d: rate=%s KB/s', chunkIndex, (currentRate / 1024).toFixed(2))
-      }
-
-      // All chunks emitted - complete the transfer
-      const completeDownload = (): void => {
-        cleanup()
+    const progress = createProgressReporter(() => this.getProgress(transferId), callbacks.onProgress)
+    return new DownloadPipeline({
+      sftp,
+      transferId,
+      remotePath,
+      fileSize,
+      chunkSize,
+      window: computeReadWindow(
+        chunkSize,
+        SFTP_DEFAULTS.DOWNLOAD_CONCURRENCY,
+        SFTP_LIMITS.DOWNLOAD_READ_AHEAD_BYTES
+      ),
+      budget,
+      isActive: () => this.transferManager.isActive(transferId),
+      onChunk: async (chunk) => {
+        this.transferManager.updateProgress(transferId, chunk.chunkIndex, chunk.data.length)
+        await callbacks.onChunk(chunk)
+        progress()
+      },
+      onComplete: () => {
         const completeResult = this.transferManager.completeTransfer(transferId)
         if (completeResult.ok) {
           callbacks.onComplete(buildCompleteResponse(transferId, 'download', completeResult.value))
         }
         logger('Download completed:', transferId)
+      },
+      onFailure: (failure) => {
+        this.transferManager.cancelTransfer(transferId)
+        callbacks.onError({
+          code: downloadFailureCode(failure.kind),
+          message: failure.message,
+          path: remotePath,
+          transferId
+        })
       }
-
-      let isEmitting = false
-      const emitBufferedChunks = async (): Promise<void> => {
-        if (isEmitting) {
-          return
-        }
-        isEmitting = true
-        try {
-          // Emit chunks in order as they become available
-          let chunk = chunkBuffer.get(nextChunkToEmit)
-          while (chunk !== undefined) {
-            chunkBuffer.delete(nextChunkToEmit)
-
-            bytesTransferred += chunk.length
-            const isLast = nextChunkToEmit === totalChunks - 1
-
-            // Update progress in transfer manager
-            this.transferManager.updateProgress(transferId, nextChunkToEmit, chunk.length)
-
-            await callbacks.onChunk({
-              transferId,
-              chunkIndex: nextChunkToEmit,
-              data: chunk,
-              isLast
-            })
-
-            const now = Date.now()
-            emitProgressIfDue(now)
-            logChunkRateIfDue(nextChunkToEmit, now)
-
-            nextChunkToEmit++
-
-            if (isLast) {
-              completeDownload()
-              resolve()
-              return
-            }
-
-            // Get next chunk for the while loop
-            chunk = chunkBuffer.get(nextChunkToEmit)
-          }
-        } finally {
-          isEmitting = false
-          // Re-check: new chunks may have arrived while we were emitting
-          if (chunkBuffer.has(nextChunkToEmit)) {
-            void emitBufferedChunks()
-          }
-        }
-      }
-
-      const cleanup = (): void => {
-        this.downloadStreams.delete(transferId)
-        if (fileHandle !== null) {
-          sftp.close(fileHandle, () => { /* ignore */ })
-          fileHandle = null
-        }
-      }
-
-      const readChunk = (chunkIdx: number): void => {
-        if (hasError || downloadState.cancelled || fileHandle === null) {
-          return
-        }
-
-        const offset = chunkIdx * chunkSize
-        const bytesToRead = Math.min(chunkSize, fileSize - offset)
-        const buffer = Buffer.alloc(bytesToRead)
-
-        sftp.read(fileHandle, buffer, 0, bytesToRead, offset,
-          (err: Error | null | undefined, bytesRead: number, data: Buffer) => {
-            if (hasError || downloadState.cancelled) {
-              return
-            }
-
-            if (err !== null && err !== undefined) {
-              hasError = true
-              cleanup()
-              this.transferManager.cancelTransfer(transferId)
-              callbacks.onError({
-                code: 'SFTP_CHUNK_ERROR',
-                message: err.message,
-                path: remotePath,
-                transferId
-              })
-              resolve()
-              return
-            }
-
-            // Store chunk in buffer (may arrive out of order)
-            chunkBuffer.set(chunkIdx, data.subarray(0, bytesRead))
-
-            // Try to emit buffered chunks in order
-            void emitBufferedChunks()
-
-            // Start next chunk read if more to read
-            if (nextChunkToRead < totalChunks) {
-              const nextIdx = nextChunkToRead++
-              readChunk(nextIdx)
-            }
-          })
-      }
-
-      // Open file first
-      sftp.open(remotePath, 'r', (openErr: Error | null | undefined, handle: Buffer) => {
-        if (openErr !== null && openErr !== undefined) {
-          this.transferManager.cancelTransfer(transferId)
-          callbacks.onError({
-            code: 'SFTP_PERMISSION_DENIED',
-            message: openErr.message,
-            path: remotePath,
-            transferId
-          })
-          resolve()
-          return
-        }
-
-        fileHandle = handle
-
-        // Check cancellation
-        const streamInfo = this.downloadStreams.get(transferId)
-        if (streamInfo !== undefined) {
-          downloadState.cancelled = streamInfo.cancelled
-        }
-
-        if (downloadState.cancelled) {
-          cleanup()
-          resolve()
-          return
-        }
-
-        // Start initial parallel reads
-        const initialReads = Math.min(concurrency, totalChunks)
-        for (let i = 0; i < initialReads; i++) {
-          const chunkIdx = nextChunkToRead++
-          readChunk(chunkIdx)
-        }
-      })
     })
   }
 
@@ -939,17 +845,10 @@ export class SftpService implements FileService {
    * Cancel a download
    */
   cancelDownload(transferId: TransferId): Result<void, SftpServiceError> {
-    // Mark as cancelled - the download loop will check this flag
-    const streamInfo = this.downloadStreams.get(transferId)
-    if (streamInfo !== undefined) {
-      streamInfo.cancelled = true
-      // If there's a stream (legacy), destroy it
-      if (streamInfo.stream !== null) {
-        streamInfo.stream.destroy()
-      }
-      this.downloadStreams.delete(transferId)
-    }
+    // The pipeline stops reading and drops buffered chunks; it keeps the
+    // transfer's slot until its reads in flight have returned
     this.transferManager.cancelTransfer(transferId)
+    this.activeDownloads.get(transferId)?.stop()
     logger('Download cancelled:', transferId)
     return ok(undefined)
   }
@@ -977,14 +876,10 @@ export class SftpService implements FileService {
       this.cleanupUpload(transferId)
     }
     // Cancel all downloads
-    for (const [transferId, streamInfo] of this.downloadStreams) {
-      streamInfo.cancelled = true
-      if (streamInfo.stream !== null) {
-        streamInfo.stream.destroy()
-      }
-      this.downloadStreams.delete(transferId)
-    }
     this.transferManager.clear()
+    for (const pipeline of this.activeDownloads.values()) {
+      pipeline.stop()
+    }
     this.sessionManager.closeAll()
   }
 
@@ -1054,6 +949,12 @@ function mapSessionError(error: SftpSessionError): SftpServiceError {
         message: error.message,
         path: error.path
       }
+    case 'BUSY':
+      return {
+        code: 'SFTP_RATE_LIMITED',
+        message: error.message,
+        path: error.path
+      }
   }
 }
 
@@ -1065,4 +966,21 @@ export function createSftpService(
   deps: SftpServiceDependencies
 ): SftpService {
   return new SftpService(config, deps)
+}
+
+/** The error code a client sees for a failed download */
+function downloadFailureCode(kind: DownloadPipelineFailure['kind']): SftpErrorCode {
+  switch (kind) {
+    case 'open':
+      return 'SFTP_PERMISSION_DENIED'
+    case 'busy':
+      return 'SFTP_RATE_LIMITED'
+    case 'read':
+    case 'send':
+      return 'SFTP_CHUNK_ERROR'
+    default: {
+      const unhandled: never = kind
+      return unhandled
+    }
+  }
 }

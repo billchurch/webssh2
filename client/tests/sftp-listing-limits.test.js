@@ -178,6 +178,53 @@ describe('listing cap and display (issue #167)', () => {
     assert.strictEqual(sftpStore.notice, null)
   })
 
+  it('shows a notice when the server stopped a listing at its size limit', async () => {
+    const navigation = sftpStore.navigateTo('/huge')
+    fakeSocket.receive('sftp-directory', {
+      path: '/huge',
+      entries: makeEntries(3),
+      truncated: true
+    })
+    await navigation
+
+    assert.strictEqual(sftpStore.listingTruncated, true)
+    assert.strictEqual(
+      sftpStore.notice,
+      'Showing first 3 entries (listing too large)'
+    )
+  })
+
+  it('says how many entries the server left out for over-long names', async () => {
+    const navigation = sftpStore.navigateTo('/odd')
+    fakeSocket.receive('sftp-directory', {
+      path: '/odd',
+      entries: makeEntries(2),
+      omitted: 7
+    })
+    await navigation
+
+    assert.strictEqual(
+      sftpStore.notice,
+      '7 entries with an over-long name not shown'
+    )
+
+    const both = sftpStore.navigateTo('/both')
+    fakeSocket.receive('sftp-directory', {
+      path: '/both',
+      entries: makeEntries(2),
+      truncated: true,
+      omitted: 1
+    })
+    await both
+    assert.strictEqual(
+      sftpStore.notice,
+      'Showing first 2 entries (listing too large); 1 entry with an over-long name not shown'
+    )
+
+    await loadListing('/small', makeEntries(3))
+    assert.strictEqual(sftpStore.notice, null)
+  })
+
   it('the FileBrowser banner renders the store notice', async () => {
     const source = await readSource('FileBrowser.tsx')
     assert.match(

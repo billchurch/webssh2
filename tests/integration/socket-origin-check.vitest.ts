@@ -16,17 +16,25 @@ import type { Config } from '../../app/types/config.js'
 import { ok } from '../../app/utils/result.js'
 import { getConfig } from '../../app/config.js'
 import { startHostRewritingProxy, type HostRewritingProxy } from '../support/host-rewriting-proxy.js'
-import { TEST_NETWORK, TEST_SESSION_SECRET_VALID } from '../test-constants.js'
+import {
+  TEST_NETWORK,
+  TEST_PASSWORD,
+  TEST_SESSION_SECRET_VALID,
+  TEST_SSH,
+  TEST_USERNAME
+} from '../test-constants.js'
 
 const FOREIGN_ORIGIN = 'https://evil.example'
 const PORTAL_ORIGIN = 'https://portal.example.com'
 const PROXY_FORWARDED_HOST = 'localhost'
 const HANDSHAKE_TIMEOUT_MS = 3000
 const CONFIG_BLOCK = /<script[^>]*id="webssh2-config"[^>]*>([\s\S]*?)<\/script>/
-// A query option is stored in the session, so this page load creates a stored
-// session (as a credential login does) and gets a session token.
-const SESSION_PAGE = '/ssh/?header=probe'
-const TELNET_SESSION_PAGE = '/telnet/?header=probe'
+// A Basic Auth login to an allowed host stores credentials, so this page
+// load creates a stored session and gets a session token. (Page options
+// such as ?header= are not stored in the session.)
+const SESSION_PAGE = `/ssh/host/${TEST_SSH.HOST}`
+const BASIC_USER_PASS = Buffer.from([TEST_USERNAME, TEST_PASSWORD].join(':')).toString('base64')
+const BASIC_AUTH = `Basic ${BASIC_USER_PASS}`
 
 type LogEntry = Omit<StructuredLogInput, 'level'>
 type Transport = 'websocket' | 'polling'
@@ -95,6 +103,7 @@ const startHarness = async (origins: string[] = ['*:*']): Promise<Harness> => {
   const secret: string = TEST_SESSION_SECRET_VALID
   const config: Config = createDefaultConfig(secret)
   config.http.origins = origins
+  config.ssh.basicAuthAllowedHosts = [TEST_SSH.HOST]
   if (config.telnet !== undefined) {
     config.telnet.enabled = true
   }
@@ -124,9 +133,11 @@ interface RawPage {
 }
 
 const fetchPage = async (baseUrl: string, pagePath: string, cookie?: string): Promise<RawPage> => {
-  const response = await fetch(`${baseUrl}${pagePath}`, {
-    headers: cookie === undefined ? {} : { Cookie: cookie }
-  })
+  const headers: Record<string, string> = cookie === undefined ? {} : { Cookie: cookie }
+  if (pagePath === SESSION_PAGE) {
+    headers['Authorization'] = BASIC_AUTH
+  }
+  const response = await fetch(`${baseUrl}${pagePath}`, { headers })
   const html = await response.text()
   const block = CONFIG_BLOCK.exec(html)?.[1]
   if (block === undefined) {
@@ -311,7 +322,8 @@ describe('Socket.IO handshake check', () => {
 
     it('applies the same check to the telnet server', async () => {
       const harness = await startHarness()
-      const page = await loadPage(harness.baseUrl, TELNET_SESSION_PAGE)
+      const session = await loadPage(harness.baseUrl)
+      const page = await loadPage(harness.baseUrl, '/telnet/', session.cookie)
       const path = TELNET_DEFAULTS.IO_PATH
       expect(
         await handshake(harness, { path, headers: browserHeaders(harness.baseUrl, page.cookie), token: page.token })

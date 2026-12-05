@@ -50,8 +50,10 @@ export interface SftpState {
   currentPath: string
   /** Directory entries */
   entries: SftpFileEntry[]
-  /** Whether the server sent more than MAX_LISTING_ENTRIES entries */
+  /** Whether the listing is not the whole directory */
   listingTruncated: boolean
+  /** Entries the server left out because their name was too long */
+  listingOmitted: number
   /** Whether currently loading */
   loading: boolean
   /** Error message if any */
@@ -75,6 +77,7 @@ const initialState: SftpState = {
   currentPath: '~',
   entries: [],
   listingTruncated: false,
+  listingOmitted: 0,
   loading: false,
   error: null,
   transfers: [],
@@ -92,6 +95,33 @@ const initialState: SftpState = {
  * Create SFTP store instance
  * Uses createRoot for proper cleanup handling
  */
+/**
+ * The banner text for a listing that is not the whole directory: cut at a
+ * size limit (here, or by the server), and/or with entries whose names were
+ * too long to be real file names left out
+ */
+export function listingNotice(
+  truncated: boolean,
+  shown: number,
+  omitted: number
+): string | null {
+  const parts: string[] = []
+  if (truncated) {
+    parts.push(
+      shown >= MAX_LISTING_ENTRIES
+        ? `Showing first ${MAX_LISTING_ENTRIES.toLocaleString('en-US')} entries`
+        : `Showing first ${shown.toLocaleString('en-US')} entries (listing too large)`
+    )
+  }
+  if (omitted > 0) {
+    const noun = omitted === 1 ? 'entry' : 'entries'
+    parts.push(
+      `${omitted.toLocaleString('en-US')} ${noun} with an over-long name not shown`
+    )
+  }
+  return parts.length === 0 ? null : parts.join('; ')
+}
+
 function createSftpStoreInternal() {
   const [state, setState] = createStore<SftpState>({ ...initialState })
 
@@ -169,9 +199,11 @@ function createSftpStoreInternal() {
     },
     /** Non-error notice for the file browser banner, if any */
     get notice(): string | null {
-      return state.listingTruncated
-        ? `Showing first ${MAX_LISTING_ENTRIES.toLocaleString('en-US')} entries`
-        : null
+      return listingNotice(
+        state.listingTruncated,
+        state.entries.length,
+        state.listingOmitted
+      )
     },
     get rawEntries() {
       return state.entries
@@ -250,6 +282,7 @@ function createSftpStoreInternal() {
           currentPath: result.path,
           entries: result.entries,
           listingTruncated: result.truncated,
+          listingOmitted: result.omitted,
           loading: false,
           selectedPaths: []
         })

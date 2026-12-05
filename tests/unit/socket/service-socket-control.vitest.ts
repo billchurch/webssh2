@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createResourceBudgets } from '../../../app/services/resource-budget.js'
 import { ServiceSocketControl } from '../../../app/socket/adapters/service-socket-control.js'
+import { attachShellInput } from '../../../app/socket/adapters/service-socket-terminal.js'
 import {
   createAdapterSharedState,
-  type AdapterContext
+  type AdapterContext,
+  type SSH2Stream
 } from '../../../app/socket/adapters/service-socket-shared.js'
 import type { Services } from '../../../app/services/interfaces.js'
 import type { UnifiedAuthPipeline } from '../../../app/auth/auth-pipeline.js'
@@ -39,6 +42,7 @@ function createContext(
       }
     } as AdapterContext['config'],
     services: {
+      budgets: createResourceBudgets({}),
       terminal: {
         destroy: vi.fn()
       }
@@ -63,9 +67,9 @@ describe('ServiceSocketControl logging', () => {
       connectionId: 'conn-log',
       password: TEST_PASSWORDS.secret
     }
-    context.state.shellStream = {
-      write: vi.fn()
-    } as unknown as AdapterContext['state']['shellStream']
+    const stream = { write: vi.fn(), writableLength: 0 } as unknown as SSH2Stream
+    context.state.shellStream = stream
+    attachShellInput(context, stream, () => 0)
     context.state.shellConnectionId = 'conn-log'
 
     control.handleControl('replayCredentials')

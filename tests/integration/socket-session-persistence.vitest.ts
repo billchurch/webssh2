@@ -13,7 +13,11 @@ import type { SessionData } from 'express-session'
 import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client'
 import { createDefaultConfig } from '../../app/config/config-processor.js'
 import { createSessionMiddleware } from '../../app/middleware/session.middleware.js'
-import { EphemeralSessionStore } from '../../app/middleware/ephemeral-session-store.js'
+import { createBodyParserMiddleware } from '../../app/middleware/body-parser.middleware.js'
+import {
+  EphemeralSessionStore,
+  type EphemeralSessionStoreOptions
+} from '../../app/middleware/ephemeral-session-store.js'
 import { createRoutesV2 } from '../../app/routes/routes-v2.js'
 import { configureSocketIO } from '../../app/io.js'
 import initSocket from '../../app/socket-v2.js'
@@ -26,6 +30,7 @@ import {
   TEST_PASSWORD,
   TEST_PASSWORD_ALT,
   TEST_SESSION_SECRET_VALID,
+  TEST_IPS,
   TEST_NETWORK,
   TEST_SSH,
   TEST_USERNAME
@@ -66,15 +71,22 @@ afterEach(async () => {
   )
 })
 
-const startHarness = async (): Promise<Harness> => {
+const startHarness = async (
+  storeOptions: EphemeralSessionStoreOptions = {},
+  trustProxy?: string[]
+): Promise<Harness> => {
   const secret: string = TEST_SESSION_SECRET_VALID
   const config = createDefaultConfig(secret)
   config.ssh.basicAuthAllowedHosts = [TEST_SSH.HOST]
-  const store = new EphemeralSessionStore({ cleanupIntervalMs: 0 })
+  if (trustProxy !== undefined) {
+    config.http.trustProxy = trustProxy
+  }
+  const store = new EphemeralSessionStore({ cleanupIntervalMs: 0, ...storeOptions })
   const sessionMiddleware = createSessionMiddleware(config, store)
 
   const app = express()
   app.use(sessionMiddleware)
+  app.use(createBodyParserMiddleware())
   // Stands in for a POST login: credentials stored alongside authFailed
   app.get('/test/seed', (req, res) => {
     const { session } = req as Request & { session: AuthSession }
@@ -134,11 +146,14 @@ const sessionCookie = (res: request.Response): string => {
   return cookie.split(';')[0] ?? ''
 }
 
-const connectSocket = (url: string, cookie: string): ClientSocket => {
+const connectSocket = (url: string, cookie: string, forwardedFor?: string): ClientSocket => {
   const client = ioClient(url, {
     path: DEFAULTS.IO_PATH,
     transports: ['websocket'],
-    extraHeaders: { Cookie: cookie },
+    extraHeaders: {
+      Cookie: cookie,
+      ...(forwardedFor === undefined ? {} : { 'X-Forwarded-For': forwardedFor })
+    },
     reconnection: false,
     forceNew: true
   })
@@ -276,4 +291,85 @@ describe('socket-side session writes reach the store', () => {
     expect(client.connected).toBe(true)
     expect(errors).toEqual([])
   })
+})
+
+const allSessions = (store: EphemeralSessionStore): Promise<Array<SessionData & AuthSession>> =>
+  new Promise((resolve) => {
+    store.all((_error, sessions) => {
+      resolve((Array.isArray(sessions) ? sessions : []) as Array<SessionData & AuthSession>)
+    })
+  })
+
+describe('established sessions survive floods of unused sessions', () => {
+  it('a successful login marks the session established in the store', async () => {
+    const h = await startHarness()
+    const first = await h.agent.get(HOST_PATH).auth(TEST_USERNAME, TEST_PASSWORD).expect(200)
+    expect((await storedSession(h.store)).sshLoginVerified).toBeUndefined()
+    expect(h.store.stats().provisional.count).toBe(1)
+
+    connectSocket(h.url, sessionCookie(first))
+    await vi.waitFor(async () => {
+      expect((await storedSession(h.store)).sshLoginVerified).toBe(true)
+    })
+    expect(h.store.stats()).toMatchObject({
+      established: { count: 1 },
+      provisional: { count: 0 }
+    })
+  })
+
+  it('anonymous credential POSTs and option GETs do not evict a logged-in session', async () => {
+    const h = await startHarness({ limits: { maxProvisionalSessions: 50 } })
+    const first = await h.agent.get(HOST_PATH).auth(TEST_USERNAME, TEST_PASSWORD).expect(200)
+    connectSocket(h.url, sessionCookie(first))
+    await vi.waitFor(async () => {
+      expect((await storedSession(h.store)).sshLoginVerified).toBe(true)
+    })
+
+    // Cookie-less requests, each would create a new session if stored
+    for (let i = 0; i < 200; i++) {
+      await request(h.server)
+        .post(HOST_PATH)
+        .send({ username: TEST_USERNAME, password: TEST_PASSWORD, mrhsession: 'A'.repeat(20_000) })
+        .expect(200)
+      await request(h.server).get('/ssh/?header=x&headerBackground=red').expect(200)
+    }
+
+    const stats = h.store.stats()
+    expect(stats.established.count).toBe(1)
+    expect(stats.provisional.count).toBe(50)
+    const established = (await allSessions(h.store)).filter((s) => s.sshLoginVerified === true)
+    expect(established).toHaveLength(1)
+    expect(established[0]?.sshCredentials?.username).toBe(TEST_USERNAME)
+  }, 30_000)
+
+  it('one client logging in again and again only evicts its own sessions', async () => {
+    const h = await startHarness(
+      { limits: { maxEstablishedSessions: 20, maxEstablishedPerClient: 5 } },
+      [TEST_NETWORK.LOOPBACK_IP]
+    )
+    const victim = await h.agent.get(HOST_PATH).auth(TEST_USERNAME, TEST_PASSWORD).expect(200)
+    const victimCookie = sessionCookie(victim)
+    connectSocket(h.url, victimCookie, TEST_IPS.PRIVATE_10)
+    await vi.waitFor(async () => {
+      expect((await allSessions(h.store)).filter((s) => s.sshLoginVerified === true)).toHaveLength(1)
+    })
+
+    // The attacker logs in through the gateway 25 times from one address
+    for (let i = 0; i < 25; i++) {
+      const res = await request(h.server).get(HOST_PATH).auth(TEST_USERNAME, TEST_PASSWORD).expect(200)
+      const client = connectSocket(h.url, sessionCookie(res), TEST_IPS.PRIVATE_192)
+      await nextAuthEvent(client, 'auth_result')
+      await vi.waitFor(() => {
+        expect(h.store.stats().provisional.count).toBe(0)
+      })
+    }
+
+    const established = (await allSessions(h.store)).filter((s) => s.sshLoginVerified === true)
+    // Before the per-client cap the attacker filled the pool (20) and the
+    // victim's session, the oldest, was evicted
+    expect(established).toHaveLength(6)
+    const clients = established.map((s) => Reflect.get(s, 'sshLoginClient'))
+    expect(clients.filter((c) => c === TEST_IPS.PRIVATE_192)).toHaveLength(5)
+    expect(clients).toContain(TEST_IPS.PRIVATE_10)
+  }, 30_000)
 })

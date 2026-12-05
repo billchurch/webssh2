@@ -9,6 +9,7 @@ import type { Application } from 'express'
 import { createAppAsync } from '../../app/app.js'
 import { createDefaultConfig, processConfig } from '../../app/config/config-processor.js'
 import { TEST_SESSION_SECRET_VALID } from '@tests/test-constants.js'
+import { TEST_PASSWORD, TEST_SSH, TEST_USERNAME } from '../test-constants.js'
 import type { Config, TrustProxySetting } from '../../app/types/config.js'
 
 const FORWARDED_HTTPS = {
@@ -26,9 +27,10 @@ const PLAIN_CONNECT_SRC = `${STRICT_CONNECT_SRC} http://${ORIGIN} ws://${ORIGIN}
 const PLAIN_COOKIE_ATTRIBUTES = ['Path=/', 'Expires=<date>', 'HttpOnly', 'SameSite=Lax']
 const SECURE_COOKIE_ATTRIBUTES = ['Path=/', 'Expires=<date>', 'HttpOnly', 'Secure', 'SameSite=Lax']
 
-// Only a response that writes to the session sets the session cookie; a
-// query option is stored in the session, so this page load carries one.
-const SSH_PAGE = '/ssh/?header=probe'
+// Only a response that writes to the session sets the session cookie. With
+// server-configured credentials, /ssh/host/ stores them in the session, so
+// this page load carries one (query options are never stored, ADR 0007).
+const SSH_PAGE = '/ssh/host/'
 
 // Headers whose values differ per response; compared by presence only.
 const VOLATILE_HEADERS = new Set(['date', 'etag', 'set-cookie'])
@@ -44,6 +46,9 @@ function buildApp(trustProxy?: TrustProxySetting, tweak?: (config: Config) => vo
   const secret: string = TEST_SESSION_SECRET_VALID
   const config = createDefaultConfig(secret)
   config.http.origins = [ORIGIN]
+  config.ssh.host = TEST_SSH.HOST
+  config.user.name = TEST_USERNAME
+  config.user.password = TEST_PASSWORD
   if (trustProxy !== undefined) {
     config.http.trustProxy = trustProxy
   }

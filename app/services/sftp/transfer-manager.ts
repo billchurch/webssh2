@@ -78,6 +78,10 @@ export interface TransferCompletion {
  */
 export class TransferManager {
   private readonly transfers = new Map<TransferId, ManagedTransfer>()
+  // Slots held by streams that are still running. A cancelled or failed
+  // transfer leaves the map at once, but its stream may still have reads
+  // in flight; the slot counts against the session's limit until released.
+  private readonly heldSlots = new Map<TransferId, Transfer['sessionId']>()
   private readonly maxConcurrent: number
   private readonly defaultRateLimitBytesPerSec: number
 
@@ -400,14 +404,38 @@ export class TransferManager {
    * Get active transfer count for a session
    */
   getActiveCount(sessionId: SessionId): number {
-    let count = 0
+    const counted = new Set<TransferId>()
     for (const transfer of this.transfers.values()) {
       if (transfer.sessionId === sessionId &&
           (transfer.status === 'pending' || transfer.status === 'active')) {
-        count++
+        counted.add(transfer.id)
       }
     }
-    return count
+    for (const [transferId, holder] of this.heldSlots) {
+      if (holder === sessionId) {
+        counted.add(transferId)
+      }
+    }
+    return counted.size
+  }
+
+  /**
+   * Keep a transfer's slot occupied until releaseSlot, even after the
+   * transfer is cancelled or completed. Streams hold their slot while they
+   * run, so cancelling and restarting can't exceed maxConcurrentTransfers.
+   */
+  holdSlot(transferId: TransferId, sessionId: Transfer['sessionId']): void {
+    this.heldSlots.set(transferId, sessionId)
+  }
+
+  /** Release a slot taken with holdSlot; a no-op when none is held */
+  releaseSlot(transferId: TransferId): void {
+    this.heldSlots.delete(transferId)
+  }
+
+  /** True while the transfer is tracked and active (not cancelled or done) */
+  isActive(transferId: TransferId): boolean {
+    return this.transfers.get(transferId)?.status === 'active'
   }
 
   /**
@@ -453,6 +481,7 @@ export class TransferManager {
    */
   clear(): void {
     this.transfers.clear()
+    this.heldSlots.clear()
   }
 }
 

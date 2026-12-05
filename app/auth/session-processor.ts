@@ -7,21 +7,6 @@ import { createNamespacedDebug } from '../logger.js'
 const debug = createNamespacedDebug('auth:session')
 
 /**
- * Session recording parameters
- */
-export interface RecordingParams {
-  allowReplay?: boolean
-  replayDateStart?: Date
-  replayDateEnd?: Date
-  replayExitCode?: number
-  replayExitSignal?: string
-  sessionId?: string
-  sessionUsername?: string
-  userHash?: string
-  mrhSession?: unknown
-}
-
-/**
  * Process environment variables from parameters
  * Pure function - no side effects
  */
@@ -57,110 +42,6 @@ export function extractEnvironmentVars(params: Record<string, unknown>): Record<
   }
 
   return null
-}
-
-/**
- * Parse boolean values from various input formats
- * Pure function - no side effects
- */
-function parseBoolean(value: unknown): boolean | undefined {
-  if (value === true || value === 'true' || value === '1') {
-    return true
-  }
-  if (value === false || value === 'false' || value === '0') {
-    return false
-  }
-  return undefined
-}
-
-/**
- * Parse date from string input
- * Pure function - no side effects
- */
-function parseDate(value: unknown): Date | undefined {
-  if (typeof value !== 'string' || value === '') {
-    return undefined
-  }
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? undefined : date
-}
-
-/**
- * Parse number from various input formats
- * Pure function - no side effects
- */
-function parseNumber(value: unknown): number | undefined {
-  if (typeof value === 'number') {
-    return value
-  }
-  if (typeof value === 'string') {
-    const parsed = Number.parseInt(value, 10)
-    return Number.isNaN(parsed) ? undefined : parsed
-  }
-  return undefined
-}
-
-/**
- * Parse string values, filtering empty strings
- * Pure function - no side effects
- */
-function parseString(value: unknown): string | undefined {
-  return typeof value === 'string' && value !== '' ? value : undefined
-}
-
-/**
- * Process session recording parameters
- * Pure function - no side effects
- */
-export function extractRecordingParams(params: Record<string, unknown>): RecordingParams {
-  const recording: RecordingParams = {}
-  
-  assignParsedValue(params['allowreplay'], parseBoolean, value => {
-    recording.allowReplay = value
-  })
-  assignDirectValue(params['mrhsession'], value => {
-    recording.mrhSession = value
-  })
-  assignParsedValue(params['replaydatestart'], parseDate, value => {
-    recording.replayDateStart = value
-  })
-  assignParsedValue(params['replaydateend'], parseDate, value => {
-    recording.replayDateEnd = value
-  })
-  assignParsedValue(params['replayexitcode'], parseNumber, value => {
-    recording.replayExitCode = value
-  })
-  assignParsedValue(params['replayexitsignal'], parseString, value => {
-    recording.replayExitSignal = value
-  })
-  assignParsedValue(params['sessionid'], parseString, value => {
-    recording.sessionId = value
-  })
-  assignParsedValue(params['sessionusername'], parseString, value => {
-    recording.sessionUsername = value
-  })
-  assignParsedValue(params['userhash'], parseString, value => {
-    recording.userHash = value
-  })
-  
-  return recording
-}
-
-function assignParsedValue<T>(
-  input: unknown,
-  parser: (value: unknown) => T | undefined,
-  assign: (value: T) => void
-): void {
-  const parsed = parser(input)
-  if (parsed !== undefined) {
-    assign(parsed)
-  }
-}
-
-function assignDirectValue<T>(value: T | null | undefined, assign: (definedValue: T) => void): void {
-  if (value != null) {
-    assign(value)
-  }
 }
 
 /**

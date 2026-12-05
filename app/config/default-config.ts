@@ -16,7 +16,15 @@ import type {
   TelnetConfig,
   ThemingConfig
 } from '../types/config.js'
-import { DEFAULT_AUTH_METHODS, DEFAULTS, STREAM_LIMITS, TELNET_DEFAULTS } from '../constants/index.js'
+import {
+  CONNECTION_LIMITS,
+  DEFAULT_AUTH_METHODS,
+  DEFAULTS,
+  MEMORY_BACKSTOP,
+  SESSION_CAPACITY,
+  STREAM_LIMITS,
+  TELNET_DEFAULTS
+} from '../constants/index.js'
 import { SFTP_DEFAULTS } from '../constants/sftp.js'
 import { STRONGEST_FIRST_ORDER } from './algorithm-presets.js'
 import { createAuthMethod } from '../types/branded.js'
@@ -31,6 +39,7 @@ export const DEFAULT_SFTP_CONFIG: SftpConfig = {
   transferRateLimitBytesPerSec: SFTP_DEFAULTS.TRANSFER_RATE_LIMIT_BYTES_PER_SEC,
   chunkSize: SFTP_DEFAULTS.CHUNK_SIZE,
   maxConcurrentTransfers: SFTP_DEFAULTS.MAX_CONCURRENT_TRANSFERS,
+  maxConcurrentOperations: SFTP_DEFAULTS.MAX_CONCURRENT_OPERATIONS,
   allowedPaths: null,
   blockedExtensions: [],
   timeout: SFTP_DEFAULTS.TIMEOUT,
@@ -96,6 +105,20 @@ export const DEFAULT_CONFIG_BASE: Omit<Config, 'session'> & { session: Omit<Conf
     maxExecOutputBytes: STREAM_LIMITS.MAX_EXEC_OUTPUT_BYTES,
     outputRateLimitBytesPerSec: STREAM_LIMITS.OUTPUT_RATE_LIMIT_BYTES_PER_SEC,
     socketHighWaterMark: STREAM_LIMITS.SOCKET_HIGH_WATER_MARK,
+    maxQueuedInputBytes: STREAM_LIMITS.MAX_QUEUED_INPUT_BYTES,
+    maxConcurrentExecs: STREAM_LIMITS.MAX_CONCURRENT_EXECS,
+    maxTotalExecOutputBytes: STREAM_LIMITS.MAX_TOTAL_EXEC_OUTPUT_BYTES,
+    maxTotalQueuedInputBytes: STREAM_LIMITS.MAX_TOTAL_QUEUED_INPUT_BYTES,
+    maxTotalQueuedOutputBytes: STREAM_LIMITS.MAX_TOTAL_QUEUED_OUTPUT_BYTES,
+    memoryHighWaterPercent: MEMORY_BACKSTOP.HIGH_WATER_PERCENT,
+    memoryLowWaterPercent: MEMORY_BACKSTOP.LOW_WATER_PERCENT,
+    maxSocketsPerClient: CONNECTION_LIMITS.MAX_SOCKETS_PER_CLIENT,
+    maxTotalSockets: CONNECTION_LIMITS.MAX_TOTAL_SOCKETS,
+    maxPreLoginMessageBytes: CONNECTION_LIMITS.MAX_PRE_LOGIN_MESSAGE_BYTES,
+    maxPreLoginSockets: 0,
+    maxSessions: 0,
+    sessionReserveBytes: SESSION_CAPACITY.RESERVE_BYTES,
+    maxSessionsPerClient: 0,
     sftp: DEFAULT_SFTP_CONFIG,
     hostKeyVerification: {
       enabled: false,
@@ -172,6 +195,51 @@ export const DEFAULT_CONFIG_BASE: Omit<Config, 'session'> & { session: Omit<Conf
 /**
  * Build a deep-cloned SSH config from defaults
  */
+/** Copy the process-wide budget limits that are set */
+function copyProcessBudgets(from: Config['ssh'], to: Config['ssh']): void {
+  if (from.maxTotalExecOutputBytes !== undefined) {
+    to.maxTotalExecOutputBytes = from.maxTotalExecOutputBytes
+  }
+  if (from.maxTotalQueuedInputBytes !== undefined) {
+    to.maxTotalQueuedInputBytes = from.maxTotalQueuedInputBytes
+  }
+  if (from.maxTotalQueuedOutputBytes !== undefined) {
+    to.maxTotalQueuedOutputBytes = from.maxTotalQueuedOutputBytes
+  }
+  if (from.memoryHighWaterPercent !== undefined) {
+    to.memoryHighWaterPercent = from.memoryHighWaterPercent
+  }
+  if (from.memoryLowWaterPercent !== undefined) {
+    to.memoryLowWaterPercent = from.memoryLowWaterPercent
+  }
+  copyConnectionLimits(from, to)
+}
+
+/** Copy the connection limits that are set */
+function copyConnectionLimits(from: Config['ssh'], to: Config['ssh']): void {
+  if (from.maxSocketsPerClient !== undefined) {
+    to.maxSocketsPerClient = from.maxSocketsPerClient
+  }
+  if (from.maxTotalSockets !== undefined) {
+    to.maxTotalSockets = from.maxTotalSockets
+  }
+  if (from.maxPreLoginMessageBytes !== undefined) {
+    to.maxPreLoginMessageBytes = from.maxPreLoginMessageBytes
+  }
+  if (from.maxPreLoginSockets !== undefined) {
+    to.maxPreLoginSockets = from.maxPreLoginSockets
+  }
+  if (from.maxSessions !== undefined) {
+    to.maxSessions = from.maxSessions
+  }
+  if (from.sessionReserveBytes !== undefined) {
+    to.sessionReserveBytes = from.sessionReserveBytes
+  }
+  if (from.maxSessionsPerClient !== undefined) {
+    to.maxSessionsPerClient = from.maxSessionsPerClient
+  }
+}
+
 function buildSshConfig(): Config['ssh'] {
   const base = DEFAULT_CONFIG_BASE.ssh
   const result: Config['ssh'] = {
@@ -205,6 +273,13 @@ function buildSshConfig(): Config['ssh'] {
   if (base.socketHighWaterMark !== undefined) {
     result.socketHighWaterMark = base.socketHighWaterMark
   }
+  if (base.maxQueuedInputBytes !== undefined) {
+    result.maxQueuedInputBytes = base.maxQueuedInputBytes
+  }
+  if (base.maxConcurrentExecs !== undefined) {
+    result.maxConcurrentExecs = base.maxConcurrentExecs
+  }
+  copyProcessBudgets(base, result)
   if (base.sftp !== undefined) {
     result.sftp = cloneSftpConfig(base.sftp)
   }
@@ -399,7 +474,7 @@ function cloneTelnetConfig(telnet: TelnetConfig): TelnetConfig {
  * Deep clone SFTP configuration
  */
 function cloneSftpConfig(sftp: SftpConfig): SftpConfig {
-  return {
+  const clone: SftpConfig = {
     backend: sftp.backend,
     enabled: sftp.enabled,
     maxFileSize: sftp.maxFileSize,
@@ -410,6 +485,10 @@ function cloneSftpConfig(sftp: SftpConfig): SftpConfig {
     blockedExtensions: [...sftp.blockedExtensions],
     timeout: sftp.timeout,
   }
+  if (sftp.maxConcurrentOperations !== undefined) {
+    clone.maxConcurrentOperations = sftp.maxConcurrentOperations
+  }
+  return clone
 }
 
 /**

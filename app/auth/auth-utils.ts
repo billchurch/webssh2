@@ -4,88 +4,55 @@
 
 import { createNamespacedDebug } from '../logger.js'
 
-import {
-  processHeaderParams,
-  hasAnyHeaderKey,
-  detectSourceType,
-  SourceType as HeaderSourceType,
-  type HeaderOverride,
-} from './header-processor.js'
+import { processHeaderParams, type HeaderOverride } from './header-processor.js'
 export type { HeaderOverride, HeaderValues, SourceType } from './header-processor.js'
 
-import { extractReadyTimeout, type SshCredentials } from './credential-processor.js'
+import type { SshCredentials } from './credential-processor.js'
 export type { SshCredentials } from './credential-processor.js'
 
-import { extractEnvironmentVars, extractRecordingParams } from './session-processor.js'
-export type { RecordingParams } from './session-processor.js'
+import { extractEnvironmentVars } from './session-processor.js'
 
 const debug = createNamespacedDebug('auth-utils')
 
 // Legacy interface for backward compatibility
 export interface AuthSession {
-  headerOverride?: HeaderOverride
   sshCredentials?: SshCredentials
   usedBasicAuth?: boolean
-  allowReplay?: boolean
-  mrhSession?: unknown
-  readyTimeout?: number
   authMethod?: string
   envVars?: Record<string, string>
-  replayDateStart?: Date
-  replayDateEnd?: Date
-  replayExitCode?: number
-  replayExitSignal?: string
-  sessionId?: string
-  sessionUsername?: string
-  userHash?: string
   /** Prevents auto-reconnect with cached failed credentials after auth failure */
   authFailed?: boolean
+  /** Set by the socket after an SSH login succeeds with this session */
+  sshLoginVerified?: boolean
   /** Socket.IO handshake token put in the client page (app/security/socket-token.ts) */
   socketToken?: string
   [k: string]: unknown
 }
 
 /**
- * True when the request carries only legacy header keys (`headerStyle`,
- * `header.color`) and none of the current ones.
+ * Parameters that apply to the request carrying them and are never stored
+ * in the session
  */
-function isLegacyOnlyHeaderRequest(
-  source: Record<string, unknown> | undefined
-): boolean {
-  return detectSourceType(source) === HeaderSourceType.NONE && hasAnyHeaderKey(source)
+export interface RequestParameters {
+  /** Header text and background for the page this request renders */
+  readonly headerOverride?: HeaderOverride
 }
 
 /**
- * Process header customization parameters from URL query or POST body.
+ * Resolve the header override carried by a URL query or POST body.
  *
- * Each request's override fully replaces any prior request's override
- * (no field-wise merge across requests). When the current request has
- * no override, any stale headerOverride is cleared. This prevents an
- * unauthenticated GET from pre-seeding session.headerOverride for a
- * subsequent authenticated request to inherit. A request whose header
- * values are all rejected (e.g. an invalid background, #583) also clears
- * it, so the configured or default header is used. Only a legacy-only
- * request leaves the existing override untouched (#102).
- *
- * Wrapper for backward compatibility - mutates session.
+ * The override applies only to the page this request renders and is never
+ * written to the session (ADR 0007): an anonymous link can't pre-seed it
+ * for a later login, and a request that carries only presentation
+ * parameters creates no session. A request whose header values are all
+ * rejected (e.g. an invalid background, #583) or that carries only legacy
+ * keys (`headerStyle`, `header.color`, #102) has no override, so the
+ * configured or default header is used.
  */
-export function processHeaderParameters(
-  source: Record<string, unknown> | undefined,
-  session: AuthSession
-): void {
-  const override = processHeaderParams(source)
-
-  if (override != null) {
-    session.headerOverride = override
-    debug('Header override set in session: %O', override)
-  } else if (
-    session.headerOverride != null &&
-    !isLegacyOnlyHeaderRequest(source)
-  ) {
-    delete session.headerOverride
-    debug('Header override cleared from session (no valid header values in request)')
-  }
-  // else: legacy-only request — leave existing override untouched (#102)
+export function resolveHeaderOverride(
+  source: Record<string, unknown> | undefined
+): HeaderOverride | undefined {
+  return processHeaderParams(source) ?? undefined
 }
 
 /**
@@ -120,57 +87,6 @@ export function processEnvironmentVariables(
 }
 
 /**
- * Process session recording parameters
- * Wrapper for backward compatibility - mutates session
- */
-export function processSessionRecordingParams(
-  body: Record<string, unknown>,
-  session: AuthSession
-): void {
-  const recording = extractRecordingParams(body)
-  
-  applyWhenDefined(recording.allowReplay, value => {
-    session.allowReplay = value
-  })
-  applyWhenDefined(recording.mrhSession, value => {
-    session.mrhSession = value
-  })
-  applyWhenDefined(recording.replayDateStart, value => {
-    session.replayDateStart = value
-  })
-  applyWhenDefined(recording.replayDateEnd, value => {
-    session.replayDateEnd = value
-  })
-  applyWhenDefined(recording.replayExitCode, value => {
-    session.replayExitCode = value
-  })
-  applyWhenDefined(recording.replayExitSignal, value => {
-    session.replayExitSignal = value
-  })
-  applyWhenDefined(recording.sessionId, value => {
-    session.sessionId = value
-  })
-  applyWhenDefined(recording.sessionUsername, value => {
-    session.sessionUsername = value
-  })
-  applyWhenDefined(recording.userHash, value => {
-    session.userHash = value
-  })
-  
-  // Also check for readyTimeout
-  const timeout = extractReadyTimeout(body)
-  if (timeout != null) {
-    session.readyTimeout = timeout
-  }
-}
-
-function applyWhenDefined<T>(value: T | undefined, apply: (definedValue: T) => void): void {
-  if (value !== undefined) {
-    apply(value)
-  }
-}
-
-/**
  * Process all authentication parameters from source (query/body)
  * Wrapper for backward compatibility
  */
@@ -179,12 +95,18 @@ export interface AuthParameterOptions {
   acceptEnv?: boolean
 }
 
+/**
+ * Apply a request's parameters: env vars go to the session (only with
+ * credentials), the header override is returned for this request's page.
+ * Nothing else from the query or body is stored, so a request without
+ * credentials leaves the session untouched and creates none.
+ */
 export function processAuthParameters(
   source: Record<string, unknown>,
   session: AuthSession,
   options: AuthParameterOptions = {}
-): void {
-  processHeaderParameters(source, session)
+): RequestParameters {
   processEnvironmentVariables(source, session, options.acceptEnv === true)
-  processSessionRecordingParams(source, session)
+  const headerOverride = resolveHeaderOverride(source)
+  return headerOverride === undefined ? {} : { headerOverride }
 }

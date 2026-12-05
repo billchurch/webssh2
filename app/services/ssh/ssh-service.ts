@@ -20,7 +20,7 @@ import { ok, err, type Result } from '../../state/types.js'
 import { Client as SSH2Client, type ClientChannel, type PseudoTtyOptions, type HostVerifier } from 'ssh2'
 import type { SessionStore } from '../../state/store.js'
 import debug from 'debug'
-import type { Duplex } from 'node:stream'
+import { Duplex } from 'node:stream'
 import { resolveAllowedTarget } from '../../ssh/hostname-resolver.js'
 import { ConnectionPool } from './connection-pool.js'
 import {
@@ -30,6 +30,7 @@ import {
 } from './connection-logger.js'
 import { registerConnectionHandlers } from './connection-handlers.js'
 import { executeSshCommand } from './exec-command.js'
+import { createResourceBudgets, type ResourceBudgets } from '../resource-budget.js'
 import { isAuthMethodAllowed } from '../../auth/auth-method-policy.js'
 import { STREAM_LIMITS } from '../../constants/index.js'
 import {
@@ -38,6 +39,8 @@ import {
 } from './algorithm-capture.js'
 import type { HostKeyService } from '../host-key/host-key-service.js'
 import { createHostKeyVerifier } from '../host-key/host-key-verifier.js'
+import { guardLateCallback } from './late-callback-guard.js'
+import { coalesceChannelInput, guardChannelFlow, limitChannelReadBuffer } from './channel-flow.js'
 
 const logger = debug('webssh2:services:ssh')
 const ssh2ProtocolLogger = debug('webssh2:ssh2')
@@ -50,11 +53,15 @@ export class SSHServiceImpl implements SSHService {
   private readonly connectionLogger: ConnectionLogger
   private readonly keyboardInteractiveAllowed: boolean
 
+  private readonly budgets: ResourceBudgets
+
   constructor(
     private readonly deps: ServiceDependencies,
     private readonly store: SessionStore,
-    private readonly hostKeyService?: HostKeyService
+    private readonly hostKeyService?: HostKeyService,
+    budgets?: ResourceBudgets
   ) {
+    this.budgets = budgets ?? createResourceBudgets(deps.config)
     this.connectionTimeout = deps.config.ssh.readyTimeout
     this.keepaliveInterval = deps.config.ssh.keepaliveInterval
     this.keepaliveCountMax = deps.config.ssh.keepaliveCountMax
@@ -183,6 +190,10 @@ export class SSHServiceImpl implements SSHService {
    */
   private setupKeyboardInteractiveHandler(client: SSH2Client, config: SSHConfig): void {
     let isFirstRound = true
+    let connectionClosed = false
+    client.once('close', () => {
+      connectionClosed = true
+    })
     const forwardAll = config.forwardAllPrompts === true ||
       this.deps.config.ssh.alwaysSendKeyboardInteractivePrompts === true
 
@@ -227,12 +238,16 @@ export class SSHServiceImpl implements SSHService {
         logger('Subsequent round or forwardAll mode: forwarding to client')
       }
 
-      // Forward to client via callback (normalizedPrompts already has correct type)
+      // Forward to client via callback (normalizedPrompts already has correct type).
+      // The browser may answer after the connection has closed, or twice.
+      const answer = guardLateCallback(finish, () => connectionClosed, (reason) => {
+        logger('Keyboard-interactive responses dropped:', reason)
+      })
       config.onKeyboardInteractive(
         { name, instructions, prompts: normalizedPrompts },
         (responses) => {
           logger('Received responses from client, count:', responses.length)
-          finish(responses)
+          answer(responses)
         }
       )
     })
@@ -282,11 +297,21 @@ export class SSHServiceImpl implements SSHService {
           username: config.username
         }
 
+        // Ends a pending host-key prompt once the connection is gone, so the
+        // verifier never calls back into a torn-down ssh2 connection
+        const hostKeyAbort = new AbortController()
+        const abortHostKeyPrompt = (): void => {
+          hostKeyAbort.abort()
+        }
+        client.once('close', abortHostKeyPrompt)
+        client.once('error', abortHostKeyPrompt)
+
         timeout = setTimeout(() => {
           if (settled) {
             return
           }
-          client.end()
+          abortHostKeyPrompt()
+          endThenDestroy(client, STREAM_LIMITS.SSH_DISCONNECT_GRACE_MS)
           // Defense-in-depth: a racing ready handler must never leave an
           // abandoned connection in the pool (usually a no-op).
           this.pool.remove(connectionId)
@@ -311,6 +336,7 @@ export class SSHServiceImpl implements SSHService {
             host: config.host,
             port: config.port,
             log: logger,
+            signal: hostKeyAbort.signal,
           })
         }
 
@@ -470,6 +496,7 @@ export class SSHServiceImpl implements SSHService {
 
           connection.lastActivity = Date.now()
           logger('Shell opened successfully')
+          boundShellChannel(connection.client, stream)
 
           // Log what the stream thinks its window size is
           if ('rows' in stream && 'cols' in stream) {
@@ -493,7 +520,9 @@ export class SSHServiceImpl implements SSHService {
         pool: this.pool,
         connectionLogger: this.connectionLogger,
         debug: logger,
-        maxExecOutputBytes
+        maxExecOutputBytes,
+        budget: this.budgets.execOutput,
+        owners: this.budgets.owners
       },
       { connectionId, command }
     )
@@ -508,9 +537,11 @@ export class SSHServiceImpl implements SSHService {
       }
 
       logger('Disconnecting:', connectionId)
-      
-      // Close SSH client
-      connection.client.end()
+
+      // Close SSH client: a polite end, then a hard close if the server has
+      // not closed its side in time (one that stops reading never does, and
+      // its connection would keep its queued data and descriptor for good)
+      endThenDestroy(connection.client, STREAM_LIMITS.SSH_DISCONNECT_GRACE_MS)
       
       // Remove from pool
       this.pool.remove(connectionId)
@@ -546,4 +577,60 @@ export class SSHServiceImpl implements SSHService {
     this.pool.clear()
   }
 
+}
+
+/**
+ * End an SSH client; destroy it if it has not closed within `graceMs`.
+ * The timer does not keep the process alive.
+ */
+export function endThenDestroy(client: SSH2Client, graceMs: number): void {
+  const timer = setTimeout(() => {
+    destroyClient(client)
+  }, graceMs)
+  timer.unref()
+  client.once('close', () => {
+    clearTimeout(timer)
+  })
+  try {
+    client.end()
+  } catch {
+    destroyClient(client)
+  }
+}
+
+/**
+ * Keep a shell channel's buffering within one window: a small read buffer,
+ * and the connection closed when its server sends past the window.
+ */
+function boundShellChannel(client: SSH2Client, stream: ClientChannel): void {
+  coalesceChannelInput(stream)
+  limitChannelReadBuffer(stream)
+  guardChannelFlow(client, stream, (overrun) => {
+    logger('SSH server broke channel flow control (%s); closing the connection', overrun)
+    // The stream itself is destroyed first (ssh2's own destroy() only ends
+    // and closes the channel), dropping what it buffered; ssh2 then reports
+    // the channel closed as soon as the connection goes, unread data or not
+    Reflect.apply(Duplex.prototype.destroy, stream, [])
+    destroyClient(client)
+  })
+}
+
+/**
+ * Destroy an SSH client and its TCP socket. ssh2's own destroy() skips a
+ * socket that has already been ended, which is the one case that matters
+ * here: the queue of an ended socket is only dropped by destroying it.
+ */
+function destroyClient(client: SSH2Client): void {
+  try {
+    client.destroy()
+  } catch {
+    // Already gone
+  }
+  const socket: unknown = Reflect.get(client, '_sock')
+  if (typeof socket === 'object' && socket !== null) {
+    const destroy: unknown = Reflect.get(socket, 'destroy')
+    if (typeof destroy === 'function') {
+      Reflect.apply(destroy, socket, [])
+    }
+  }
 }

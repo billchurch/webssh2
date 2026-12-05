@@ -722,8 +722,10 @@ export interface ListDirectoryResult {
   path: string
   /** Directory entries, at most MAX_LISTING_ENTRIES */
   entries: SftpFileEntry[]
-  /** True when the server sent more than MAX_LISTING_ENTRIES entries */
+  /** True when the listing is not the whole directory (cut here or by the server) */
   truncated: boolean
+  /** Entries the server left out because their name was too long */
+  omitted: number
 }
 
 /**
@@ -756,11 +758,13 @@ export async function listDirectory(
   // Return both the resolved path and entries
   // This is important because the server resolves ~ to an absolute path
   // Keep at most MAX_LISTING_ENTRIES so a huge directory cannot stall the UI
-  const truncated = response.entries.length > MAX_LISTING_ENTRIES
+  const truncated =
+    response.truncated === true || response.entries.length > MAX_LISTING_ENTRIES
   return {
     path: response.path,
     entries: response.entries.slice(0, MAX_LISTING_ENTRIES),
-    truncated
+    truncated,
+    omitted: response.omitted ?? 0
   }
 }
 

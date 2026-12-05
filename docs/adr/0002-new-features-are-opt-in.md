@@ -46,6 +46,54 @@ Exceptions:
   own page. A page that opens the socket without being
   served by the gateway now needs its origin in `http.origins`; the upgrade
   note in `docs/configuration/CONFIG-JSON.md` says so.
+- (f) Added 2026-12-04: a resource limit that only a misbehaving client or
+  peer reaches may ship on by default, or be tightened, in a minor release as
+  a security fix, when its default sits well above normal interactive use. A
+  limit with no safe default of that kind stays opt-in. The limits added under
+  this exception:
+  - per Socket.IO connection: `ssh.socketHighWaterMark` (now applied on every
+    transport, not only WebSocket), `ssh.maxQueuedInputBytes` and
+    `ssh.maxConcurrentExecs`; a socket also runs one login at a time and one
+    shell per connection;
+  - across the process: `ssh.maxTotalExecOutputBytes`,
+    `ssh.maxTotalQueuedInputBytes` and `ssh.maxTotalQueuedOutputBytes`, and
+    a memory backstop (`ssh.memoryHighWaterPercent`,
+    `ssh.memoryLowWaterPercent`) that refuses new work and sheds the sockets
+    holding the most near the heap or container limit, and forces a garbage
+    collection when it has nothing left to shed;
+  - open Socket.IO connections: at most `ssh.maxSocketsPerClient` (32) per
+    client address and `ssh.maxTotalSockets` (2,000) in all, refused at the
+    handshake. So that an upgrade does not cap a reverse-proxy deployment
+    without `http.trustProxy` at 32 users, the per-address cap is not
+    applied to a loopback or private peer while `http.trustProxy` is unset
+    (one `security_posture` warning says so). Before a login, one message
+    may be at most `ssh.maxPreLoginMessageBytes` (128 KiB), at most
+    `ssh.maxPreLoginSockets` connections may be open without a login (by
+    default derived from the memory limit: 512 with 1 GiB; when full, the
+    oldest of them is closed for a new one, and one silent for 45 s is
+    closed), one message arrives in at most 256 TCP reads before login and
+    2,048 after, and a closed WebSocket whose peer does not answer is
+    destroyed after 1 second;
+  - logged-in sessions: at most `ssh.maxSessions` at once, by default 60 %
+    of the memory limit divided by `ssh.sessionReserveBytes` (4 MiB): 76
+    with 512 MiB, 153 with 1 GiB, 614 with 4 GiB (approved on by default,
+    with an upgrade note in `docs/configuration/CONFIG-JSON.md`), and at
+    most `ssh.maxSessionsPerClient` per client address (max(8, ceil of an
+    eighth)), exempted like the per-address socket cap. A slot is taken only
+    by a login that succeeded, and no session is closed to make room. A
+    paused SSH shell holds at most about one channel window, a server that
+    sends past its window is disconnected, and output in tiny packets is
+    merged as it arrives;
+  - the in-memory session store keeps sessions that have not yet completed an
+    SSH login in a separate pool of 1,000 with a 10-minute lifetime, stores
+    no session for a request that carries only page options, and lets one
+    client address hold at most 1,000 established sessions (8 MiB) and one
+    network (IPv4 /24, IPv6 /48) at most 2,000 (16 MiB);
+  - SFTP downloads and the shell file backend's command output are bounded,
+    and one socket runs at most `ssh.sftp.maxConcurrentOperations` SFTP
+    requests at once.
+
+  Normal use is unchanged; each limit is documented in `docs/configuration/`.
 
 The Socket.IO transport follows the same rule. Only the operator sets it;
 there is no per-request override, and an invalid value is dropped with a

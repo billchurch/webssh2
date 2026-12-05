@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createResourceBudgets } from '../../../app/services/resource-budget.js'
 import type { Socket } from 'socket.io'
 import type { Services } from '../../../app/services/interfaces.js'
 import type { UnifiedAuthPipeline } from '../../../app/auth/auth-pipeline.js'
@@ -219,7 +220,7 @@ describe('ServiceSocketAdapter', () => {
 
     const socket = createSocket()
     const config = createConfig()
-    const services = {} as Services
+    const services = { budgets: createResourceBudgets({}) } as Services
 
     const adapter = new ServiceSocketAdapter(socket, config, services)
 
@@ -251,7 +252,7 @@ describe('ServiceSocketAdapter', () => {
     const base = createConfig()
     const config: Config = { ...base, http: { ...base.http, trustProxy: [TEST_NETWORK.HANDSHAKE_IP] } }
 
-    const adapter = new ServiceSocketAdapter(createSocket(), config, {} as Services)
+    const adapter = new ServiceSocketAdapter(createSocket(), config, { budgets: createResourceBudgets({}) } as Services)
     expect(adapter).toBeInstanceOf(ServiceSocketAdapter)
 
     const [context]: Parameters<EmitSocketLogFn> = emitSocketLogMock.mock.calls[0]
@@ -267,7 +268,7 @@ describe('ServiceSocketAdapter', () => {
       const base = createConfig()
       const config: Config = { ...base, http: { ...base.http, trustProxy: true } }
 
-      const adapter = new ServiceSocketAdapter(createSocket(forwardedFor), config, {} as Services)
+      const adapter = new ServiceSocketAdapter(createSocket(forwardedFor), config, { budgets: createResourceBudgets({}) } as Services)
       expect(adapter).toBeInstanceOf(ServiceSocketAdapter)
 
       const [context, , event]: Parameters<EmitSocketLogFn> = emitSocketLogMock.mock.calls[0]
@@ -281,7 +282,7 @@ describe('ServiceSocketAdapter', () => {
 
     const socket = createSocket()
     const config = createConfig()
-    const services = {} as Services
+    const services = { budgets: createResourceBudgets({}) } as Services
 
     // eslint-disable-next-line no-new -- constructor called for side effects (emits events)
     new ServiceSocketAdapter(socket, config, services) //NOSONAR
@@ -301,7 +302,7 @@ describe('ServiceSocketAdapter', () => {
     const socket = createSocket()
     const config = createConfig()
     config.ssh.hostKeyVerification.enabled = true
-    const services = {} as Services
+    const services = { budgets: createResourceBudgets({}) } as Services
 
     // eslint-disable-next-line no-new -- constructor called for side effects (emits events)
     new ServiceSocketAdapter(socket, config, services) //NOSONAR

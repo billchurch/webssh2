@@ -16,7 +16,12 @@ import type { SftpServiceError, UploadStartRequest } from './sftp-service.js'
 import type { TransferError, StartTransferParams, ManagedTransfer } from './transfer-manager.js'
 import { validateFileName, validatePath, type PathValidationOptions } from './path-validator.js'
 import { needsHomeDir } from './path-confinement.js'
-import { getMimeType, SFTP_ERROR_CODES, SFTP_ERROR_MESSAGES } from '../../constants/sftp.js'
+import {
+  getMimeType,
+  SFTP_DEFAULTS,
+  SFTP_ERROR_CODES,
+  SFTP_ERROR_MESSAGES
+} from '../../constants/sftp.js'
 import { ok, err } from '../../utils/result.js'
 
 /**
@@ -312,5 +317,27 @@ export function buildDownloadReadyResponse(
     fileName: fileInfo.name,
     fileSize: fileInfo.size,
     mimeType: getMimeType(fileInfo.name)
+  }
+}
+
+/**
+ * A function that reports progress through `emit` at most once per
+ * PROGRESS_INTERVAL_MS
+ */
+export function createProgressReporter<T>(
+  read: () => Result<T, unknown>,
+  emit: (progress: T) => void
+): () => void {
+  let lastProgressTime = Date.now()
+  return () => {
+    const now = Date.now()
+    if (now - lastProgressTime < SFTP_DEFAULTS.PROGRESS_INTERVAL_MS) {
+      return
+    }
+    lastProgressTime = now
+    const progress = read()
+    if (progress.ok) {
+      emit(progress.value)
+    }
   }
 }

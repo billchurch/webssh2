@@ -5,8 +5,8 @@
  * Issue: https://github.com/billchurch/webssh2_client/issues/102
  *
  * These smokes verify the boundary between the server (drops `headerStyle` and
- * `header.color` from extraction, preserves prior overrides on legacy-only
- * requests via hasAnyHeaderKey) and the client (validates background via
+ * `header.color` from extraction; overrides apply to one request and are never
+ * stored, ADR 0007) and the client (validates background via
  * `validateHeaderBackground`, renders default `#000` fallback on rejection).
  *
  * No SSH connection is required — the smokes assert on the injected JSON config
@@ -161,7 +161,7 @@ test.describe('Issue #102 — headerStyle/Tailwind injection removal', () => {
     expect(cfg?.header, 'headerStyle must not influence cfg.header').toEqual(DEFAULT_HEADER)
   })
 
-  test('S6: legacy POST header.color preserves prior session override', async ({ page }) => {
+  test('S6: legacy POST header.color gets the configured header, not an earlier override', async ({ page }) => {
     // Step 1: Set override via GET. The injected JSON config block gets baked with header.
     await page.goto(
       `${BASE_URL}/ssh?${SSH_QUERY}&header=KEEP&headerBackground=${encodeURIComponent('#ff00aa')}`
@@ -170,13 +170,12 @@ test.describe('Issue #102 — headerStyle/Tailwind injection removal', () => {
     expect(initialCfg?.header).toMatchObject({ text: 'KEEP', background: '#ff00aa' })
 
     // Step 2: Send a legacy-only POST with the same browser cookies. The body
-    // carries `header.color` but no recognized current keys. Without the
-    // hasAnyHeaderKey guard added in Task 2.6, processHeaderParameters would
-    // hit the clear branch and wipe the session.headerOverride. With the
-    // guard, the override is preserved.
+    // carries `header.color` but no recognized current keys. Header overrides
+    // apply only to the request that carries them and are never stored in the
+    // session (ADR 0007), so the earlier GET's override does not carry over
+    // and the legacy key is ignored: the configured header is rendered.
     //
-    // We assert by reading the POST response HTML — the rendered config
-    // reflects what's in the session at the moment the response is produced.
+    // We assert by reading the POST response HTML.
     const responseHtml = await page.evaluate(
       async ({ baseUrl, host, port, username, password }) => {
         const formData = new URLSearchParams({
@@ -207,8 +206,8 @@ test.describe('Issue #102 — headerStyle/Tailwind injection removal', () => {
     const postResponseCfg = extractConfigFromHtml(responseHtml)
     expect(
       postResponseCfg.header,
-      'legacy-only POST must NOT clear the prior session.headerOverride'
-    ).toMatchObject({ text: 'KEEP', background: '#ff00aa' })
+      'legacy-only POST must render the configured header'
+    ).toEqual(DEFAULT_HEADER)
   })
 
   test('S7: non-header POST still clears prior override (existing semantics preserved)', async ({ page }) => {

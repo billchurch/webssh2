@@ -10,7 +10,6 @@ import {
   createHeaderOverride,
   mergeHeaderOverride,
   processHeaderParams,
-  hasAnyHeaderKey,
   SourceType
 } from '../../../app/auth/header-processor.js'
 
@@ -28,8 +27,8 @@ describe('detectSourceType', () => {
   it('returns NONE for legacy-only sources (issue #102)', () => {
     // headerStyle and header.color are silently ignored. They do NOT
     // cause source-type classification, so processHeaderParams returns
-    // null for legacy-only requests. The clear-vs-preserve behavior is
-    // handled in auth-utils.ts via hasAnyHeaderKey.
+    // null for legacy-only requests, and resolveHeaderOverride then
+    // gives such a request no override (ADR 0007).
     expect(detectSourceType({ headerStyle: 'bold' })).toBe(SourceType.NONE)
     expect(detectSourceType({ 'header.color': 'red' })).toBe(SourceType.NONE)
   })
@@ -312,35 +311,5 @@ describe('processHeaderParams', () => {
     expect(
       processHeaderParams({ headerStyle: 'bold', 'header.color': 'red' })
     ).toBeNull()
-  })
-})
-
-describe('hasAnyHeaderKey', () => {
-  it('returns false for undefined source', () => {
-    expect(hasAnyHeaderKey(undefined)).toBe(false)
-  })
-
-  it('returns false for empty source', () => {
-    expect(hasAnyHeaderKey({})).toBe(false)
-  })
-
-  it('returns false for unrelated keys', () => {
-    expect(hasAnyHeaderKey({ port: '22', username: 'x' })).toBe(false)
-  })
-
-  it.each([
-    ['header'],
-    ['headerBackground'],
-    ['header.name'],
-    ['header.background']
-  ])('returns true for current key: %s', (key) => {
-    expect(hasAnyHeaderKey({ [key]: 'x' })).toBe(true)
-  })
-
-  it.each([
-    ['headerStyle'],
-    ['header.color']
-  ])('returns true for legacy key: %s', (key) => {
-    expect(hasAnyHeaderKey({ [key]: 'x' })).toBe(true)
   })
 })

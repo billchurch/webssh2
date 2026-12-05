@@ -254,7 +254,7 @@ describe('malformed Socket.IO payloads', () => {
 
       emitRaw(mockSocket, 'data', 'ls\r')
 
-      expect(write).toHaveBeenCalledWith('ls\r')
+      expect(write).toHaveBeenCalledWith(Buffer.from('ls\r'))
       expect(events.filter(e => e.event === 'ssherror')).toHaveLength(0)
     })
 

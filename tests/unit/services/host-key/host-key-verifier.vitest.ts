@@ -337,3 +337,148 @@ describe('createHostKeyVerifier', () => {
     )
   })
 })
+
+// Captures the socket listeners so a test can fire them later
+function createListeningSocket(): {
+  socket: Socket
+  listeners: Map<string, (payload?: unknown) => void>
+  removeListener: ReturnType<typeof vi.fn>
+} {
+  const listeners = new Map<string, (payload?: unknown) => void>()
+  const removeListener = vi.fn((event: string) => {
+    listeners.delete(event)
+  })
+  const socket = {
+    emit: vi.fn(),
+    once: vi.fn((event: string, handler: (payload?: unknown) => void) => {
+      listeners.set(event, handler)
+    }),
+    removeListener,
+  }
+  return { socket: socket as unknown as Socket, listeners, removeListener }
+}
+
+const promptService = (): HostKeyService =>
+  createMockHostKeyService({ isEnabled: true, unknownKeyAction: 'prompt' })
+
+describe('host key prompt after the connection ends', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('never calls verify after the connection signal aborts, even when the timer would fire', async () => {
+    const { socket, listeners } = createListeningSocket()
+    const abort = new AbortController()
+    const verify = vi.fn()
+    const verifier = createHostKeyVerifier({
+      hostKeyService: promptService(),
+      socket,
+      host: TEST_HOST,
+      port: TEST_PORT,
+      log: mockLog,
+      timeout: 30_000,
+      signal: abort.signal,
+    })
+
+    verifier(TEST_KEY_BUFFER, verify)
+    expect(socket.emit).toHaveBeenCalledWith(SOCKET_EVENTS.HOSTKEY_VERIFY, expect.anything())
+
+    // ssh2's readyTimeout tears the connection down before the prompt times out
+    await vi.advanceTimersByTimeAsync(20_000)
+    abort.abort()
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    expect(verify).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(listeners.size).toBe(0)
+  })
+
+  it('ignores a late client answer or disconnect after the connection ended', () => {
+    const { socket, listeners } = createListeningSocket()
+    const abort = new AbortController()
+    const verify = vi.fn()
+    const verifier = createHostKeyVerifier({
+      hostKeyService: promptService(),
+      socket,
+      host: TEST_HOST,
+      port: TEST_PORT,
+      log: mockLog,
+      signal: abort.signal,
+    })
+    verifier(TEST_KEY_BUFFER, verify)
+    const respond = listeners.get(SOCKET_EVENTS.HOSTKEY_VERIFY_RESPONSE)
+    const disconnect = listeners.get('disconnect')
+
+    abort.abort()
+    respond?.({ action: 'reject' })
+    disconnect?.()
+
+    expect(verify).not.toHaveBeenCalled()
+  })
+
+  it('does not crash when ssh2 throws from verify on a dead connection', async () => {
+    const { socket } = createListeningSocket()
+    const verify = vi.fn(() => {
+      throw new TypeError('protocol._destruct is not a function')
+    })
+    const verifier = createHostKeyVerifier({
+      hostKeyService: promptService(),
+      socket,
+      host: TEST_HOST,
+      port: TEST_PORT,
+      log: mockLog,
+      timeout: 1000,
+    })
+    verifier(TEST_KEY_BUFFER, verify)
+
+    await expect(vi.advanceTimersByTimeAsync(1000)).resolves.not.toThrow()
+    expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls verify at most once when the answer and the timeout race', async () => {
+    const { socket, listeners } = createListeningSocket()
+    const verify = vi.fn()
+    const verifier = createHostKeyVerifier({
+      hostKeyService: promptService(),
+      socket,
+      host: TEST_HOST,
+      port: TEST_PORT,
+      log: mockLog,
+      timeout: 1000,
+    })
+    verifier(TEST_KEY_BUFFER, verify)
+    const respond = listeners.get(SOCKET_EVENTS.HOSTKEY_VERIFY_RESPONSE)
+    const disconnect = listeners.get('disconnect')
+
+    respond?.({ action: 'accept' })
+    disconnect?.()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(verify).toHaveBeenCalledWith(true)
+  })
+
+  it('does not prompt when the connection already ended', () => {
+    const { socket } = createListeningSocket()
+    const abort = new AbortController()
+    abort.abort()
+    const verify = vi.fn()
+    const verifier = createHostKeyVerifier({
+      hostKeyService: promptService(),
+      socket,
+      host: TEST_HOST,
+      port: TEST_PORT,
+      log: mockLog,
+      signal: abort.signal,
+    })
+    verifier(TEST_KEY_BUFFER, verify)
+
+    expect(socket.emit).not.toHaveBeenCalled()
+    expect(verify).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+})

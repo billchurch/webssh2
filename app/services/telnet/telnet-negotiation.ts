@@ -12,6 +12,7 @@
  */
 
 import debug from 'debug'
+import { TELNET_DEFAULTS } from '../../constants/core.js'
 
 const iacLogger = debug('webssh2:telnet:iac')
 
@@ -109,10 +110,22 @@ export class TelnetNegotiator {
   private state: ParserState = ParserState.Data
   private currentCommand = 0
   private subnegBuffer: number[] = []
+  /** Set when a subnegotiation outgrew the cap; it is discarded at IAC SE */
+  private subnegOverflow = false
+  private readonly maxSubnegBytes: number
   private readonly optionStates = new Map<number, OptionState>()
+  /** Last WILL/WONT sent per option: a repeated request gets no new reply */
+  private readonly localReplies = new Map<number, number>()
+  /** Last DO/DONT sent per option */
+  private readonly remoteReplies = new Map<number, number>()
+  private terminalTypeReplies = 0
 
-  constructor(terminalType: string = 'vt100') {
+  constructor(
+    terminalType: string = 'vt100',
+    maxSubnegotiationBytes: number = TELNET_DEFAULTS.MAX_SUBNEGOTIATION_BYTES
+  ) {
     this.terminalType = terminalType
+    this.maxSubnegBytes = maxSubnegotiationBytes
     this.cols = 80
     this.rows = 24
   }
@@ -260,6 +273,7 @@ export class TelnetNegotiator {
 
     if (byte === SB) {
       this.subnegBuffer = []
+      this.subnegOverflow = false
       this.state = ParserState.InSubnegotiation
       return
     }
@@ -281,41 +295,67 @@ export class TelnetNegotiator {
     if (command === DO) {
       this.handleDo(byte, responses)
     } else if (command === DONT) {
-      const name = OPTION_NAMES.get(byte) ?? String(byte)
-      iacLogger('← DONT %s', name)
-      iacLogger('→ WONT %s', name)
-      responses.push(Buffer.from([IAC, WONT, byte]))
+      iacLogger('← DONT %s', OPTION_NAMES.get(byte) ?? String(byte))
+      if (this.getOptionState(byte) !== 'inactive') {
+        this.setOptionState(byte, 'inactive')
+      }
+      this.replyLocal(byte, WONT, responses)
     } else if (command === WILL) {
       this.handleWill(byte, responses)
     } else if (command === WONT) {
-      const name = OPTION_NAMES.get(byte) ?? String(byte)
-      iacLogger('← WONT %s', name)
-      iacLogger('→ DONT %s', name)
-      responses.push(Buffer.from([IAC, DONT, byte]))
+      iacLogger('← WONT %s', OPTION_NAMES.get(byte) ?? String(byte))
+      this.replyRemote(byte, DONT, responses)
     }
   }
 
+  /**
+   * Send WILL/WONT for an option unless it was the last reply sent for it:
+   * each option is answered once per state change, so a peer repeating a
+   * request (or looping) gets no stream of replies (RFC 854's rule against
+   * acknowledging a mode already in effect).
+   */
+  private replyLocal(option: number, verb: number, responses: Buffer[]): boolean {
+    if (this.localReplies.get(option) === verb) {
+      return false
+    }
+    this.localReplies.set(option, verb)
+    iacLogger('→ %s %s', verb === WILL ? 'WILL' : 'WONT', OPTION_NAMES.get(option) ?? String(option))
+    responses.push(Buffer.from([IAC, verb, option]))
+    return true
+  }
+
+  /** Send DO/DONT for an option unless it was the last reply sent for it */
+  private replyRemote(option: number, verb: number, responses: Buffer[]): void {
+    if (this.remoteReplies.get(option) === verb) {
+      return
+    }
+    this.remoteReplies.set(option, verb)
+    iacLogger('→ %s %s', verb === DO ? 'DO' : 'DONT', OPTION_NAMES.get(option) ?? String(option))
+    responses.push(Buffer.from([IAC, verb, option]))
+  }
+
   private handleDo(option: number, responses: Buffer[]): void {
-    const name = OPTION_NAMES.get(option) ?? String(option)
-    iacLogger('← DO %s', name)
+    iacLogger('← DO %s', OPTION_NAMES.get(option) ?? String(option))
 
     if (!SUPPORTED_OPTIONS.has(option)) {
-      iacLogger('→ WONT %s (unsupported)', name)
-      responses.push(Buffer.from([IAC, WONT, option]))
+      this.replyLocal(option, WONT, responses)
       return
     }
 
     const currentState = this.getOptionState(option)
-
-    // Only send WILL if we haven't already offered
-    if (currentState === 'inactive') {
-      iacLogger('→ WILL %s', name)
-      responses.push(Buffer.from([IAC, WILL, option]))
+    if (currentState === 'active') {
+      // Already in effect: no reply, and no repeated window size
+      return
     }
 
+    if (currentState === 'offered') {
+      // The peer accepted our proactive WILL; it needs no answer
+      this.localReplies.set(option, WILL)
+    } else {
+      this.replyLocal(option, WILL, responses)
+    }
     this.setOptionState(option, 'active')
 
-    // NAWS: send window size when option becomes active
     if (option === NAWS) {
       iacLogger('→ SB NAWS %dx%d', this.cols, this.rows)
       responses.push(this.encodeNaws(this.cols, this.rows))
@@ -323,24 +363,34 @@ export class TelnetNegotiator {
   }
 
   private handleWill(option: number, responses: Buffer[]): void {
-    const name = OPTION_NAMES.get(option) ?? String(option)
-    iacLogger('← WILL %s', name)
-
-    if (SUPPORTED_OPTIONS.has(option)) {
-      iacLogger('→ DO %s', name)
-      responses.push(Buffer.from([IAC, DO, option]))
-    } else {
-      iacLogger('→ DONT %s (unsupported)', name)
-      responses.push(Buffer.from([IAC, DONT, option]))
-    }
+    iacLogger('← WILL %s', OPTION_NAMES.get(option) ?? String(option))
+    this.replyRemote(option, SUPPORTED_OPTIONS.has(option) ? DO : DONT, responses)
   }
 
   private handleSubnegByte(byte: number): void {
     if (byte === IAC) {
       this.state = ParserState.SubnegotiationGotIAC
     } else {
-      this.subnegBuffer.push(byte)
+      this.appendSubnegByte(byte)
     }
+  }
+
+  /**
+   * Keep at most maxSubnegBytes of a subnegotiation. Past that the parser
+   * stays in the subnegotiation, discarding bytes until IAC SE, and the
+   * subnegotiation is ignored.
+   */
+  private appendSubnegByte(byte: number): void {
+    if (this.subnegOverflow) {
+      return
+    }
+    if (this.subnegBuffer.length >= this.maxSubnegBytes) {
+      iacLogger('subnegotiation exceeds %d bytes; discarding it', this.maxSubnegBytes)
+      this.subnegOverflow = true
+      this.subnegBuffer = []
+      return
+    }
+    this.subnegBuffer.push(byte)
   }
 
   private handleSubnegIACByte(byte: number, responses: Buffer[]): void {
@@ -349,16 +399,20 @@ export class TelnetNegotiator {
       this.state = ParserState.Data
     } else if (byte === IAC) {
       // Escaped 0xFF inside subnegotiation
-      this.subnegBuffer.push(0xFF)
+      this.appendSubnegByte(0xFF)
       this.state = ParserState.InSubnegotiation
     } else {
       // Unexpected byte after IAC in subneg - treat as end
+      this.subnegBuffer = []
+      this.subnegOverflow = false
       this.state = ParserState.Data
     }
   }
 
   private processSubnegotiation(responses: Buffer[]): void {
-    if (this.subnegBuffer.length < 2) {
+    if (this.subnegOverflow || this.subnegBuffer.length < 2) {
+      this.subnegBuffer = []
+      this.subnegOverflow = false
       return
     }
 
@@ -368,8 +422,11 @@ export class TelnetNegotiator {
 
     if (option === TERMINAL_TYPE && qualifier === SEND) {
       iacLogger('← SB %s SEND', name)
-      iacLogger('→ SB %s IS %s', name, this.terminalType)
-      responses.push(this.encodeTerminalType())
+      if (this.terminalTypeReplies < TELNET_DEFAULTS.MAX_TERMINAL_TYPE_REPLIES) {
+        this.terminalTypeReplies++
+        iacLogger('→ SB %s IS %s', name, this.terminalType)
+        responses.push(this.encodeTerminalType())
+      }
     }
 
     this.subnegBuffer = []

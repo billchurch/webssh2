@@ -234,10 +234,15 @@ const createFakeSftp = (): FakeSftp => {
       record('realpath', path)
       cb(undefined, path === '.' ? HOME : path)
     },
-    readdir: (path: string, cb: Callback<unknown[]>): void => {
+    // Listings open the directory and read it batch by batch
+    opendir: (path: string, cb: Callback<Buffer>): void => {
       record('readdir', path)
-      cb(undefined, [])
+      cb(undefined, Buffer.from('d'))
     },
+    readdir: (_handle: Buffer, cb: (error: Error | undefined, list: unknown[] | false) => void): void => {
+      cb(Object.assign(new Error('EOF'), { code: 1 }), false)
+    },
+
     stat: (path: string, cb: Callback<typeof fileStats>): void => {
       record('stat', path)
       cb(undefined, fileStats)

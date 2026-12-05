@@ -31,8 +31,17 @@ for exec.
 ### Server → Client: `data`
 
 When the command finishes, the server emits its stdout on the `data` event,
-followed by its stderr (only when non-empty). Output is buffered on the server
-and capped by `ssh.maxExecOutputBytes`.
+followed by its stderr (only when non-empty). Both are sent as binary data:
+the bytes the command printed, not decoded on the server, like shell output.
+Output is buffered on the server and capped by `ssh.maxExecOutputBytes`. It
+also counts towards the process-wide `ssh.maxTotalExecOutputBytes` while the
+command runs and `ssh.maxTotalQueuedOutputBytes` once sent; a result that
+does not fit is dropped with an `ssherror` ("Server busy").
+
+One socket runs at most `ssh.maxConcurrentExecs` commands at once (default
+4). A request beyond that gets an `ssherror` and is not run. A command keeps
+its slot until its output has been sent to the browser. If the socket logs in
+again while a command runs, that command's output is dropped.
 
 ### Server → Client: `ssherror`
 

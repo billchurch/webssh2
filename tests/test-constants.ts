@@ -365,7 +365,8 @@ export const TEST_HTTP_ORIGINS = {
 // Common test ports
 export const TEST_PORTS = {
   webssh2: 2288,
-  sshServer: 2289,
+  // TEST_SSH_PORT points the container tests at another port
+  sshServer: Number(process.env.TEST_SSH_PORT ?? 2289),
   sshServerUnit: 2222,  // Unit test SSH server port
   alternateWebssh2: 2290,
   invalid: 9999,  // Non-existent port for failure tests

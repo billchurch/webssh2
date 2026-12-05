@@ -179,7 +179,14 @@ These defaults are only used for the configured `WEBSSH2_SSH_HOST` and `WEBSSH2_
 | `WEBSSH2_AUTH_ALLOWED` | array | `password,keyboard-interactive,publickey` | Ordered allow list of SSH auth methods. Unknown tokens are ignored. If the list resolves to empty, startup fails. |
 | `WEBSSH2_SSH_MAX_EXEC_OUTPUT_BYTES` | number | `10485760` (10MB) | Maximum bytes buffered for exec command output before truncation |
 | `WEBSSH2_SSH_OUTPUT_RATE_LIMIT_BYTES_PER_SEC` | number | `0` (unlimited) | Rate limit for shell output streams (bytes/second). `0` disables rate limiting |
-| `WEBSSH2_SSH_SOCKET_HIGH_WATER_MARK` | number | `16384` (16KB) | Socket.IO buffer threshold for stream backpressure control |
+| `WEBSSH2_SSH_SOCKET_HIGH_WATER_MARK` | number | `16384` (16KB) | Output queued for one browser (any Socket.IO transport) at which the terminal stream pauses; it resumes below a quarter of this |
+| `WEBSSH2_SSH_MAX_QUEUED_INPUT_BYTES` | number | `4194304` (4MB) | Terminal input one socket may have waiting for an SSH or telnet peer that is not reading; past it the socket is disconnected with an error |
+| `WEBSSH2_SSH_MAX_CONCURRENT_EXECS` | number | `4` | `exec` requests one socket may have running at once; more are refused with an `ssherror` |
+| `WEBSSH2_SSH_MAX_TOTAL_EXEC_OUTPUT_BYTES` | number | `134217728` (128MB) | Process-wide: exec output, shell-backend command output and SFTP download read-ahead held at once; past it the largest are stopped or new ones refused |
+| `WEBSSH2_SSH_MAX_TOTAL_QUEUED_INPUT_BYTES` | number | `67108864` (64MB) | Process-wide: terminal input queued towards peers and SFTP upload chunks not yet acknowledged; past it the sockets holding the most are disconnected |
+| `WEBSSH2_SSH_MAX_TOTAL_QUEUED_OUTPUT_BYTES` | number | `134217728` (128MB) | Process-wide: output queued for browsers; past it the sockets holding the most are disconnected |
+| `WEBSSH2_SSH_MEMORY_HIGH_WATER_PERCENT` | number | `70` | Percent of the memory ceiling (V8 heap limit or cgroup limit, whichever is closer) at which new sockets and logins are refused and the sockets holding the most are shed |
+| `WEBSSH2_SSH_MEMORY_LOW_WATER_PERCENT` | number | `55` | Percent of the ceiling below which shedding stops |
 
 ### Host Key Verification
 
@@ -251,9 +258,16 @@ See [CONFIG-JSON.md](./CONFIG-JSON.md) for `config.json` examples and the seedin
 | `WEBSSH2_SSH_SFTP_TRANSFER_RATE_LIMIT_BYTES_PER_SEC` | number | `0` (unlimited) | Transfer rate limit in bytes/second. `0` disables rate limiting |
 | `WEBSSH2_SSH_SFTP_CHUNK_SIZE` | number | `32768` (32KB) | Chunk size for file transfers in bytes |
 | `WEBSSH2_SSH_SFTP_MAX_CONCURRENT_TRANSFERS` | number | `2` | Maximum concurrent file transfers per session |
+| `WEBSSH2_SSH_SFTP_MAX_CONCURRENT_OPERATIONS` | number | `8` | SFTP requests (listings, stat, mkdir, delete, upload chunks, download starts) one socket may have running at once; more are refused with `SFTP_RATE_LIMITED` |
 | `WEBSSH2_SSH_SFTP_ALLOWED_PATHS` | array | `null` (all paths) | Restrict SFTP access to specific directories (comma-separated or JSON) |
 | `WEBSSH2_SSH_SFTP_BLOCKED_EXTENSIONS` | array | `[]` | File extensions to block from uploads/downloads (comma-separated or JSON) |
 | `WEBSSH2_SSH_SFTP_TIMEOUT` | number | `30000` (30s) | Operation timeout in milliseconds |
+| `WEBSSH2_SSH_SFTP_BACKEND` | string | `sftp` | `sftp` (the SSH server's SFTP subsystem) or `shell` (`ls`, `cat` and `echo ~` over SSH exec, for devices without SFTP; no `mkdir` or delete) |
+
+Downloads read at most 4 MiB ahead of the browser and a cancelled download
+counts towards `WEBSSH2_SSH_SFTP_MAX_CONCURRENT_TRANSFERS` until its reads
+have returned. On the `shell` backend, one command's output is capped at
+8 MiB. See [Transfer and output limits](CONFIG-JSON.md#transfer-and-output-limits).
 
 #### SFTP Configuration Examples
 
@@ -572,6 +586,20 @@ WebSSH2 includes built-in protection against resource exhaustion when SSH comman
 | `WEBSSH2_SSH_MAX_EXEC_OUTPUT_BYTES` | number | `10485760` (10MB) | Maximum output size for exec commands before truncation |
 | `WEBSSH2_SSH_OUTPUT_RATE_LIMIT_BYTES_PER_SEC` | number | `0` (unlimited) | Rate limit for shell output streams (bytes/second) |
 | `WEBSSH2_SSH_SOCKET_HIGH_WATER_MARK` | number | `16384` (16KB) | Socket.IO buffer threshold for backpressure |
+| `WEBSSH2_SSH_MAX_QUEUED_INPUT_BYTES` | number | `4194304` (4MB) | Terminal input queued towards a peer that is not reading |
+| `WEBSSH2_SSH_MAX_CONCURRENT_EXECS` | number | `4` | `exec` requests one socket may run at once |
+| `WEBSSH2_SSH_MAX_TOTAL_EXEC_OUTPUT_BYTES` | number | `134217728` (128MB) | Process-wide exec, shell-backend and SFTP read-ahead output |
+| `WEBSSH2_SSH_MAX_TOTAL_QUEUED_INPUT_BYTES` | number | `67108864` (64MB) | Process-wide queued terminal input |
+| `WEBSSH2_SSH_MAX_TOTAL_QUEUED_OUTPUT_BYTES` | number | `134217728` (128MB) | Process-wide output queued for browsers |
+| `WEBSSH2_SSH_MEMORY_HIGH_WATER_PERCENT` | number | `70` | Memory backstop: refuse new work and shed above this percent of the ceiling |
+| `WEBSSH2_SSH_MEMORY_LOW_WATER_PERCENT` | number | `55` | Memory backstop: stop shedding below this percent |
+| `WEBSSH2_SSH_MAX_SOCKETS_PER_CLIENT` | number | `32` | Open Socket.IO connections one client address (IPv6 /64) may hold |
+| `WEBSSH2_SSH_MAX_TOTAL_SOCKETS` | number | `2000` | Open Socket.IO connections the gateway holds at most |
+| `WEBSSH2_SSH_MAX_SESSIONS` | number | `0` (derived) | Logged-in sessions at once; `0` derives it from the memory limit (153 with 1 GiB) |
+| `WEBSSH2_SSH_MAX_SESSIONS_PER_CLIENT` | number | `0` (derived) | Logged-in sessions one client address may hold; `0` is max(8, ceil(maxSessions / 8)) (20 with 1 GiB) |
+| `WEBSSH2_SSH_SESSION_RESERVE_BYTES` | number | `4194304` (4 MiB) | What one session is assumed to hold at worst, for the derived `maxSessions` |
+| `WEBSSH2_SSH_MAX_PRE_LOGIN_SOCKETS` | number | `0` (derived) | Socket.IO connections that have not logged in, at most; `0` derives it from the memory limit (512 with 1 GiB) |
+| `WEBSSH2_SSH_MAX_PRE_LOGIN_MESSAGE_BYTES` | number | `131072` (128 KiB) | Largest Socket.IO message before login; past it the connection is closed (1 MB applies after login) |
 
 #### How It Works
 
@@ -579,7 +607,25 @@ WebSSH2 includes built-in protection against resource exhaustion when SSH comman
 
 **Shell Rate Limiting**: When `outputRateLimitBytesPerSec` is non-zero, the SSH stream is throttled to prevent overwhelming the WebSocket connection. The stream automatically pauses and resumes to maintain the configured rate.
 
-**Backpressure Control**: When Socket.IO's send buffer exceeds `socketHighWaterMark`, the SSH stream pauses until the buffer drains, preventing unbounded memory growth.
+**Backpressure Control**: When the output queued for one browser exceeds `socketHighWaterMark`, the SSH or telnet stream pauses until the queue falls below a quarter of it. This applies to every Socket.IO transport: on WebSocket the queue is the socket's send buffer, on HTTP long-polling it is the output the browser has not fetched yet. Output that cannot be measured counts as a full queue. While an SSH shell is paused, the gateway buffers at most what is left of the channel's 2 MiB window plus 64 KiB; an SSH server that sends past the window is disconnected. Output in tiny SSH packets is merged into blocks of up to 16 KiB as it arrives, so it costs about its bytes.
+
+**Per-socket limits**: Each Socket.IO connection also has these bounds, with defaults well above normal use:
+
+- Terminal input waiting for the SSH or telnet peer to read it is capped at `maxQueuedInputBytes`. The count covers the shell stream's queue, the connection's TCP socket queue (and, for SSH, packets held back while a key exchange runs) and input the gateway has merged while those drain, so a peer that stops reading is caught however its window is set. While the peer has a backlog, new input is merged into one buffer instead of being queued event by event. A single `data` payload over 1 MB is refused. A socket that passes either limit gets an `ssherror` and is disconnected.
+- At most `maxConcurrentExecs` `exec` requests run at once. An exec holds its slot until its output has left the server.
+- One login runs at a time. A new `authenticate` on a socket that already has a connection closes that connection first (this is how re-authentication works), so a socket never holds more than one.
+- `terminal` opens one shell per connection; a repeated `terminal` is ignored.
+- Resizes reach the SSH or telnet peer at most once every 50 ms; the last size of a burst is always applied.
+
+**Unfetched output**: a client that leaves more than 4,096 packets unfetched (long-polling) or more than 32 MB unread (WebSocket) is disconnected when it sends its next request, so requests cannot pile up replies it never takes. A socket disconnected for any limit has its queued output dropped at once.
+
+**Session limit** (on by default; see the upgrade note in [CONFIG-JSON](CONFIG-JSON.md)): a login that succeeded takes one of `maxSessions` slots until its socket disconnects, and one client address holds at most `maxSessionsPerClient` (resolved and exempted like `maxSocketsPerClient`); past either, logins get "Server busy: session limit reached". No session is closed to make room. With `maxSessions` at `0` the number is 60 % of the memory limit (the container's cgroup limit, else the machine's memory) divided by `sessionReserveBytes` (4 MiB): 76 with 512 MiB, 153 with 1 GiB, 307 with 2 GiB, 614 with 4 GiB. See [CONFIG-JSON](CONFIG-JSON.md).
+
+**Connection limits**: a client address (resolved with `http.trustProxy`; IPv6 by /64) may hold at most `maxSocketsPerClient` (32) open Socket.IO connections and the gateway at most `maxTotalSockets` (2000); a handshake past either gets HTTP 403 before a connection exists. Behind a reverse proxy, set `WEBSSH2_HTTP_TRUST_PROXY`: until it is set, the per-address limit is not applied to a loopback, private, ULA or link-local peer (most likely the proxy), only the total, and one `security_posture` warning is logged. Until a connection has logged in, one Socket.IO message may be at most `maxPreLoginMessageBytes` (128 KiB); a longer one closes it. At most `maxPreLoginSockets` connections that have not logged in are open at once (512 with 1 GiB); a new one past that closes the oldest that has not logged in, and one that sends nothing for 45 s is closed. One message may arrive in at most 256 TCP reads before login and 2,048 after. See [CONFIG-JSON](CONFIG-JSON.md).
+
+**Memory backstop**: the gateway samples its memory about every 250 ms against the V8 heap limit and the cgroup memory limit. Above `memoryHighWaterPercent` (70) it refuses new sockets and logins and sheds the sockets holding the most, until below `memoryLowWaterPercent` (55); with nothing left to shed it forces a full garbage collection at most every 10 s (`node --expose-gc`, as the Docker image and `npm start` run it, or `NODE_OPTIONS=--expose-gc`). See [CONFIG-JSON](CONFIG-JSON.md).
+
+**Process-wide limits**: per-socket limits multiply with the number of sockets, so three totals also apply across the whole gateway: `maxTotalExecOutputBytes` (exec output, shell-backend command output and SFTP download read-ahead held in the gateway), `maxTotalQueuedInputBytes` (terminal input waiting for peers) and `maxTotalQueuedOutputBytes` (output waiting for browsers). When one is reached, room is made first from the requester's own other holders, then from clients holding more in total than the requester would: their holders are stopped or disconnected, largest client first. Holders are weighed by client address (an IPv6 /64), so many small holders of one client count together. When that is not enough, the new request is refused.
 
 #### Usage Examples
 
@@ -862,6 +908,47 @@ WEBSSH2_THEMING_DEFAULT_THEME="Acme Corp"
 |----------|------|---------|-------------|
 | `WEBSSH2_SESSION_SECRET` | string | auto-generated | Session encryption secret |
 | `WEBSSH2_SESSION_NAME` | string | `webssh2.sid` | Session cookie name |
+
+#### Session store limits
+
+The built-in session store is in memory and bounded. A session is only
+stored when a request writes something worth keeping: credentials (POST,
+Basic Auth or server-configured), env vars sent with credentials, or a flag
+the socket sets. A request that carries only page options (`header`,
+`headerBackground` and the like) is rendered without creating a session;
+the override applies to that page only (ADR 0007).
+
+Stored sessions sit in one of two pools:
+
+- **Established:** an SSH login has succeeded with the session. These keep
+  the cookie lifetime (`session.sessionTimeout`, 24 hours by default).
+- **Provisional:** everything else, such as credentials that were posted
+  but not yet used. These expire after 10 minutes (or the cookie lifetime
+  if shorter) and are evicted among themselves, so they can never push out
+  an established session.
+
+| Limit | Value |
+| --- | --- |
+| Established sessions | 10,000, or 64 MiB in total |
+| Established sessions per client address | 1,000, or 8 MiB in total |
+| Established sessions per network (IPv4 /24, IPv6 /48) | 2,000, or 16 MiB in total |
+| Provisional sessions | 1,000, or 16 MiB in total |
+| Provisional lifetime | 10 minutes |
+| Largest stored session | 128 KiB serialised; a larger session is not stored |
+
+An established session records the client address that logged in with it
+(resolved with `http.trustProxy`, as in the logs; an IPv6 address counts
+by its /64, since one host is routinely given a whole /64). Its network (the IPv4 /24 or IPv6 /48) has a share as well, so a
+block of addresses counts together. A client or network past its share
+loses its own least recently saved session, so one client logging in many
+times, for example to an SSH server of its own, cannot push out anyone
+else's. Behind a reverse proxy, set `http.trustProxy` so each visitor is
+counted by its own address; otherwise every visitor shares the proxy's
+share of 1,000.
+
+When a pool is full, its least recently saved session is dropped. These
+limits are constants (`SESSION_STORE_LIMITS` in `app/constants/core.ts`),
+not configuration.
 
 > **Deprecated alias:** `WEBSSH_SESSION_SECRET` (without the `2`) is the
 > legacy pre-2.0 name for `WEBSSH2_SESSION_SECRET`. It is still honored

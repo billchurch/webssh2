@@ -14,3 +14,9 @@ Related: [ADR 0001](0001-origin-allowlist-for-credential-posts.md).
 
 **Considered options:** merging fields across requests; staging an
 override for a later socket event.
+
+**Addendum 2026-12-04:** the override is no longer written to the session
+at all; it is passed with the request that renders the page. A request
+carrying only header options therefore creates no session. A request with
+only the legacy `headerStyle` or `header.color` keys now gets the
+configured header, not an override from an earlier request.

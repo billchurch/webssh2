@@ -1,18 +1,12 @@
 // tests/routes-helpers.test.ts
 import { it, expect } from 'vitest'
 import {
-  processHeaderParameters,
+  resolveHeaderOverride,
   processEnvironmentVariables,
-  processSessionRecordingParams,
 } from '../app/auth/auth-utils.js'
 
-it('processHeaderParameters sets session overrides from GET-like source', () => {
-  const session: { headerOverride?: { text?: string; background?: string } } = {}
-  processHeaderParameters(
-    { header: 'Hello', headerBackground: 'blue' },
-    session
-  )
-  expect(session.headerOverride).toEqual({
+it('resolveHeaderOverride reads overrides from a GET-like source', () => {
+  expect(resolveHeaderOverride({ header: 'Hello', headerBackground: 'blue' })).toEqual({
     text: 'Hello',
     background: 'blue',
   })
@@ -34,19 +28,4 @@ it('processEnvironmentVariables clears stale values on a credentialed request wi
   const session: { envVars?: Record<string, string> } = { envVars: { LANG: 'C' } }
   processEnvironmentVariables({}, session, true)
   expect(session.envVars).toBeUndefined()
-})
-
-it('processSessionRecordingParams toggles replay and sets extras', () => {
-  const session: {
-    allowReplay?: boolean
-    mrhSession?: string
-    readyTimeout?: number
-  } = {}
-  processSessionRecordingParams(
-    { allowreplay: 'true', mrhsession: 'abc', readyTimeout: '3000' },
-    session
-  )
-  expect(session.allowReplay).toBe(true)
-  expect(session.mrhSession).toBe('abc')
-  expect(session.readyTimeout).toBe(3000)
 })

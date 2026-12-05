@@ -206,6 +206,20 @@ These settings are now managed client-side.
     "maxExecOutputBytes": 10485760,
     "outputRateLimitBytesPerSec": 0,
     "socketHighWaterMark": 16384,
+    "maxQueuedInputBytes": 4194304,
+    "maxConcurrentExecs": 4,
+    "maxTotalExecOutputBytes": 134217728,
+    "maxTotalQueuedInputBytes": 67108864,
+    "maxTotalQueuedOutputBytes": 134217728,
+    "memoryHighWaterPercent": 70,
+    "memoryLowWaterPercent": 55,
+    "maxSocketsPerClient": 32,
+    "maxTotalSockets": 2000,
+    "maxPreLoginMessageBytes": 131072,
+    "maxPreLoginSockets": 0,
+    "maxSessions": 0,
+    "sessionReserveBytes": 4194304,
+    "maxSessionsPerClient": 0,
     "hostKeyVerification": {
       "enabled": false,
       "mode": "hybrid",
@@ -602,7 +616,7 @@ When WebSocket is blocked by a proxy or load balancer, polling-first ensures a w
 }
 ```
 
-> **SFTP downloads and polling:** SFTP paces downloads by the WebSocket's buffered bytes. Over `polling` that buffer can't be measured, so SFTP downloads have no backpressure when polling is the transport in use ([ADR 0008](../adr/0008-sftp-binary-frames-with-backpressure.md)).
+> **SFTP downloads and polling:** SFTP paces downloads by the output queued for the browser, measured the same way as for the terminal on every transport: the WebSocket's buffered bytes, or over `polling` the output the browser has not fetched yet. A client that stops polling stops the download ([ADR 0008](../adr/0008-sftp-binary-frames-with-backpressure.md)).
 
 **WebSocket only (low-latency environments):**
 
@@ -920,7 +934,36 @@ Control resource usage when SSH commands or shell sessions generate large amount
 
 - `ssh.outputRateLimitBytesPerSec` (number, default: `0` = unlimited): Rate limit for shell stream output in bytes per second. When non-zero, SSH streams are throttled to prevent overwhelming the WebSocket connection and browser. Set to `0` to disable rate limiting.
 
-- `ssh.socketHighWaterMark` (number, default: `16384` = 16KB): Socket.IO buffer high-water mark for backpressure control. SSH streams pause when Socket.IO send buffer exceeds this threshold.
+- `ssh.socketHighWaterMark` (number, default: `16384` = 16KB): High-water mark for output queued to one browser. The SSH or telnet stream pauses when the queue reaches it and resumes below a quarter of it. It applies on every Socket.IO transport: the WebSocket send buffer, or on HTTP long-polling the output the browser has not fetched yet. While an SSH shell is paused, the gateway holds at most what is left of the channel's window (2 MiB, fixed in the SSH library) plus 64 KiB of read buffer: it no longer re-opens the window while output waits. An SSH server that sends past the window it was granted is disconnected. Output that arrives in small SSH packets (for example a program that prints one byte at a time) is merged into blocks of up to 16 KiB as it arrives, on shells and execs, so what the gateway holds costs about its bytes rather than one object per packet; exec output is kept in one growing buffer; and each Engine.IO packet queued for a browser counts 128 bytes besides its data towards this high-water mark.
+
+- `ssh.maxQueuedInputBytes` (number, default: `4194304` = 4MB): Terminal input one socket may have waiting for an SSH or telnet peer that is not reading it: in the shell stream, in the connection's TCP socket, and merged in the gateway while those drain. Past it the socket gets an `ssherror` and is disconnected. Typing and pastes stay far below it; a script that sends many megabytes faster than the peer reads them can reach it.
+
+- `ssh.maxConcurrentExecs` (number, default: `4`): `exec` requests one socket may have running at once. Further requests are refused with an `ssherror`. An exec holds its slot until its output has been sent, so one socket holds at most this many times `2 × maxExecOutputBytes` of exec output.
+
+- `ssh.maxTotalExecOutputBytes` (number, default: `134217728` = 128MB): Process-wide. Output the gateway holds before sending it, across all sockets: exec output being collected, shell-backend (`ssh.sftp.backend: "shell"`) command output, and SFTP download read-ahead. When a new piece does not fit, execs and shell-backend commands that hold more than the one asking are stopped (largest first, with a "Server busy" error); if that is not enough, the new one is stopped instead. SFTP read-ahead is never stopped this way, because reads already sent keep their buffers; a download that cannot get room for even one read fails with `SFTP_RATE_LIMITED`.
+
+- `ssh.maxTotalQueuedInputBytes` (number, default: `67108864` = 64MB): Process-wide. Terminal input queued towards SSH and telnet peers, across all sockets (each socket's share is what `ssh.maxQueuedInputBytes` counts), plus SFTP upload chunks waiting for the server to acknowledge them. When new input does not fit, sockets holding more than the sender are disconnected, largest first; if that is not enough, the sender is (an upload chunk that does not fit is refused with `SFTP_RATE_LIMITED`).
+
+- `ssh.maxTotalQueuedOutputBytes` (number, default: `134217728` = 128MB): Process-wide. Output queued for browsers that have not taken it yet (the WebSocket send buffer, or on HTTP long-polling what the browser has not fetched), plus what a paused shell stream has buffered from the peer behind it, across all sockets; it is re-measured once a second. An exec result needs room here before it is queued. When the total passes it, the sockets of the client holding the most are disconnected, and what was queued for them is dropped at once.
+
+- `ssh.memoryHighWaterPercent` (number, default: `70`) and `ssh.memoryLowWaterPercent` (number, default: `55`): the process-level memory backstop. About every 250 ms the gateway compares its memory with a ceiling: the V8 heap limit, and the container's cgroup memory limit when there is one (counting the cgroup's own usage, which includes kernel socket buffers), whichever is closer. At the high-water mark it refuses new sockets and logins ("Server busy") and disconnects the sockets holding the most memory in the budgets above, largest first, dropping what is queued for them, until usage is back under the low-water mark. It never disconnects a socket that holds little, and never when four sockets or fewer are connected, so a high baseline alone sheds nobody. A refusal is always decided on a fresh sample, and sampling continues while memory is over the mark even with no socket connected, so new sockets are accepted again as soon as usage falls under the low-water mark. Over the mark with nothing left to shed, what remains is often garbage that V8 has not collected (a gateway that refuses everything allocates nothing, so nothing prompts a collection); the backstop then forces a full garbage collection, at most once every 10 seconds, and decides again on a new sample. It uses `globalThis.gc` when node runs with `--expose-gc` (the Docker image and `npm start` do; set `NODE_OPTIONS=--expose-gc` or add the flag when you start `dist/index.js` yourself), and otherwise `v8.queryObjects()`, which runs a full collection before it scans the heap and prints one `ExperimentalWarning` the first time. Each change is logged as a `memory_pressure` event with counts only, including how many collections were forced (`forced_gc`) and how (`gc_method`).
+
+- `ssh.maxSocketsPerClient` (number, default: `32`) and `ssh.maxTotalSockets` (number, default: `2000`): open Socket.IO connections, on the SSH and telnet paths together, logged in or not. A client address (IPv6 by its /64) may hold at most `maxSocketsPerClient`, and the gateway at most `maxTotalSockets`; a handshake past either is refused with HTTP 403 before Engine.IO creates a connection (the browser shows a connection error), and a slot is free again as soon as a connection closes. The client address is resolved like everywhere else in the socket layer: the TCP peer, or the `X-Forwarded-For` address when the peer is a proxy trusted by `http.trustProxy`. Why these defaults: a browser tab holds one connection, so 32 leaves room for many tabs and a few people sharing one address, while one address can no longer open thousands; 2,000 open connections is far above what one gateway serves interactively, and, with `ssh.maxPreLoginMessageBytes`, bounds what connections that never log in can hold. Refusals are logged as `socket_limit` (`data.limit`: `connections_per_client` or `connections_total`) at most once every 10 seconds per limit, with the number refused since the last record. **Behind a reverse proxy, set `http.trustProxy`.** Without it every visitor has the proxy's address, so while `http.trustProxy` is not set the per-address limit is not applied to connections whose TCP peer is a loopback, private (RFC 1918), unique local (IPv6 `fc00::/7`) or link-local address, which is where a proxy usually connects from; `maxTotalSockets` still applies, and the first such connection logs one `security_posture` warning (`reason: socket_per_client_limit_off`). Public peers keep the per-address limit. Setting `http.trustProxy` turns the per-address limit on for every visitor, counted by its own address. Raise `maxSocketsPerClient` when many people reach the gateway from one public address (a NAT).
+
+- `ssh.maxPreLoginMessageBytes` (number, default: `131072` = 128 KiB, at least `1024`): the largest single Socket.IO message a connection may send before it has logged in. Socket.IO's own limit of 1 MB applies once the login succeeds (terminal pastes and SFTP upload chunks need it). One message may also arrive in at most 256 TCP reads before login and 2,048 after (each read is held as its own buffer until the message is complete, so a message sent one byte per segment would cost hundreds of bytes per byte; a 64 KiB key is about 50 full-size segments and a 1 MB paste about 724): past that a WebSocket is closed (1008) and a long-polling request is dropped. The limit is the Socket.IO server's own message size, so every new WebSocket and polling transport starts with it (including a WebSocket that is still an unconfirmed upgrade of a polling session), and a successful login raises it to 1 MB on that connection's transport and on any transport it upgrades to later. An over-long message is refused while it arrives: on WebSocket, the frame's declared length is checked before its payload is buffered and the connection is closed (WebSocket close code 1009); on HTTP long-polling, a request body over the limit is answered with HTTP 413 and dropped once that many bytes have been read, and the browser client then drops the connection. The default leaves room for the largest private key a login may carry (64 KiB) with its JSON escaping. With the defaults, connections that never log in can hold at most about `maxTotalSockets` × 128 KiB (256 MiB) of unread messages, instead of 2,000 × 1 MB.
+
+- `ssh.maxPreLoginSockets` (number, default: `0` = derived): how many Socket.IO connections that have not logged in may be open at once, SSH and telnet together. A connection counts from its handshake until its login succeeds or it closes. When the limit is full, a new handshake is still admitted and the oldest connection that has not logged in is closed instead (`socket_limit`, `data.limit: connections_pre_login_replaced`, at most once every 10 seconds), so holding every place takes a constant stream of new connections; a logged-in connection is never closed for this. The bundled client opens its connection when the user submits the login form and logs in at once, so a user who spends minutes typing holds no connection meanwhile. A connection that has not logged in and sends nothing, not even its answer to the server's heartbeat, for the ping interval (25 s) plus 20 s is closed. At `0` it is 25 % of the memory limit (the cgroup limit, else the machine's memory) divided by four pre-login messages (512 KiB with the default `maxPreLoginMessageBytes`), at least 64: 256 with 512 MiB, 512 with 1 GiB, 2,048 with 4 GiB. Why four: a connection that has not logged in can hold a nearly complete message on a WebSocket upgrade probe, another on a probe being closed, one in a long-polling request body, plus its own objects (measured: about 0.3 MiB per such connection under attack). A WebSocket the gateway closes is destroyed when its peer has not answered the close frame within 1 second (the WebSocket library waits 30 seconds by default), and a probe that never completes its upgrade is closed after Engine.IO's 10-second upgrade timeout. What this does not prevent: an attacker opening new connections faster than logins complete can close the connections of users still logging in (measured: at 1,000 and 3,000 new connections a second, see the PR notes); set `http.trustProxy`, limit connections and their rate per client at the reverse proxy (nginx `limit_conn`, `limit_req`) and, where you can, put an authentication front before the gateway.
+
+**Upgrade note (session limit).** Releases after 6.3.0 limit how many logged-in sessions run at once, on by default and derived from the memory limit: **76 sessions with a 512 MiB container, 153 with 1 GiB, 307 with 2 GiB, 614 with 4 GiB** (60 % of the limit at 4 MiB per session), and one client address to max(8, ceil(that / 8)) of them (**20 with 1 GiB**). A gateway that runs more sessions at once refuses further logins ("Server busy: session limit reached") once a limit is reached. If you run more concurrent sessions, set `ssh.maxSessions` (`WEBSSH2_SSH_MAX_SESSIONS`) and `ssh.maxSessionsPerClient` (`WEBSSH2_SSH_MAX_SESSIONS_PER_CLIENT`), or give the container more memory. Without a container memory limit the number is derived from the machine's memory. Behind a reverse proxy, set `http.trustProxy`.
+
+- `ssh.maxSessions` (number, default: `0` = derived) and `ssh.sessionReserveBytes` (number, default: `4194304` = 4 MiB, at least 65536): how many logged-in sessions (SSH or telnet) the gateway runs at once. A login that succeeded takes a session slot, which the socket keeps (also across a re-login) until it disconnects; a login that fails or has not completed holds none. While every slot is taken a login is refused with "Server busy: session limit reached, try again shortly"; no session is ever closed to make room. A `socket_limit` record (`data.limit: sessions`, with the number refused since the last record) is written at most once every 10 seconds. With `maxSessions` at `0` the number is derived from the memory limit: the container's cgroup memory limit, or the machine's memory when there is none, times 60 %, divided by `sessionReserveBytes`. That gives 76 sessions with 512 MiB, 153 with 1 GiB, 307 with 2 GiB and 614 with 4 GiB. Why: a session's SSH server can fill its channel window (2 MiB, fixed in the SSH library) the moment its shell opens, and the kernel keeps what the browser has not read; hundreds of sessions doing that in the same second outrun any shedding, so the bound has to be on sessions. `sessionReserveBytes` is what one session is assumed to hold at worst (measured: about 2.4 MiB per session whose server floods while its browser does not read). Set `maxSessions` to a number to choose the limit yourself, for example on a host without a container limit or when you size memory per session differently.
+
+- `ssh.maxSessionsPerClient` (number, default: `0` = derived): how many of those sessions one client address may hold. At `0` it is max(8, ceil(`maxSessions` / 8)): 10 with 512 MiB, 20 with 1 GiB, 39 with 2 GiB, 77 with 4 GiB. A login past it gets "Server busy: session limit reached for your address" (`socket_limit`, `data.limit: sessions_per_client`, at most once every 10 seconds). Addresses are resolved and exempted as for `ssh.maxSocketsPerClient`: with `http.trustProxy` set, each visitor by its own address (IPv6 by /64); with `http.trustProxy` unset, a loopback, private, unique-local or link-local peer (most likely a reverse proxy that every visitor shares) is not held to it, only to `maxSessions`.
+- **What the session limits do not prevent.** An attacker who can log in (on the default configuration, to an SSH server of its own, since the gateway may connect anywhere) from many addresses, or from one private address behind a proxy while `http.trustProxy` is unset, can fill `maxSessions` and keep new logins refused for as long as its sessions stay open. No session is closed for it, and memory stays bounded. Against that: set `ssh.allowedSubnets` so the gateway only reaches your own SSH servers (an attacker then needs real credentials), put an authentication front (SSO or Basic Auth at the reverse proxy) before the gateway, limit connections per client at the proxy (nginx `limit_conn`), and set `http.trustProxy` so per-address limits see each visitor.
+
+The per-socket limits can be multiplied by opening many sockets; the three process-wide totals bound that. Their defaults sit far above what normal use needs at once; on a gateway with a small memory limit (512 MB or less) lower them, keeping their sum well under the heap.
+
+These limits apply to the SSH and telnet sockets alike. A socket also runs one login at a time (a new `authenticate` closes the socket's current connection first, which is how re-authentication works), opens one shell per connection, and passes at most one resize every 50 ms to the peer.
 
 #### Use Cases
 
@@ -1002,11 +1045,25 @@ The SFTP feature provides a web-based file browser for uploading and downloading
 
 - `ssh.sftp.maxConcurrentTransfers` (number, default: `2`): Maximum number of simultaneous file transfers per session.
 
+- `ssh.sftp.maxConcurrentOperations` (number, default: `8`): SFTP requests one socket may have running at once: listings, stat, mkdir, delete, upload chunks and download starts. More are refused with `SFTP_RATE_LIMITED`. The file browser sends one request at a time (an upload waits for each chunk's acknowledgement), so it stays well below this.
+
 - `ssh.sftp.allowedPaths` (array of strings | null, default: `null`): Restrict SFTP access to specific directories. When `null`, all paths accessible by the SSH user are allowed. The tilde (`~`) and relative paths are resolved against the user's home directory, and every requested path is resolved and normalised the same way before it is checked: it must be one of the allowed directories or inside one. `~user` forms and backslashes are refused when this is set. The file browser opens at `~`, so with `["~/uploads"]` users go to `~/uploads` themselves. Paths are compared as text: a symbolic link inside an allowed directory can lead outside it, so keep links you do not trust out of allowed directories. `~` entries depend on the home directory as the server reports it (the SSH working directory on the `sftp` backend, `$HOME` on the `shell` backend), so absolute entries are the stricter choice.
 
 - `ssh.sftp.blockedExtensions` (array of strings, default: `[]`): File extensions to block from uploads and downloads (e.g., `[".exe", ".sh"]`).
 
 - `ssh.sftp.timeout` (number, default: `30000` = 30s): Operation timeout in milliseconds for SFTP commands.
+
+- `ssh.sftp.backend` (`"sftp"` | `"shell"`, default: `"sftp"`): How file operations reach the server. `sftp` uses the SSH server's SFTP subsystem. `shell` is for devices without one (BusyBox, Dropbear): it runs `ls`, `cat` and `echo ~` over SSH exec channels instead, and supports listing, downloads and uploads but not `mkdir` or delete. With `shell`, file listings and dates come from parsing `ls -la`, so unusual file names or locales may be shown incorrectly.
+
+#### Transfer and output limits
+
+These limits are fixed (constants in `app/constants/sftp.ts`), not configuration:
+
+- A download reads at most 4 MiB ahead of what the client has taken (32 reads of the default 32 KB chunk), and stops reading while the browser is not keeping up. Cancelling a download stops it at once; it keeps counting towards `maxConcurrentTransfers` until its reads in flight have returned.
+- On the `shell` backend, a download pauses the remote `cat` while chunks are sent, and fails once it passes `maxFileSize`.
+- On the `shell` backend, one command's output is capped at 8 MiB (64 KiB of error output). A command that prints more, or runs past `timeout`, fails and its channel is closed.
+- A directory listing looks at most 10,000 entries and keeps at most 8 MiB of reply, counting each entry's name and full path as JSON plus 256 bytes for its other fields (so a directory at a long path, whose path every entry repeats, stops sooner): the gateway reads it batch by batch and stops at either bound (or at `timeout`), even when the server never ends it, and flags the reply `truncated`. An entry whose name is longer than 255 characters is left out and counted in `omitted`, not cut: no file system allows such a name, and a cut name would point at another file or none. The file browser shows both in its notice ("Showing first N entries (listing too large)", "N entries with an over-long name not shown"). While a listing is read its entries count towards `ssh.maxTotalExecOutputBytes`, and its reply needs room in `ssh.maxTotalQueuedOutputBytes` before it is sent; otherwise the request fails with `SFTP_RATE_LIMITED`.
+- Download read-ahead and shell-backend command output also count towards the process-wide `ssh.maxTotalExecOutputBytes`. When it is full, a command fails as busy, and a download that cannot start a single read fails with `SFTP_RATE_LIMITED`.
 
 #### Default SFTP Configuration
 
@@ -1021,7 +1078,8 @@ The SFTP feature provides a web-based file browser for uploading and downloading
       "maxConcurrentTransfers": 2,
       "allowedPaths": null,
       "blockedExtensions": [],
-      "timeout": 30000
+      "timeout": 30000,
+      "backend": "sftp"
     }
   }
 }
@@ -1104,6 +1162,7 @@ These options can also be configured via environment variables:
 - `WEBSSH2_SSH_SFTP_TRANSFER_RATE_LIMIT_BYTES_PER_SEC`
 - `WEBSSH2_SSH_SFTP_CHUNK_SIZE`
 - `WEBSSH2_SSH_SFTP_MAX_CONCURRENT_TRANSFERS`
+- `WEBSSH2_SSH_SFTP_MAX_CONCURRENT_OPERATIONS`
 - `WEBSSH2_SSH_SFTP_ALLOWED_PATHS`
 - `WEBSSH2_SSH_SFTP_BLOCKED_EXTENSIONS`
 - `WEBSSH2_SSH_SFTP_TIMEOUT`
@@ -1299,6 +1358,7 @@ See [ENVIRONMENT-VARIABLES.md](./ENVIRONMENT-VARIABLES.md) for details.
 - `WEBSSH2_SSH_SFTP_TRANSFER_RATE_LIMIT_BYTES_PER_SEC`
 - `WEBSSH2_SSH_SFTP_CHUNK_SIZE`
 - `WEBSSH2_SSH_SFTP_MAX_CONCURRENT_TRANSFERS`
+- `WEBSSH2_SSH_SFTP_MAX_CONCURRENT_OPERATIONS`
 - `WEBSSH2_SSH_SFTP_ALLOWED_PATHS`
 - `WEBSSH2_SSH_SFTP_BLOCKED_EXTENSIONS`
 - `WEBSSH2_SSH_SFTP_TIMEOUT`

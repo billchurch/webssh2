@@ -4,6 +4,8 @@
 import type { Server as IOServer } from 'socket.io'
 import { createNamespacedDebug } from './logger.js'
 import { ServiceSocketAdapter } from './socket/adapters/service-socket-adapter.js'
+import { MEMORY_REFUSED_MESSAGE } from './socket/adapters/socket-memory.js'
+import { SOCKET_EVENTS } from './constants/socket-events.js'
 import type { Config } from './types/config.js'
 import type { Services, ProtocolType } from './services/interfaces.js'
 import type {
@@ -28,6 +30,14 @@ export default function init(
   io.on('connection', (socket) => {
     debug(`V2 connection handler triggered for socket ${socket.id} (protocol=${protocol})`)
     debug('Using service-based socket adapter')
+
+    // Under memory pressure no new socket is taken on
+    if (services.memory?.isOverloaded() === true) {
+      services.memory.noteRefused()
+      socket.emit(SOCKET_EVENTS.SSH_ERROR, MEMORY_REFUSED_MESSAGE)
+      socket.disconnect(true)
+      return
+    }
 
     // ServiceSocketAdapter sets up all handlers in its constructor
     const serviceAdapter = new ServiceSocketAdapter(socket, config, services, protocol)

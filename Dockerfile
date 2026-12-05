@@ -172,5 +172,7 @@ EXPOSE 2222
 # Use tini as init system for proper signal handling
 ENTRYPOINT ["/sbin/tini", "--"]
 
-# Start application
-CMD ["node", "dist/index.js"]
+# Start application. --expose-gc lets the memory backstop force a full
+# garbage collection when it refuses work with nothing left to shed
+# (app/services/memory-backstop.ts); without it a slower fallback is used.
+CMD ["node", "--expose-gc", "dist/index.js"]

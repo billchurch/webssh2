@@ -372,7 +372,7 @@ describe('SSHService', () => {
 
       expect(execResult.ok).toBe(true)
       if (execResult.ok) {
-        expect(execResult.value.stdout).toContain('file1.txt')
+        expect(execResult.value.stdout.toString()).toContain('file1.txt')
         expect(execResult.value.code).toBe(0)
       }
 

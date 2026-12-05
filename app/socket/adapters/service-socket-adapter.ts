@@ -43,6 +43,9 @@ import {
 } from './socket-event-guard.js'
 import { validatePromptResponse } from '../handlers/prompt-validator.js'
 import { getClientAddressResolver } from '../../utils/client-address.js'
+import { trackSocketOutput } from './socket-output-budget.js'
+import { registerOutputBacklogGuard } from './output-backlog-guard.js'
+import { registerSocketMemory } from './socket-memory.js'
 
 const debug = createNamespacedDebug('socket:service-adapter')
 
@@ -71,6 +74,7 @@ export class ServiceSocketAdapter {
   private readonly control: ServiceSocketControl
   private readonly sftp: ServiceSocketSftp
   private readonly prompt: ServiceSocketPrompt
+  private readonly leaveMemoryBackstop: () => void
 
   constructor(
     private readonly socket: Socket<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>,
@@ -98,6 +102,9 @@ export class ServiceSocketAdapter {
       logger: createAppStructuredLogger({ namespace: 'webssh2:socket', config })
     }
 
+    state.outputBudget = trackSocketOutput(this.context)
+    this.leaveMemoryBackstop = registerSocketMemory(this.context)
+
     this.prompt = new ServiceSocketPrompt(this.context)
     this.auth = new ServiceSocketAuthentication(this.context, this.prompt)
     this.terminal = new ServiceSocketTerminal(this.context)
@@ -116,6 +123,8 @@ export class ServiceSocketAdapter {
   }
 
   private setupEventHandlers(): void {
+    registerOutputBacklogGuard(this.context)
+
     this.socket.onAny((event: string, ...args: unknown[]) => {
       try {
         debug(`Received event '${event}' with args:`, describeInboundEvent(event, args))
@@ -174,11 +183,14 @@ export class ServiceSocketAdapter {
     })
 
     this.on(SOCKET_EVENTS.DISCONNECT, ignorePayload, () => {
-      this.control.handleDisconnect()
+      // SFTP first: it reads the connection and session ids that control clears
       if (this.protocol === 'ssh') {
         this.sftp.handleDisconnect()
       }
+      this.terminal.handleDisconnect()
+      this.control.handleDisconnect()
       this.prompt.handleDisconnect()
+      this.leaveMemoryBackstop()
     })
 
     this.on(SOCKET_EVENTS.PROMPT_RESPONSE, validatePromptResponse, async (response) => {

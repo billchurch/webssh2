@@ -23,8 +23,7 @@ export function makeReq(): TestReq {
         term: 'xterm'
       },
       usedBasicAuth: false,
-      authMethod: 'password',
-      headerOverride: undefined
+      authMethod: 'password'
     },
     sessionID: 'test-session-id'
   } as TestReq

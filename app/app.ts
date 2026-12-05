@@ -1,4 +1,5 @@
 import express, { type Application, type RequestHandler } from 'express'
+import type session from 'express-session'
 import type { Server as HttpServer } from 'node:http'
 import type { Server as IOServer } from 'socket.io'
 import { getConfig } from './config.js'
@@ -27,6 +28,7 @@ import { setHandlerThemingConfig } from './connectionHandler.js'
 import { setLoadedThemingForInjection } from './services/theming/index.js'
 import { cacheControlForAsset } from './utils/static-cache.js'
 import { isTrustProxyEnabled } from './config/trust-proxy.js'
+import { createConnectionAdmission } from './socket/adapters/connection-admission.js'
 
 const debug = createNamespacedDebug('app')
 
@@ -41,7 +43,12 @@ const STATIC_OPTIONS: Parameters<typeof express.static>[1] = {
   },
 }
 
-export function createAppAsync(appConfig: Config): {
+export interface CreateAppOptions {
+  /** Session store; defaults to a new in-memory store */
+  readonly sessionStore?: session.Store
+}
+
+export function createAppAsync(appConfig: Config, options: CreateAppOptions = {}): {
   app: Application
   sessionMiddleware: RequestHandler
 } {
@@ -55,7 +62,11 @@ export function createAppAsync(appConfig: Config): {
   }
   try {
     const clientPath = getClientPublicPath()
-    const { sessionMiddleware } = applyMiddleware(app, appConfig)
+    const { sessionMiddleware } = applyMiddleware(
+      app,
+      appConfig,
+      options.sessionStore === undefined ? {} : { sessionStore: options.sessionStore }
+    )
     const sshRoutes = createRoutes(appConfig)
     app.use('/ssh/assets', express.static(clientPath, STATIC_OPTIONS))
     app.use('/ssh', sshRoutes)
@@ -123,8 +134,17 @@ export async function initializeServerAsync(): Promise<{
     const cfgForIO = appConfig as unknown as {
       getCorsConfig: () => { origin: string[]; methods: string[]; credentials: boolean }
     }
+    const ioLogger = createAppStructuredLogger({ config: appConfig })
     const ioDeps = {
-      logger: createAppStructuredLogger({ config: appConfig }),
+      logger: ioLogger,
+      admission: createConnectionAdmission({
+        ledger: services.connections,
+        http: appConfig.http,
+        logger: ioLogger,
+        preLoginRoom: () => services.preLogin?.hasRoom() ?? true,
+        preLoginMakeRoom: () => services.preLogin?.makeRoom() ?? false
+      }),
+      preLogin: services.preLogin,
       tokenSecret: appConfig.session.secret,
       ...(appConfig.session.sessionTimeout === undefined
         ? {}

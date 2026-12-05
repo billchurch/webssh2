@@ -26,8 +26,7 @@ function sessionReq(term: string | undefined): TestReq {
   req.session = {
     sshCredentials: { host: TEST_SSH.HOST, port: TEST_SSH.PORT, term },
     usedBasicAuth: false,
-    authMethod: 'POST',
-    headerOverride: undefined
+    authMethod: 'POST'
   } as TestReq['session']
   return req
 }

@@ -37,11 +37,11 @@ export function createTelnetRoutes(config: Config): Router {
     const expressReq = req as unknown as ExpressRequest
     debug('GET / - Telnet root route accessed')
 
-    processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
     await handleConnection(
       expressReq,
       res,
-      { connectionMode: 'full', protocol: 'telnet' }
+      { connectionMode: 'full', protocol: 'telnet', headerOverride }
     )
   }))
 
@@ -68,7 +68,7 @@ export function createTelnetRoutes(config: Config): Router {
     const host = typeof hostParam === 'string' ? hostParam : undefined
     debug(`GET /host/${host ?? 'unknown'} - Telnet host-locked route`)
 
-    processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
 
     const portParam = expressReq.query['port']
     const parsedPort = typeof portParam === 'string' && portParam !== ''
@@ -84,6 +84,7 @@ export function createTelnetRoutes(config: Config): Router {
         connectionMode: 'host-locked',
         ...(host === undefined ? {} : { lockedHost: host, host }),
         lockedPort,
+        headerOverride,
       }
     )
   }))
@@ -98,7 +99,7 @@ export function createTelnetRoutes(config: Config): Router {
     const body = expressReq.body as Record<string, unknown> | undefined
     const host = typeof body?.['host'] === 'string' ? body['host'] : undefined
 
-    processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
     await handleConnection(
       expressReq,
       res,
@@ -106,6 +107,7 @@ export function createTelnetRoutes(config: Config): Router {
         protocol: 'telnet',
         connectionMode: 'full',
         ...(host === undefined ? {} : { host }),
+        headerOverride,
       }
     )
   }))
@@ -119,7 +121,7 @@ export function createTelnetRoutes(config: Config): Router {
     const host = typeof hostParam === 'string' ? hostParam : undefined
     debug(`POST /host/${host ?? 'unknown'} - Telnet SSO form with host`)
 
-    processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
     await handleConnection(
       expressReq,
       res,
@@ -127,6 +129,7 @@ export function createTelnetRoutes(config: Config): Router {
         protocol: 'telnet',
         connectionMode: 'host-locked',
         ...(host === undefined ? {} : { lockedHost: host, host }),
+        headerOverride,
       }
     )
   }))

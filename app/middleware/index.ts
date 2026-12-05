@@ -2,6 +2,7 @@
 // Central exports and orchestration for middleware
 
 import type { Application, RequestHandler } from 'express'
+import type session from 'express-session'
 import { createSecurityHeadersMiddleware } from '../security-headers.js'
 import { createSessionMiddleware } from './session.middleware.js'
 import { createBodyParserMiddleware } from './body-parser.middleware.js'
@@ -21,11 +22,13 @@ export { createCSRFMiddleware, createPostOriginGuards } from './csrf.middleware.
  * Apply all middleware to the Express application
  * @param app - Express application instance
  * @param config - Application configuration
+ * @param options - `sessionStore` replaces the default in-memory store
  * @returns Object containing references to key middleware
  */
 export function applyMiddleware(
   app: Application,
-  config: Config
+  config: Config,
+  options: { sessionStore?: session.Store } = {}
 ): {
   sessionMiddleware: RequestHandler
 } {
@@ -33,7 +36,9 @@ export function applyMiddleware(
   app.use(createSecurityHeadersMiddleware(config))
   
   // Session management
-  const sessionMiddleware = createSessionMiddleware(config)
+  const sessionMiddleware = options.sessionStore === undefined
+    ? createSessionMiddleware(config)
+    : createSessionMiddleware(config, options.sessionStore)
   app.use(sessionMiddleware)
   
   // Body parsing

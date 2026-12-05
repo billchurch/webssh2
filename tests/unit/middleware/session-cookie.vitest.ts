@@ -32,9 +32,13 @@ function sessionCookie(res: request.Response): string {
 }
 
 describe('session cookie attributes', () => {
-  it('sets an explicit SameSite=Lax and HttpOnly on GET /ssh', async () => {
-    // A query option is stored in the session, so the response sets the cookie.
-    const res = await request(buildApp()).get('/ssh?header=probe')
+  it('sets an explicit SameSite=Lax and HttpOnly on a same-origin credential POST', async () => {
+    // Credentials are stored in the session, so the response sets the cookie.
+    // (Query options such as ?header= are never stored, ADR 0007.)
+    const res = await request(buildApp())
+      .post('/ssh/')
+      .type('form')
+      .send({ username: TEST_USERNAME, password: TEST_PASSWORD, host: 'ssh.example.internal' })
     expect(res.status).toBe(200)
     const cookie = sessionCookie(res)
     expect(cookie).toMatch(/;\s*SameSite=Lax/i)

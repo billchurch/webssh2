@@ -144,13 +144,9 @@ username=john&password=secret123&port=2222
 | `sshterm` | string | Terminal type | No (default: xterm-256color) |
 | `header.name` | string | Custom header text | No |
 | `header.background` | string | Header background color | No |
-
-> Note: the server still accepts the legacy `allowreplay`, `mrhsession` and
-> `readyTimeout` POST fields (and the other `replay*` recording fields) and
-> stores them in the session, but nothing reads them, so they change nothing.
-> Credential replay is controlled by `options.allowReplay` only (see
-> [Credential Replay](../configuration/CONFIG-JSON.md#credential-replay-optionsallowreplay)),
-> and the connection timeout by `ssh.readyTimeout` (`WEBSSH2_SSH_READY_TIMEOUT`).
+| `allowreplay` | boolean | Ignored: replay is set by [`options.allowReplay`](../configuration/CONFIG-JSON.md#credential-replay-optionsallowreplay) | No |
+| `mrhsession` | string | Ignored and not stored | No |
+| `readyTimeout` | number | Ignored: the timeout is `ssh.readyTimeout` | No |
 
 > Note: the legacy `header.color` POST field was removed in
 > [issue #102](https://github.com/billchurch/webssh2_client/issues/102).

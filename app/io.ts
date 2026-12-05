@@ -2,14 +2,21 @@ import type { Server as HttpServer } from 'node:http'
 import type { RequestHandler } from 'express'
 import { Server as SocketIOServer } from 'socket.io'
 import { createAppStructuredLogger, createNamespacedDebug } from './logger.js'
-import { DEFAULTS, TELNET_DEFAULTS } from './constants/index.js'
+import { CONNECTION_LIMITS, DEFAULTS, TELNET_DEFAULTS } from './constants/index.js'
 import type { Config } from './types/config.js'
 import type { StructuredLogger } from './logging/structured-logger.js'
 import {
   createHandshakeOriginCheck,
   createHandshakeTokenCheck,
+  type AllowRequest,
   type HandshakeTokenDeps
 } from './socket/adapters/handshake-origin.js'
+import {
+  CONNECTIONS_REFUSED_MESSAGE,
+  type ConnectionAdmission
+} from './socket/adapters/connection-admission.js'
+import type { PreLoginLimit } from './services/pre-login-limit.js'
+import { createWebSocketEngine, type WebSocketEngine } from './socket/adapters/websocket-engine.js'
 
 const debug = createNamespacedDebug('app')
 
@@ -20,6 +27,62 @@ export interface SocketIODeps {
   readonly tokenSecret?: string
   /** Signed token lifetime on an empty session; defaults to the default session timeout. */
   readonly tokenMaxAgeMs?: number
+  /** Connection limits, shared by the SSH and telnet servers; none without it */
+  readonly admission?: ConnectionAdmission
+  /** The smaller message limit before login; none without it */
+  readonly preLogin?: PreLoginLimit | undefined
+}
+
+/**
+ * The origin check, then the connection limits: both refuse a handshake
+ * (403) before engine.io creates a connection.
+ */
+function composeAllowRequest(originCheck: AllowRequest, admission: ConnectionAdmission | undefined): AllowRequest {
+  if (admission === undefined) {
+    return originCheck
+  }
+  return (req, callback) => {
+    originCheck(req, (error, success) => {
+      if (!success) {
+        callback(error, false)
+        return
+      }
+      if (admission.check(req)) {
+        callback(null, true)
+        return
+      }
+      callback(CONNECTIONS_REFUSED_MESSAGE, false)
+    })
+  }
+}
+
+/**
+ * The server-wide message size: the pre-login limit when there is one, so
+ * every new transport (an upgrade probe included) starts there
+ */
+function bufferSizeOption(deps: SocketIODeps): { maxHttpBufferSize?: number } {
+  return deps.preLogin === undefined ? {} : { maxHttpBufferSize: deps.preLogin.serverMaxHttpBufferSize() }
+}
+
+/**
+ * Engine.IO's WebSocket server: closed WebSockets are destroyed after a
+ * short wait, and one message may arrive in a bounded number of TCP reads
+ * (the pre-login number until a login raises it)
+ */
+function wsEngineOption(deps: SocketIODeps): { wsEngine: WebSocketEngine } {
+  return {
+    wsEngine: createWebSocketEngine(
+      deps.preLogin === undefined
+        ? CONNECTION_LIMITS.MAX_MESSAGE_CHUNKS
+        : CONNECTION_LIMITS.PRE_LOGIN_MAX_MESSAGE_CHUNKS
+    )
+  }
+}
+
+/** Connection limits and the pre-login message limit on this server's connections */
+function attachConnectionGuards(io: SocketIOServer, deps: SocketIODeps): void {
+  deps.admission?.attach(io.engine)
+  deps.preLogin?.attach(io.engine)
 }
 
 function resolveTokenDeps(deps: SocketIODeps, logger: StructuredLogger): HandshakeTokenDeps {
@@ -60,8 +123,11 @@ export function configureSocketIO(
     pingInterval: DEFAULTS.IO_PING_INTERVAL_MS,
     cors,
     // cors covers polling responses only; every handshake's Origin is checked
-    allowRequest: createHandshakeOriginCheck(cors.origin, { logger }),
+    allowRequest: composeAllowRequest(createHandshakeOriginCheck(cors.origin, { logger }), deps.admission),
+    ...bufferSizeOption(deps),
+    ...wsEngineOption(deps),
   })
+  attachConnectionGuards(io, deps)
 
   useSessionAndHandshakeCheck(io, sessionMiddleware, cors.origin, resolveTokenDeps(deps, logger))
 
@@ -90,7 +156,9 @@ export function configureTelnetNamespace(
     path: TELNET_DEFAULTS.IO_PATH,
     pingTimeout: DEFAULTS.IO_PING_TIMEOUT_MS,
     pingInterval: DEFAULTS.IO_PING_INTERVAL_MS,
-    allowRequest: createHandshakeOriginCheck(origins, { logger }),
+    allowRequest: composeAllowRequest(createHandshakeOriginCheck(origins, { logger }), deps.admission),
+    ...bufferSizeOption(deps),
+    ...wsEngineOption(deps),
   }
 
   const options = config.getCorsConfig === undefined
@@ -98,6 +166,7 @@ export function configureTelnetNamespace(
     : { ...baseOptions, cors: config.getCorsConfig() }
 
   const telnetIo = new SocketIOServer(server, options)
+  attachConnectionGuards(telnetIo, deps)
 
   const tokenDeps = resolveTokenDeps(
     {

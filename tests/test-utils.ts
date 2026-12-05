@@ -26,6 +26,7 @@ import { DEFAULTS, DEFAULT_AUTH_METHODS } from '../app/constants/index.js'
 import type { Result } from '../app/types/result.js'
 import { ok, err, isErr } from '../app/utils/result.js'
 import { createAuthMethod } from '../app/types/branded.js'
+import { createResourceBudgets } from '../app/services/resource-budget.js'
 import {
   parseCredentials,
   parseSshTarget,
@@ -131,6 +132,7 @@ export function createMockServices(options: {
   mockStream.setWindow = vi.fn()
 
   return {
+    budgets: createResourceBudgets({}),
     auth: {
       authenticate: vi.fn(() => Promise.resolve(
         authSucceeds
@@ -176,7 +178,7 @@ export function createMockServices(options: {
           execStream.stderr.emit('data', Buffer.from('ERR:warn'))
           execStream.emit('close', 0, null)
         })
-        return Promise.resolve({ ok: true, value: { stdout: '', stderr: '', code: 0 } })
+        return Promise.resolve({ ok: true, value: { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), code: 0 } })
       }),
       disconnect: vi.fn(() => Promise.resolve({ ok: true, value: undefined })),
       getConnectionStatus: vi.fn(() => ({ ok: true, value: null }))

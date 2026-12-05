@@ -28,6 +28,7 @@ import { resolveAllowedTarget } from '../../ssh/hostname-resolver.js'
 import { randomUUID } from 'node:crypto'
 import { Socket as NetSocket } from 'node:net'
 import debug from 'debug'
+import { TELNET_DEFAULTS } from '../../constants/core.js'
 
 const logger = debug('webssh2:services:telnet')
 
@@ -190,6 +191,11 @@ export class TelnetServiceImpl implements TelnetProtocolService {
       return Promise.resolve(err(new Error('Connection not found')))
     }
 
+    // One shell per connection: a second would stack another data handler
+    if (connection.negotiator !== undefined) {
+      return Promise.resolve(err(new Error('Shell already open on this connection')))
+    }
+
     const negotiator = new TelnetNegotiator(options.term ?? 'xterm-256color')
     negotiator.setWindowSize(options.cols ?? 80, options.rows ?? 24)
     connection.negotiator = negotiator
@@ -254,7 +260,7 @@ export class TelnetServiceImpl implements TelnetProtocolService {
     // Send proactive option offers (WILL TERMINAL-TYPE, WILL NAWS)
     const offers = negotiator.buildProactiveOffers()
     for (const offer of offers) {
-      socket.write(offer)
+      writeNegotiation(socket, offer)
     }
 
     // Resume the socket now that we have data listeners attached
@@ -278,7 +284,7 @@ export class TelnetServiceImpl implements TelnetProtocolService {
     }
 
     negotiator.setWindowSize(cols, rows)
-    connection.socket.write(negotiator.encodeNaws(cols, rows))
+    writeNegotiation(connection.socket, negotiator.encodeNaws(cols, rows))
     return ok(undefined)
   }
 
@@ -384,6 +390,23 @@ export class TelnetServiceImpl implements TelnetProtocolService {
 // ── Module-level helpers ─────────────────────────────────────────────
 
 /**
+ * Send a negotiation message (reply, offer, window size) unless the peer
+ * already has a backlog it is not reading; such messages are dropped then,
+ * since a peer that reads nothing cannot act on them.
+ */
+export function canQueueNegotiation(pendingBytes: number, limit: number): boolean {
+  return pendingBytes < limit
+}
+
+function writeNegotiation(socket: NetSocket, message: Buffer): void {
+  if (!canQueueNegotiation(socket.writableLength, TELNET_DEFAULTS.MAX_PENDING_NEGOTIATION_BYTES)) {
+    logger('Peer is not reading; dropping a %d-byte negotiation message', message.length)
+    return
+  }
+  socket.write(message)
+}
+
+/**
  * Check if authenticator has completed (authenticated or pass-through).
  */
 function isAuthComplete(auth: TelnetAuthenticator): boolean {
@@ -406,12 +429,13 @@ function createSocketDataHandler(
   shellStream: ShellDuplex,
   socket: NetSocket,
 ): (data: Buffer) => void {
-  return (data: Buffer): void => {
+  const handle = (data: Buffer): void => {
     connection.lastActivity = Date.now()
     const { cleanData, responses } = negotiator.processInbound(data)
 
-    for (const response of responses) {
-      socket.write(response)
+    // One write for all of a packet's replies, not one per request
+    if (responses.length > 0) {
+      writeNegotiation(socket, responses.length === 1 ? responses[0] as Buffer : Buffer.concat(responses))
     }
 
     if (cleanData.length === 0) {
@@ -430,5 +454,15 @@ function createSocketDataHandler(
     }
 
     shellStream.pushData(cleanData)
+  }
+
+  // A failure here ends this connection, never the process
+  return (data: Buffer): void => {
+    try {
+      handle(data)
+    } catch (error) {
+      logger('Telnet data handling failed; closing the connection: %O', error)
+      socket.destroy()
+    }
   }
 }

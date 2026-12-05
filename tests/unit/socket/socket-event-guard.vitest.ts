@@ -2,6 +2,7 @@
 // Boundary guard for inbound socket events and the credential-safe debug hook (#579)
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { createResourceBudgets } from '../../../app/services/resource-budget.js'
 import { EventEmitter } from 'node:events'
 import { format } from 'node:util'
 import createDebug from 'debug'
@@ -11,8 +12,11 @@ import {
   registerGuardedListener,
   summarizePayload
 } from '../../../app/socket/adapters/socket-event-guard.js'
-import type { AdapterContext } from '../../../app/socket/adapters/service-socket-shared.js'
-import { ServiceSocketTerminal } from '../../../app/socket/adapters/service-socket-terminal.js'
+import type { AdapterContext, SSH2Stream } from '../../../app/socket/adapters/service-socket-shared.js'
+import {
+  ServiceSocketTerminal,
+  attachShellInput
+} from '../../../app/socket/adapters/service-socket-terminal.js'
 import { createMockSocket, createMockIO, createMockConfig } from '../socket-v2-test-utils.js'
 import { createMockServices } from '../../test-utils.js'
 import { TEST_PASSWORDS, TEST_SSH, TEST_USERNAME } from '../../test-constants.js'
@@ -39,8 +43,8 @@ const createFakeContext = (): FakeContext => {
   const context = {
     socket,
     config: {},
-    services: {},
-    state: { sessionId: null, connectionId: null, shellStream: null, initialTermSettings: {} },
+    services: { budgets: createResourceBudgets({}) },
+    state: { sessionId: null, connectionId: null, shellStream: null, clientIp: null, initialTermSettings: {} },
     protocol: 'ssh',
     debug: vi.fn(),
     logger
@@ -318,9 +322,12 @@ describe('ServiceSocketTerminal input guards', () => {
     const { context } = createFakeContext()
     const write = vi.fn()
     const resize = vi.fn(() => ({ ok: true, value: undefined }))
-    context.state.shellStream = { write } as unknown as AdapterContext['state']['shellStream']
+    const stream = { write, writableLength: 0 } as unknown as SSH2Stream
+    context.state.shellStream = stream
+    attachShellInput(context, stream, () => 0)
     context.state.sessionId = 'session-1' as AdapterContext['state']['sessionId']
     ;(context as { services: unknown }).services = {
+      budgets: createResourceBudgets({}),
       terminal: { getTerminal: () => ({ ok: true, value: { id: 't' } }), resize }
     }
     return { terminal: new ServiceSocketTerminal(context), write, resize }

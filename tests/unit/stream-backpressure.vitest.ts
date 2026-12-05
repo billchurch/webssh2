@@ -2,6 +2,7 @@
 // Unit tests for stream backpressure configuration and data flow behavior
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createResourceBudgets } from '../../app/services/resource-budget.js'
 import { EventEmitter } from 'node:events'
 import { createCompleteDefaultConfig } from '../../app/config/default-config.js'
 import {
@@ -99,6 +100,7 @@ function createMockContext(
       }
     },
     services: {
+      budgets: createResourceBudgets({}),
       terminal: {
         create: vi.fn(),
         getTerminal: vi.fn(),

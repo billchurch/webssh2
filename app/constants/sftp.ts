@@ -32,6 +32,9 @@ export const SFTP_DEFAULTS = {
   /** Maximum concurrent transfers per session */
   MAX_CONCURRENT_TRANSFERS: 2,
 
+  /** SFTP requests one socket may have running at once */
+  MAX_CONCURRENT_OPERATIONS: 8,
+
   /** Operation timeout in milliseconds */
   TIMEOUT: 30_000,
 
@@ -71,8 +74,28 @@ export const SFTP_LIMITS = {
   /** Maximum entries to return from directory listing */
   MAX_DIRECTORY_ENTRIES: 10_000,
 
+  /**
+   * Most bytes of reply one listing keeps: each entry's name and full path
+   * as JSON plus a fixed cost for its other fields. Past it the listing
+   * stops and is flagged truncated
+   */
+  MAX_DIRECTORY_BYTES: 8 * 1024 * 1024,
+
   /** Maximum concurrent SFTP sessions per SSH connection */
   MAX_SESSIONS_PER_CONNECTION: 1,
+
+  /**
+   * Most data a download reads ahead of what the client has taken (reads in
+   * flight plus chunks waiting to be sent), per download. With the default
+   * 32 KB chunk this allows the full DOWNLOAD_CONCURRENCY of 32 reads.
+   */
+  DOWNLOAD_READ_AHEAD_BYTES: 4 * 1024 * 1024,
+
+  /** Most output kept from one shell-backend command (ls, stat, echo ~) */
+  MAX_SHELL_COMMAND_OUTPUT_BYTES: 8 * 1024 * 1024,
+
+  /** Most error output kept from one shell-backend command */
+  MAX_SHELL_COMMAND_STDERR_BYTES: 64 * 1024,
 } as const
 
 // =============================================================================

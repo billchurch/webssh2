@@ -177,6 +177,7 @@ The SFTP feature behavior is controlled by server configuration. Administrators 
 | `maxFileSize` | Maximum file size for transfers | 100 MB |
 | `chunkSize` | Transfer chunk size | 32 KB |
 | `maxConcurrentTransfers` | Max simultaneous transfers | 2 |
+| `maxConcurrentOperations` | Max SFTP requests running at once per socket | 8 |
 | `allowedPaths` | Restrict access to specific paths | All paths |
 | `blockedExtensions` | Block specific file extensions | None |
 

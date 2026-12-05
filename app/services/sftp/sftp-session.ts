@@ -14,6 +14,12 @@ import type { SftpFileEntry, SftpFileType } from '../../types/contracts/v1/sftp.
 import { ok, err } from '../../utils/result.js'
 import { SFTP_DEFAULTS, SFTP_LIMITS } from '../../constants/sftp.js'
 import debug from 'debug'
+import {
+  ListingBusyError,
+  readDirectoryBounded,
+  type BoundedListing,
+  type ListingBudget
+} from './bounded-readdir.js'
 
 const logger = debug('webssh2:services:sftp:session')
 
@@ -21,7 +27,7 @@ const logger = debug('webssh2:services:sftp:session')
  * SFTP session error
  */
 export interface SftpSessionError {
-  readonly code: 'SESSION_ERROR' | 'NOT_FOUND' | 'PERMISSION_DENIED' | 'TIMEOUT' | 'OPERATION_FAILED'
+  readonly code: 'SESSION_ERROR' | 'NOT_FOUND' | 'PERMISSION_DENIED' | 'TIMEOUT' | 'OPERATION_FAILED' | 'BUSY'
   readonly message: string
   readonly path?: string | undefined
   readonly originalError?: Error | undefined
@@ -108,6 +114,17 @@ export interface OpenSessionOptions {
  */
 export interface ListDirectoryOptions {
   readonly showHidden?: boolean
+  /** Process-wide budget the entries kept count against while the listing is read */
+  readonly budget?: ListingBudget
+}
+
+/** A directory listing, as bounded as it was read */
+export interface DirectoryListing {
+  readonly entries: SftpFileEntry[]
+  /** The listing stopped at a bound before the end of the directory */
+  readonly truncated: boolean
+  /** Entries left out because their name was longer than any file system allows */
+  readonly omitted: number
 }
 
 /**
@@ -226,23 +243,38 @@ export class SftpSessionManager {
     session: SftpSession,
     path: string,
     options?: ListDirectoryOptions
-  ): Promise<Result<SftpFileEntry[], SftpSessionError>> {
+  ): Promise<Result<DirectoryListing, SftpSessionError>> {
     const showHidden = options?.showHidden ?? false
 
-    return wrapSftpOperation<SSH2FileEntry[], SftpFileEntry[]>({
+    return wrapSftpOperation<BoundedListing, DirectoryListing>({
       session,
       timeout: this.timeout,
       timeoutMessage: 'Directory listing timeout',
       failureMessage: 'Failed to list directory',
       path,
-      execute: (callback) => session.sftp.readdir(path, callback),
-      onSuccess: (list) => {
-        const limitedList = list.slice(0, SFTP_LIMITS.MAX_DIRECTORY_ENTRIES)
-        const filteredList = showHidden
-          ? limitedList
-          : limitedList.filter(entry => !entry.filename.startsWith('.'))
-        const entries = filteredList.map(entry => transformFileEntry(entry, path))
-        return ok(entries)
+      execute: (callback) => {
+        readDirectoryBounded(
+          session.sftp,
+          path,
+          {
+            maxEntries: SFTP_LIMITS.MAX_DIRECTORY_ENTRIES,
+            maxBytes: SFTP_LIMITS.MAX_DIRECTORY_BYTES,
+            maxNameLength: SFTP_LIMITS.MAX_FILENAME_LENGTH,
+            deadline: Date.now() + this.timeout,
+            ...(options?.budget === undefined ? {} : { budget: options.budget })
+          },
+          callback
+        )
+      },
+      onSuccess: (listing) => {
+        const kept = showHidden
+          ? listing.entries
+          : listing.entries.filter(entry => !entry.filename.startsWith('.'))
+        return ok({
+          entries: kept.map(entry => transformFileEntry(entry, path)),
+          truncated: listing.truncated,
+          omitted: listing.omitted
+        })
       }
     })
   }
@@ -391,6 +423,9 @@ export class SftpSessionManager {
  * Map ssh2 error to our error type
  */
 function mapSftpError(error: Error, path?: string): SftpSessionError {
+  if (error instanceof ListingBusyError) {
+    return { code: 'BUSY', message: error.message, path, originalError: error }
+  }
   const message = error.message.toLowerCase()
 
   if (message.includes('no such file') || message.includes('not found')) {

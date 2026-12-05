@@ -67,6 +67,11 @@ export interface SftpConfig {
   chunkSize: number
   /** Maximum concurrent transfers per session */
   maxConcurrentTransfers: number
+  /**
+   * SFTP requests one socket may have running at once (listings, stat,
+   * mkdir, delete, upload chunks, download starts)
+   */
+  maxConcurrentOperations?: number
   /** Paths that are allowed for SFTP operations (null = allow all) */
   allowedPaths: string[] | null
   /** File extensions that are blocked from upload */
@@ -124,6 +129,59 @@ export interface SSHConfig {
   maxExecOutputBytes?: number
   outputRateLimitBytesPerSec?: number
   socketHighWaterMark?: number
+  /**
+   * Terminal input bytes a socket may have queued towards a peer that is not
+   * reading; past it the socket is disconnected
+   */
+  maxQueuedInputBytes?: number
+  /** Exec requests one socket may have running at once */
+  maxConcurrentExecs?: number
+  /**
+   * Process-wide: exec output, shell-backend command output and SFTP
+   * download read-ahead the gateway may hold at once
+   */
+  maxTotalExecOutputBytes?: number
+  /** Process-wide: terminal input queued towards peers across all sockets */
+  maxTotalQueuedInputBytes?: number
+  /** Process-wide: output queued for browsers across all sockets */
+  maxTotalQueuedOutputBytes?: number
+  /**
+   * Percent of the memory ceiling (V8 heap limit, or the cgroup limit when
+   * closer) at which new sockets and logins are refused and the sockets
+   * holding the most are shed
+   */
+  memoryHighWaterPercent?: number
+  /** Percent of the ceiling below which shedding stops */
+  memoryLowWaterPercent?: number
+  /**
+   * Open Socket.IO connections one client address (IPv6 /64, resolved with
+   * http.trustProxy) may hold; more are refused at the handshake
+   */
+  maxSocketsPerClient?: number
+  /** Open Socket.IO connections the gateway holds at most */
+  maxTotalSockets?: number
+  /**
+   * Largest inbound Socket.IO message a connection may send before it has
+   * logged in; past it the connection is closed
+   */
+  maxPreLoginMessageBytes?: number
+  /**
+   * Socket.IO connections that have not logged in, at most; 0 derives it
+   * from the memory limit
+   */
+  maxPreLoginSockets?: number
+  /**
+   * Logged-in sessions (SSH or telnet) at once; 0 derives it from the
+   * memory limit and sessionReserveBytes
+   */
+  maxSessions?: number
+  /** What one session is assumed to hold at worst, for the derived maxSessions */
+  sessionReserveBytes?: number
+  /**
+   * Logged-in sessions one client address may hold; 0 derives it as
+   * max(8, ceil(maxSessions / 8))
+   */
+  maxSessionsPerClient?: number
   /** SFTP file transfer configuration */
   sftp?: SftpConfig
   /** Host key verification configuration */

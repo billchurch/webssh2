@@ -6,7 +6,11 @@ import basicAuth from 'basic-auth'
 import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug, logCspViolation } from '../logger.js'
 import { createAuthMiddleware, createPostOriginGuards } from '../middleware/index.js'
-import { processAuthParameters, type AuthSession } from '../auth/auth-utils.js'
+import {
+  processAuthParameters,
+  type AuthSession,
+  type HeaderOverride
+} from '../auth/auth-utils.js'
 import { HTTP } from '../constants/index.js'
 import type { Config } from '../types/config.js'
 import { evaluateAuthMethodPolicy } from '../auth/auth-method-policy.js'
@@ -70,6 +74,15 @@ function updateSessionCredentials(
   debug('Updated session credentials with host/port/term from URL')
 }
 
+interface ServeClientOptions {
+  /** Host from the URL; locks the page to that host and port */
+  readonly hostOverride: string | undefined
+  /** false opens the login form instead of connecting on load */
+  readonly autoConnect?: false
+  /** This request's header override (never stored, ADR 0007) */
+  readonly headerOverride?: HeaderOverride | undefined
+}
+
 /**
  * Serve the client page for a GET /ssh/host target. A host in the URL locks
  * the page to that host and port.
@@ -78,9 +91,9 @@ async function serveSshClient(
   req: ExpressRequest,
   res: Response,
   target: SshTarget,
-  hostOverride: string | undefined,
-  autoConnect?: false
+  options: ServeClientOptions
 ): Promise<void> {
+  const { hostOverride, autoConnect, headerOverride } = options
   // 'host-locked' means the host/port are fixed from the URL and cannot be changed
   const isHostLocked = hostOverride !== undefined && hostOverride !== ''
   const connectionOptions = isHostLocked
@@ -88,11 +101,13 @@ async function serveSshClient(
         host: target.host,
         connectionMode: 'host-locked' as const,
         lockedHost: target.host,
-        lockedPort: target.port
+        lockedPort: target.port,
+        headerOverride
       }
     : {
         host: target.host,
-        connectionMode: 'full' as const
+        connectionMode: 'full' as const,
+        headerOverride
       }
 
   await handleConnection(
@@ -129,8 +144,12 @@ async function serveLoginForTarget(
   }
 
   // No credentials kept: env is ignored and cleared (#586)
-  processAuthParameters(routeRequest.query, req.session)
-  await serveSshClient(req, res, connectionResult.value, hostOverride, false)
+  const { headerOverride } = processAuthParameters(routeRequest.query, req.session)
+  await serveSshClient(req, res, connectionResult.value, {
+    hostOverride,
+    autoConnect: false,
+    headerOverride
+  })
 }
 
 /**
@@ -212,11 +231,11 @@ async function handleSshGetRoute(
   // Only a request carrying its own Basic Auth credentials may set env vars.
   // Credentials the auth middleware filled in from config.user do not count,
   // or an anonymous link could pre-seed env for the operator login (#586).
-  processAuthParameters(routeRequest.query, expressReq.session, {
+  const { headerOverride } = processAuthParameters(routeRequest.query, expressReq.session, {
     acceptEnv: basicAuth(req) !== undefined
   })
 
-  await serveSshClient(expressReq, res, connectionResult.value, hostOverride)
+  await serveSshClient(expressReq, res, connectionResult.value, { hostOverride, headerOverride })
 }
 
 /**
@@ -326,11 +345,12 @@ async function handlePostAuthRoute(
   const source = { ...expressReq.query, ...bodyWithHost }
   // processPostAuthRequest only succeeds when the body itself carries
   // username and password, so this request may set env vars (#586)
-  processAuthParameters(source, expressReq.session, { acceptEnv: true })
+  const { headerOverride } = processAuthParameters(source, expressReq.session, { acceptEnv: true })
 
   // Serve the client page
   await handleConnection(expressReq, res, {
-    host: authResult.value.connection.host
+    host: authResult.value.connection.host,
+    headerOverride
   })
 }
 
@@ -364,8 +384,8 @@ export function createRoutesV2(config: Config): Router {
     debug('GET / - Root route accessed')
 
     // No credentials on this request: env is ignored and cleared (#586)
-    processAuthParameters(expressReq.query, expressReq.session)
-    await handleConnection(expressReq, res)
+    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
+    await handleConnection(expressReq, res, { headerOverride })
   }))
 
   /**

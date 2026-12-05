@@ -12,8 +12,19 @@ import {
 } from '../../validation/ssh-target.js'
 import type { AuthenticateRequest } from '../../validation/socket/types.js'
 import type { CredentialSource } from '../../middleware/auth-processor.js'
-import type { SessionId, AuthMethodToken } from '../../types/branded.js'
-import { releaseSession, type AdapterContext } from './service-socket-shared.js'
+import { createConnectionId, type SessionId, type AuthMethodToken } from '../../types/branded.js'
+import {
+  budgetOwnerOf,
+  releaseSession,
+  releaseSessionSlot,
+  releaseSocketConnection,
+  closeConnection,
+  type AdapterContext
+} from './service-socket-shared.js'
+import { admitLogin, type LoginAdmission } from '../socket-budget.js'
+import { MEMORY_REFUSED_MESSAGE } from './socket-memory.js'
+import { checkSessionSlot, refuseForSessionLimit, takeSessionSlot } from './session-slot.js'
+
 import type { ServiceSocketPrompt } from './service-socket-prompt.js'
 import type { KeyboardInteractiveContext, KeyboardInteractiveHandler, TelnetConnectionConfig } from '../../services/interfaces.js'
 import { SOCKET_EVENTS } from '../../constants/socket-events.js'
@@ -40,12 +51,26 @@ import {
   type SocketSessionRequest,
   type SocketSessionWriteStage
 } from './socket-session-write.js'
+import {
+  SESSION_LOGIN_CLIENT_KEY,
+  SESSION_LOGIN_VERIFIED_KEY
+} from '../../middleware/session-store-policy.js'
 
 // Session writes made on the socket. They run twice per write (on the
 // socket's copy, then on the copy reloaded from the store), so they must be
 // idempotent.
-const clearAuthFailed = (session: SocketSessionData): void => {
+// After a successful login: clear authFailed and mark the session as
+// established, so the session store keeps it in the pool that floods of
+// unused sessions can't evict (see session-store-policy.ts). The client
+// address goes with it: one client's logins only ever evict its own.
+const markLoginSucceeded = (client: string | null) => (session: SocketSessionData): void => {
   Reflect.deleteProperty(session, 'authFailed')
+  Reflect.set(session, SESSION_LOGIN_VERIFIED_KEY, true)
+  if (client === null) {
+    Reflect.deleteProperty(session, SESSION_LOGIN_CLIENT_KEY)
+  } else {
+    Reflect.set(session, SESSION_LOGIN_CLIENT_KEY, client)
+  }
 }
 
 // Clear the credentials and set authFailed so the next HTTP request does
@@ -81,6 +106,9 @@ const toConnectedLogin = (login: SshLogin, source: CredentialSource): ConnectedL
 })
 
 export class ServiceSocketAuthentication {
+  /** One login at a time on this socket */
+  private loginInFlight = false
+
   constructor(
     private readonly context: AdapterContext,
     private readonly promptAdapter: ServiceSocketPrompt
@@ -319,6 +347,43 @@ export class ServiceSocketAuthentication {
     request: AuthenticateRequest,
     source: CredentialSource
   ): Promise<void> {
+    if (this.context.services.memory?.isOverloaded() === true) {
+      this.refuseLoginUnderMemoryPressure()
+      return
+    }
+    const admission = admitLogin({
+      loginInFlight: this.loginInFlight,
+      hasConnection: this.context.state.connectionId !== null
+    })
+    if (!admission.ok) {
+      this.refuseConcurrentLogin()
+      return
+    }
+    // Checked now so a login that cannot get a slot does not connect; the
+    // slot itself is taken only once the login succeeded
+    const slot = checkSessionSlot(this.context)
+    if (!slot.ok) {
+      refuseForSessionLimit(this.context, slot.error)
+      return
+    }
+
+    this.loginInFlight = true
+    try {
+      await this.runAuthentication(request, source, admission.value)
+    } finally {
+      this.loginInFlight = false
+      // A login that left no connection holds no slot
+      if (this.context.state.connectionId === null) {
+        releaseSessionSlot(this.context.state)
+      }
+    }
+  }
+
+  private async runAuthentication(
+    request: AuthenticateRequest,
+    source: CredentialSource,
+    admission: LoginAdmission
+  ): Promise<void> {
     let issuedSessionId: SessionId | null = null
     try {
       const { login } = request
@@ -328,6 +393,8 @@ export class ServiceSocketAuthentication {
       if (!this.prepareAuthCredentials(request)) {
         return
       }
+
+      this.closeReplacedConnection(admission)
 
       const authResult = await this.performAuthentication(login)
       if (authResult === null) {
@@ -340,16 +407,103 @@ export class ServiceSocketAuthentication {
         ? await this.connectTelnet(login, authResult.sessionId)
         : await this.connectSSH(request, authResult.sessionId)
 
-      if (connectionResult === null) {
-        releaseSession(this.context.services, authResult.sessionId)
-        return
-      }
-
-      this.finalizeAuthentication(toConnectedLogin(login, source), authResult.sessionId, connectionResult)
+      this.adoptConnection(toConnectedLogin(login, source), authResult.sessionId, connectionResult)
     } catch (error) {
       this.releaseIssuedSession(issuedSessionId)
       this.handleAuthenticationError(error)
     }
+  }
+
+  /**
+   * Make a new connection the socket's own, unless it failed (free its
+   * session) or the socket disconnected while it connected (close it).
+   */
+  private adoptConnection(
+    login: ConnectedLogin,
+    sessionId: SessionId,
+    connected: ConnectedTransport | null
+  ): void {
+    if (connected === null) {
+      releaseSession(this.context.services, sessionId)
+      return
+    }
+    if (this.context.state.socketClosed) {
+      this.discardLateConnection(connected.id, sessionId)
+      return
+    }
+    // Others may have taken the last slots while this login connected
+    const slot = takeSessionSlot(this.context)
+    if (!slot.ok) {
+      this.discardLateConnection(connected.id, sessionId)
+      refuseForSessionLimit(this.context, slot.error)
+      return
+    }
+    this.finalizeAuthentication(login, sessionId, connected)
+  }
+
+  /**
+   * Tell the budgets who this SSH connection works for, so the exec, SFTP
+   * and shell-backend holders the services open for it are weighed with
+   * this client's other holders
+   */
+  private recordBudgetOwner(connectionId: string): void {
+    if (this.context.protocol !== 'ssh') {
+      return
+    }
+    try {
+      const status = this.context.services.ssh.getConnectionStatus(createConnectionId(connectionId))
+      if (status.ok && status.value !== null) {
+        this.context.services.budgets.owners.set(status.value.client, budgetOwnerOf(this.context))
+      }
+    } catch (error) {
+      this.context.debug('Budget owner not recorded:', error)
+    }
+  }
+
+  /** One connection per socket: a new login ends the current one first */
+  private closeReplacedConnection(admission: LoginAdmission): void {
+    if (admission === 'replace') {
+      this.context.debug('New login on this socket; closing the current connection')
+      releaseSocketConnection(this.context)
+    }
+  }
+
+  /**
+   * A second login while one is still running is refused; the running one
+   * carries on. Nothing is sent to the client, whose first login answers.
+   */
+  /** Memory is above the high-water mark: no new login is taken on */
+  private refuseLoginUnderMemoryPressure(): void {
+    this.context.services.memory?.noteRefused()
+    emitSocketLog(this.context, 'warn', 'socket_limit', 'Login refused: memory limit reached', {
+      status: 'failure',
+      reason: 'Process memory above the high-water mark',
+      data: { limit: 'memory' }
+    })
+    this.context.socket.emit(SOCKET_EVENTS.AUTHENTICATION, {
+      action: 'auth_result',
+      success: false,
+      message: MEMORY_REFUSED_MESSAGE
+    })
+  }
+
+  private refuseConcurrentLogin(): void {
+    this.context.debug('Login refused: another login is in progress on this socket')
+    emitSocketLog(this.context, 'warn', 'socket_limit', 'Login refused: another login is in progress', {
+      status: 'failure',
+      reason: 'Login already in progress',
+      data: { limit: 'login_in_flight' }
+    })
+  }
+
+  /**
+   * The socket disconnected while this login was connecting: close the new
+   * connection instead of adopting it.
+   */
+  private discardLateConnection(connectionId: string, sessionId: SessionId): void {
+    this.context.debug('Socket closed during login; closing the new connection')
+    closeConnection(this.context, connectionId)
+    releaseSession(this.context.services, sessionId)
   }
 
   /**
@@ -560,6 +714,7 @@ export class ServiceSocketAuthentication {
     this.context.state.connectionId = connectionId
     this.context.state.sessionId = sessionId
     this.context.state.username = authCredentials.username
+    this.recordBudgetOwner(connectionId)
     // Replaces any earlier login's replay state: a password never outlives
     // the connection it was entered for
     this.context.state.replayCredential = buildReplayCredential({
@@ -569,11 +724,11 @@ export class ServiceSocketAuthentication {
       connectionId
     })
 
-    // Clear authFailed flag on successful authentication. Always written:
+    // Clear authFailed and mark the session established on success. Always written:
     // the socket's copy may predate an authFailed another socket stored.
     const req = this.context.socket.request as SocketSessionRequest
     if (req.session !== undefined) {
-      void writeSocketSession(req, clearAuthFailed, {
+      void writeSocketSession(req, markLoginSucceeded(this.context.state.clientIp), {
         onError: (stage, error) => {
           this.logSessionWriteError('clear_auth_failed', stage, error)
         }
@@ -759,6 +914,9 @@ export class ServiceSocketAuthentication {
     // Offer replay only when this connection has a password it may send
     const replayOffered = config.options.allowReplay &&
       isReplayOffered(this.context.state.replayCredential)
+
+    // Logged in: pastes and uploads may use the server's full message size
+    this.context.services.preLogin?.lift(socket.conn)
 
     socket.emit(SOCKET_EVENTS.AUTHENTICATION, {
       action: 'auth_result',

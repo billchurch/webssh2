@@ -110,6 +110,20 @@ export const ENV_VAR_MAPPING: Record<string, EnvVarMap> = {
   WEBSSH2_SSH_MAX_EXEC_OUTPUT_BYTES: { path: 'ssh.maxExecOutputBytes', type: 'number' },
   WEBSSH2_SSH_OUTPUT_RATE_LIMIT_BYTES_PER_SEC: { path: 'ssh.outputRateLimitBytesPerSec', type: 'number' },
   WEBSSH2_SSH_SOCKET_HIGH_WATER_MARK: { path: 'ssh.socketHighWaterMark', type: 'number' },
+  WEBSSH2_SSH_MAX_QUEUED_INPUT_BYTES: { path: 'ssh.maxQueuedInputBytes', type: 'number' },
+  WEBSSH2_SSH_MAX_CONCURRENT_EXECS: { path: 'ssh.maxConcurrentExecs', type: 'number' },
+  WEBSSH2_SSH_MAX_TOTAL_EXEC_OUTPUT_BYTES: { path: 'ssh.maxTotalExecOutputBytes', type: 'number' },
+  WEBSSH2_SSH_MAX_TOTAL_QUEUED_INPUT_BYTES: { path: 'ssh.maxTotalQueuedInputBytes', type: 'number' },
+  WEBSSH2_SSH_MAX_TOTAL_QUEUED_OUTPUT_BYTES: { path: 'ssh.maxTotalQueuedOutputBytes', type: 'number' },
+  WEBSSH2_SSH_MEMORY_HIGH_WATER_PERCENT: { path: 'ssh.memoryHighWaterPercent', type: 'number' },
+  WEBSSH2_SSH_MEMORY_LOW_WATER_PERCENT: { path: 'ssh.memoryLowWaterPercent', type: 'number' },
+  WEBSSH2_SSH_MAX_SOCKETS_PER_CLIENT: { path: 'ssh.maxSocketsPerClient', type: 'number' },
+  WEBSSH2_SSH_MAX_TOTAL_SOCKETS: { path: 'ssh.maxTotalSockets', type: 'number' },
+  WEBSSH2_SSH_MAX_PRE_LOGIN_MESSAGE_BYTES: { path: 'ssh.maxPreLoginMessageBytes', type: 'number' },
+  WEBSSH2_SSH_MAX_PRE_LOGIN_SOCKETS: { path: 'ssh.maxPreLoginSockets', type: 'number' },
+  WEBSSH2_SSH_MAX_SESSIONS: { path: 'ssh.maxSessions', type: 'number' },
+  WEBSSH2_SSH_SESSION_RESERVE_BYTES: { path: 'ssh.sessionReserveBytes', type: 'number' },
+  WEBSSH2_SSH_MAX_SESSIONS_PER_CLIENT: { path: 'ssh.maxSessionsPerClient', type: 'number' },
   WEBSSH2_HEADER_TEXT: { path: 'header.text', type: 'string' },
   WEBSSH2_HEADER_BACKGROUND: { path: 'header.background', type: 'string' },
   WEBSSH2_OPTIONS_CHALLENGE_BUTTON: { path: 'options.challengeButton', type: 'boolean' },
@@ -220,6 +234,10 @@ export const ENV_VAR_MAPPING: Record<string, EnvVarMap> = {
   WEBSSH2_SSH_SFTP_CHUNK_SIZE: { path: 'ssh.sftp.chunkSize', type: 'number' },
   WEBSSH2_SSH_SFTP_MAX_CONCURRENT_TRANSFERS: {
     path: 'ssh.sftp.maxConcurrentTransfers',
+    type: 'number'
+  },
+  WEBSSH2_SSH_SFTP_MAX_CONCURRENT_OPERATIONS: {
+    path: 'ssh.sftp.maxConcurrentOperations',
     type: 'number'
   },
   WEBSSH2_SSH_SFTP_ALLOWED_PATHS: { path: 'ssh.sftp.allowedPaths', type: 'array' },

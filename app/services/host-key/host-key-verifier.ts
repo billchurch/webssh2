@@ -16,6 +16,12 @@ export interface CreateHostKeyVerifierOptions {
   port: number
   log: (...args: unknown[]) => void
   timeout?: number
+  /**
+   * Aborted when the SSH connection ends (close, error or connect timeout).
+   * A pending client prompt is then dropped without calling `verify`, which
+   * ssh2 must never receive after its connection is gone.
+   */
+  signal?: AbortSignal
 }
 
 /**
@@ -99,6 +105,34 @@ export function extractAlgorithm(keyBuffer: Buffer): string {
 }
 
 /**
+ * Wrap ssh2's verify callback so it runs at most once, never after the
+ * connection's signal has aborted, and never throws into a timer or socket
+ * listener (an uncaught throw there would end the process).
+ */
+export function guardVerifyCallback(
+  verify: (valid: boolean) => void,
+  log: (...args: unknown[]) => void,
+  signal?: AbortSignal
+): (valid: boolean) => void {
+  let called = false
+  return (valid: boolean): void => {
+    if (called) {
+      return
+    }
+    called = true
+    if (signal?.aborted === true) {
+      log('Host key verification answered after the connection ended; ignored')
+      return
+    }
+    try {
+      verify(valid)
+    } catch (error) {
+      log('Host key verify callback failed:', error instanceof Error ? error.message : 'unknown error')
+    }
+  }
+}
+
+/**
  * Create a hostVerifier callback for SSH2 Client.connect().
  *
  * Decision tree:
@@ -126,9 +160,11 @@ export function createHostKeyVerifier(
     port,
     log,
     timeout = DEFAULT_TIMEOUT,
+    signal,
   } = options
 
-  return (key: Buffer, verify: (valid: boolean) => void): void => {
+  return (key: Buffer, rawVerify: (valid: boolean) => void): void => {
+    const verify = guardVerifyCallback(rawVerify, log, signal)
     // Step 1: Feature disabled
     if (!hostKeyService.isEnabled) {
       verify(true)
@@ -184,7 +220,7 @@ export function createHostKeyVerifier(
     // Step 3: Client store lookup
     if (hostKeyService.clientStoreEnabled) {
       awaitClientVerification({
-        socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify,
+        socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify, signal,
       })
       return
     }
@@ -221,7 +257,7 @@ export function createHostKeyVerifier(
     // action === 'prompt'
     log('Unknown key action: prompt')
     awaitClientVerification({
-      socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify,
+      socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify, signal,
     })
   }
 }
@@ -236,6 +272,7 @@ interface ClientVerificationOptions {
   log: (...args: unknown[]) => void
   timeout: number
   verify: (valid: boolean) => void
+  signal: AbortSignal | undefined
 }
 
 /**
@@ -243,7 +280,13 @@ interface ClientVerificationOptions {
  * with a configurable timeout.
  */
 function awaitClientVerification(options: ClientVerificationOptions): void {
-  const { socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify } = options
+  const {
+    socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify, signal,
+  } = options
+  if (signal?.aborted === true) {
+    log('Connection ended before the host key prompt')
+    return
+  }
   const verifyPayload: HostKeyVerifyPayload = {
     host,
     port,
@@ -256,6 +299,14 @@ function awaitClientVerification(options: ClientVerificationOptions): void {
     clearTimeout(timer)
     socket.removeListener(SOCKET_EVENTS.HOSTKEY_VERIFY_RESPONSE, handler)
     socket.removeListener('disconnect', onDisconnect)
+    signal?.removeEventListener('abort', onAbort)
+  }
+
+  // The SSH connection ended while the prompt was open: drop the prompt and
+  // never answer ssh2
+  const onAbort = (): void => {
+    log('Connection ended during host key verification')
+    cleanup()
   }
 
   const handler = (response: unknown): void => {
@@ -302,12 +353,12 @@ function awaitClientVerification(options: ClientVerificationOptions): void {
 
   const timer = setTimeout(() => {
     log('Host key verification timed out')
-    socket.removeListener(SOCKET_EVENTS.HOSTKEY_VERIFY_RESPONSE, handler)
-    socket.removeListener('disconnect', onDisconnect)
+    cleanup()
     verify(false)
   }, timeout)
 
   socket.once(SOCKET_EVENTS.HOSTKEY_VERIFY_RESPONSE, handler)
   socket.once('disconnect', onDisconnect)
+  signal?.addEventListener('abort', onAbort, { once: true })
   socket.emit(SOCKET_EVENTS.HOSTKEY_VERIFY, verifyPayload)
 }

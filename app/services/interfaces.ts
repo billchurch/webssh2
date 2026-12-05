@@ -9,6 +9,11 @@ import type { SshLogin } from '../validation/ssh-target.js'
 import type { Config } from '../types/config.js'
 import type { Client as SSH2Client } from 'ssh2'
 import type { NegotiatedAlgorithmSet } from './ssh/algorithm-audit.js'
+import type { ResourceBudgets } from './resource-budget.js'
+import type { MemoryBackstop } from './memory-backstop.js'
+import type { ConnectionLedger } from './connection-limits.js'
+import type { PreLoginLimit } from './pre-login-limit.js'
+import type { SessionSlots } from './session-capacity.js'
 import type { Socket as SocketIoSocket } from 'socket.io'
 import type { Duplex } from 'node:stream'
 import type { FileService } from './sftp/file-service.js'
@@ -156,8 +161,9 @@ export interface Terminal {
  * Execution result
  */
 export interface ExecResult {
-  stdout: string
-  stderr: string
+  /** The bytes the command printed, undecoded */
+  stdout: Buffer
+  stderr: Buffer
   code: number
 }
 
@@ -368,6 +374,16 @@ export interface TelnetProtocolService {
  * Collection of all services
  */
 export interface Services {
+  /** Process-wide memory budgets shared by every socket and service */
+  budgets: ResourceBudgets
+  /** Process-level memory backstop; absent where nothing should be shed */
+  memory?: MemoryBackstop
+  /** Open Socket.IO connections per client and in total */
+  connections: ConnectionLedger
+  /** The smaller inbound message limit until a socket logs in */
+  preLogin?: PreLoginLimit
+  /** Slots for logged-in sessions; a login needs one */
+  sessionSlots?: SessionSlots
   auth: AuthService
   ssh: SSHService
   terminal: TerminalService

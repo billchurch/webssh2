@@ -371,6 +371,14 @@ The timeout is passed as the `timeout` option to `createHostKeyVerifier()`. It c
 
 **Important**: If the client sends a response after the timeout has already fired, the response is silently ignored because the listener has been removed (via `socket.removeListener`). The SSH connection will have already been refused.
 
+**When the connection ends first:** the SSH connection has its own
+`ssh.readyTimeout` (20 seconds by default), which can expire while the
+prompt is still open; the connection can also close or fail for other
+reasons. The pending prompt is then dropped: its timer and listeners are
+removed and the server never answers the SSH library for that connection.
+A response or disconnect that arrives later is ignored. Every answer to the
+SSH library is given at most once.
+
 ## Client Implementation Notes
 
 ### Handling Each Event

@@ -180,6 +180,10 @@ export interface SftpDirectoryResponse {
   readonly path: string
   /** Directory entries */
   readonly entries: readonly SftpFileEntry[]
+  /** True when the server stopped the listing at a size limit */
+  readonly truncated?: boolean
+  /** Entries left out because their name was too long to be a real file name */
+  readonly omitted?: number
   /** Error message if failed */
   readonly error?: string
 }

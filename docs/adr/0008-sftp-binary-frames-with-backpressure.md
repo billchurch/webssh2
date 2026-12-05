@@ -14,3 +14,9 @@ downloads that died on ping timeouts.
 This is an accepted limit, and the
 [transport docs](../configuration/CONFIG-JSON.md#websocket-transport-configuration-optionstransport)
 say so.
+
+**Update (2026-12-04):** superseded in part. Downloads now wait on the same
+queued-output measure as the terminal, which covers both transports: the
+WebSocket's buffered bytes plus the Engine.IO packets a polling client has
+not fetched. Over polling, a client that stops polling now stops the
+download.

@@ -213,7 +213,7 @@ describe('credential replay', () => {
 
     const stream = await openShell(client, h.services)
     expect(await requestReplay(client)).toBeUndefined()
-    expect(stream.write).toHaveBeenCalledWith(`${TEST_PASSWORD}\n`)
+    expect(stream.write).toHaveBeenCalledWith(Buffer.from(`${TEST_PASSWORD}\n`))
   })
 
   it('types a password the visitor sent on the socket into the shell', async () => {
@@ -231,7 +231,7 @@ describe('credential replay', () => {
 
     const stream = await openShell(client, h.services)
     expect(await requestReplay(client)).toBeUndefined()
-    expect(stream.write).toHaveBeenCalledWith(`${TEST_PASSWORD}\n`)
+    expect(stream.write).toHaveBeenCalledWith(Buffer.from(`${TEST_PASSWORD}\n`))
   })
 
   it('refuses to replay server-configured credentials to an anonymous visitor', async () => {
@@ -277,7 +277,7 @@ describe('credential replay', () => {
 
     const stream = await openShell(client, h.services)
     expect(await requestReplay(client)).toBeUndefined()
-    expect(stream.write).toHaveBeenCalledWith(`${TEST_PASSWORD}\n`)
+    expect(stream.write).toHaveBeenCalledWith(Buffer.from(`${TEST_PASSWORD}\n`))
   })
 
   it('does not replay the previous password after re-authenticating with a key', async () => {

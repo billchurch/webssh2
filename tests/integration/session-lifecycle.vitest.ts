@@ -9,8 +9,9 @@ import { createAppAsync } from '../../app/app.js'
 import { createDefaultConfig } from '../../app/config/config-processor.js'
 import { createSessionMiddleware } from '../../app/middleware/session.middleware.js'
 import { EphemeralSessionStore } from '../../app/middleware/ephemeral-session-store.js'
-import { DEFAULTS } from '../../app/constants/index.js'
+import { DEFAULTS, SESSION_STORE_LIMITS } from '../../app/constants/index.js'
 import { TEST_SESSION_SECRET_VALID } from '@tests/test-constants.js'
+import { TEST_PASSWORD, TEST_SSH, TEST_USERNAME } from '../test-constants.js'
 import type { Config } from '../../app/types/config.js'
 
 const SESSION_COOKIE = DEFAULTS.SESSION_COOKIE_NAME
@@ -149,9 +150,18 @@ describe('application routes and session persistence', () => {
     expect(sessionCookie(res)).toBeDefined()
   })
 
-  it('persists query options for /ssh/', async () => {
+  it('applies header query options to the page without storing a session (ADR 0007)', async () => {
     const res = await request(sshApp()).get('/ssh/?header=hello').expect(200)
-    expect(sessionCookie(res)).toBeDefined()
+    expect(sessionCookie(res)).toBeUndefined()
+    expect(res.text).toContain('"text":"hello"')
+  })
+
+  it.each([
+    '/ssh/?allowreplay=true&mrhsession=abc&sessionid=1&userhash=h&readyTimeout=3000',
+    '/ssh/?header=x&headerBackground=red&env=FOO:bar',
+  ])('issues no session cookie for an anonymous GET carrying only options: %s', async (path) => {
+    const res = await request(sshApp()).get(path).expect(200)
+    expect(sessionCookie(res)).toBeUndefined()
   })
 
   it('issues no session cookie for an anonymous telnet GET', async () => {
@@ -159,8 +169,39 @@ describe('application routes and session persistence', () => {
     expect(sessionCookie(res)).toBeUndefined()
   })
 
-  it('persists query options for telnet routes', async () => {
+  it('applies header options on telnet routes without storing a session', async () => {
     const res = await request(telnetApp()).get('/telnet/host/localhost?header=hello').expect(200)
-    expect(sessionCookie(res)).toBeDefined()
+    expect(sessionCookie(res)).toBeUndefined()
+    expect(res.text).toContain('"text":"hello"')
   })
 })
+
+describe('anonymous credential POST flood', () => {
+  const FLOOD = 1100
+  // Just under the body parser's 100 kB default when sent as JSON
+  const LARGE_FIELD = 'A'.repeat(95_000)
+
+  it('keeps the store bounded in count and size and stores no unused fields', async () => {
+    const store = new EphemeralSessionStore({ cleanupIntervalMs: 0 })
+    const { app } = createAppAsync(buildConfig(), { sessionStore: store })
+
+    for (let i = 0; i < FLOOD; i++) {
+      await request(app)
+        .post(`/ssh/host/${TEST_SSH.HOST}`)
+        .send({
+          username: TEST_USERNAME,
+          password: TEST_PASSWORD,
+          mrhsession: LARGE_FIELD,
+          sessionusername: 'u'.repeat(1000),
+        })
+        .expect(200)
+    }
+
+    const stats = store.stats()
+    expect(stats.established.count).toBe(0)
+    expect(stats.provisional.count).toBe(SESSION_STORE_LIMITS.MAX_PROVISIONAL_SESSIONS)
+    // Each stored session holds the credentials and target only: well under 1 kB
+    expect(stats.provisional.bytes).toBeLessThan(stats.provisional.count * 1024)
+  }, 60_000)
+})
+
