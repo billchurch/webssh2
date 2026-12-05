@@ -73,8 +73,8 @@ private peers, and a `security_posture` warning says so once.
 - **Exec output** reaches the client as binary data, not a string.
 - **Name lookups** use c-ares first, with per-client limits and a 10 s
   deadline; `/etc/hosts` is read first, and short names and `localhost` use
-  the system resolver. See the `dns` settings in
-  [CONFIG-JSON.md](../configuration/CONFIG-JSON.md).
+  the system resolver. See
+  [Name Resolution Limits](../configuration/CONFIG-JSON.md#name-resolution-limits-dns).
 - **Boolean environment variables** accept `true/false`, `1/0`, `yes/no`
   and `on/off` in any case; any other value is ignored with a warning
   instead of silently meaning `false`.
