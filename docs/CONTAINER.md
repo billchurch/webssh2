@@ -20,7 +20,8 @@ All commands must execute from this extracted root so the npm scripts resolve co
 ## Recommended Install Flow
 
 1. Download the release asset and corresponding `.sha256` checksum.
-2. Verify the checksum before extraction.
+2. Verify the checksum before extraction, and the tarball's build provenance
+   ([Verifying releases](./security/verifying-releases.md#release-tarball)).
 3. Extract the tarball into your build context.
 4. Install production dependencies for the target platform.
    ```bash
