@@ -20,6 +20,13 @@ rebuild guard expects `renovate[bot]` as the actor, so after a person merges
 a digest PR the rebuild runs from `workflow_dispatch` until the workflow is
 adjusted.
 
+**Update ([#689](https://github.com/billchurch/webssh2/issues/689)):** that
+manual dispatch runs from `main` only and goes through the same checks as the
+automatic path (signed commit, digest-only diff, strict `BASE_IMAGE` pattern,
+defer window), against the head of `main`; only the bot-actor check and the
+`ALLOW_AUTO_REBUILD` kill switch are skipped. The jobs that push images run
+in the protected `release` environment.
+
 So the semver tags move when the base is patched; only `sha-<commit>` tags
 never move. Image publishing uses three concurrency groups (main, release,
 rebuild), so a queued release run can't be cancelled by another lane.
