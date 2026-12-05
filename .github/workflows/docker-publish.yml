@@ -133,6 +133,8 @@ jobs:
 
       # A dispatch moves `latest` only when asked explicitly, and only for the
       # newest published release: anything else fails before a build.
+      # "Newest" is the release GitHub flags as Latest (release-please sets it);
+      # if none is flagged, the guard fails closed.
       - name: Decide whether a dispatch may move latest
         id: latest
         env:
@@ -190,6 +192,7 @@ jobs:
           DOCKERHUB_USER: ${{ secrets.DOCKER_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKER_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "$DOCKERHUB_USER" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
             echo '::error::DOCKER_USERNAME and DOCKER_TOKEN secrets are required' >&2
             exit 1

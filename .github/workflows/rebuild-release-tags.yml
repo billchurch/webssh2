@@ -38,7 +38,8 @@ jobs:
       release_sha: ${{ steps.release.outputs.sha }}
     # NOTE: workflow_dispatch bypasses only the bot-actor checks and the
     # ALLOW_AUTO_REBUILD kill switch, so operators keep a manual rebuild path
-    # (base digest PRs are merged by a person since #688). It runs from main
+    # (base digest PRs are merged by a person since
+    # https://github.com/billchurch/webssh2/issues/688). It runs from main
     # only, and every other check below (signed commit, digest-only diff,
     # strict BASE_IMAGE pattern, defer window) applies to it unchanged, at the
     # head of main. The publishing jobs also sit behind the `release`
