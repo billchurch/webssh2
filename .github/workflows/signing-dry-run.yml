@@ -1,0 +1,179 @@
+name: signing-dry-run
+
+# TEMPORARY (issue 691): exercises the signing and attestation steps added to
+# docker-publish, rebuild-release-tags and release-please against a throwaway
+# local registry and tarball, then runs the documented verification commands.
+# Removed before merge.
+
+on:
+  push:
+    branches:
+      - issue-691-ci-sign-release-images-and-publish-prove
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      IMAGE_NAME: localhost:5000/webssh2-dry-run
+      ISSUER: https://token.actions.githubusercontent.com
+      # The same shape as the documented identity, for this workflow and ref.
+      DRY_RUN_IDENTITY: '^https://github\.com/billchurch/webssh2/\.github/workflows/signing-dry-run\.yml@refs/heads/issue-691-ci-sign-release-images-and-publish-prove$'
+      # The documented production identity: must NOT accept this dry run.
+      IMAGE_IDENTITY: '^https://github\.com/billchurch/webssh2/\.github/workflows/(docker-publish|rebuild-release-tags)\.yml@refs/(heads/main|tags/webssh2-server-v[0-9]+\.[0-9]+\.[0-9]+)$'
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        with:
+          driver-opts: network=host
+
+      # The attest action needs an auth challenge from the registry and
+      # credentials in the docker config (login-action leaves them there in
+      # the publish jobs), so the local registry runs with basic auth.
+      - name: Start a local registry with basic auth
+        run: |
+          set -euo pipefail
+          command -v htpasswd >/dev/null || sudo apt-get install -y -q apache2-utils
+          mkdir -p "$RUNNER_TEMP/auth"
+          PASS=$(openssl rand -hex 16)
+          htpasswd -Bbn dry-run "$PASS" > "$RUNNER_TEMP/auth/htpasswd"
+          docker run -d --name registry -p 5000:5000 \
+            -v "$RUNNER_TEMP/auth:/auth:ro" \
+            -e REGISTRY_AUTH=htpasswd \
+            -e REGISTRY_AUTH_HTPASSWD_REALM=dry-run \
+            -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
+            registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:5000/v2/ && break
+            sleep 1
+          done
+          echo "$PASS" | docker login localhost:5000 --username dry-run --password-stdin
+
+      - name: Build and push a throwaway multi-arch index
+        run: |
+          set -euo pipefail
+          mkdir ctx
+          echo "dry run ${GITHUB_SHA}" > ctx/hello.txt
+          printf 'FROM scratch\nCOPY hello.txt /\n' > ctx/Dockerfile
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --tag "${IMAGE_NAME}:dry-run" --push ctx
+          DIGEST=$(docker buildx imagetools inspect "${IMAGE_NAME}:dry-run" --format '{{.Manifest.Digest}}')
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest ${DIGEST}"; exit 1; }
+          echo "${IMAGE_NAME}@${DIGEST}"
+
+      - name: Check out the signing action (as in the publish jobs)
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      - name: Sign and attest (the publish jobs' action)
+        uses: ./.github/actions/sign-image
+        with:
+          image: ${{ env.IMAGE_NAME }}
+          tag: dry-run
+
+      # For the verify steps below.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Build a throwaway tarball
+        id: artifact
+        run: |
+          set -eu
+          mkdir -p release-artifacts payload
+          echo "dry run ${GITHUB_SHA}" > payload/README
+          tar -czf release-artifacts/webssh2-0.0.0-dry-run.tar.gz -C payload .
+          echo "tarball=release-artifacts/webssh2-0.0.0-dry-run.tar.gz" >> "$GITHUB_OUTPUT"
+
+      - name: Attest tarball (as in upload-assets)
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.artifact.outputs.tarball }}
+
+      - name: Name the bundle (as in upload-assets)
+        env:
+          TARBALL: ${{ steps.artifact.outputs.tarball }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" "${TARBALL}.sigstore.json"
+
+      - name: Verify image with the documented commands
+        run: |
+          set -euo pipefail
+          IMAGE="${IMAGE_NAME}:dry-run"
+          echo '::group::cosign verify'
+          cosign verify \
+            --certificate-identity-regexp "$DRY_RUN_IDENTITY" \
+            --certificate-oidc-issuer "$ISSUER" \
+            "$IMAGE"
+          echo '::endgroup::'
+          echo '::group::gh attestation verify (GitHub store)'
+          gh attestation verify "oci://${IMAGE}" \
+            --repo billchurch/webssh2 \
+            --cert-identity-regex "$DRY_RUN_IDENTITY" \
+            --cert-oidc-issuer "$ISSUER"
+          echo '::endgroup::'
+          echo '::group::gh attestation verify --bundle-from-oci'
+          gh attestation verify "oci://${IMAGE}" \
+            --repo billchurch/webssh2 \
+            --bundle-from-oci \
+            --cert-identity-regex "$DRY_RUN_IDENTITY" \
+            --cert-oidc-issuer "$ISSUER"
+          echo '::endgroup::'
+
+      - name: The production identity rejects this signer
+        run: |
+          set -uo pipefail
+          IMAGE="${IMAGE_NAME}:dry-run"
+          if cosign verify --certificate-identity-regexp "$IMAGE_IDENTITY" \
+              --certificate-oidc-issuer "$ISSUER" "$IMAGE"; then
+            echo '::error::cosign accepted a signer outside the documented identity'; exit 1
+          fi
+          if gh attestation verify "oci://${IMAGE}" --repo billchurch/webssh2 \
+              --cert-identity-regex "$IMAGE_IDENTITY" --cert-oidc-issuer "$ISSUER"; then
+            echo '::error::gh accepted a signer outside the documented identity'; exit 1
+          fi
+          echo 'Both verifiers rejected the dry-run signer under the production identity.'
+
+      - name: Verify tarball with the documented commands
+        env:
+          ASSET: ${{ steps.artifact.outputs.tarball }}
+          TARBALL_IDENTITY: https://github.com/billchurch/webssh2/.github/workflows/signing-dry-run.yml@refs/heads/issue-691-ci-sign-release-images-and-publish-prove
+        run: |
+          set -euo pipefail
+          echo '::group::gh attestation verify (GitHub store)'
+          gh attestation verify "$ASSET" \
+            --repo billchurch/webssh2 \
+            --cert-identity "$TARBALL_IDENTITY" \
+            --cert-oidc-issuer "$ISSUER"
+          echo '::endgroup::'
+          echo '::group::gh attestation verify --bundle'
+          gh attestation verify "$ASSET" \
+            --repo billchurch/webssh2 \
+            --bundle "${ASSET}.sigstore.json" \
+            --cert-identity "$TARBALL_IDENTITY" \
+            --cert-oidc-issuer "$ISSUER"
+          echo '::endgroup::'
+          echo '::group::cosign verify-blob-attestation'
+          cosign verify-blob-attestation \
+            --bundle "${ASSET}.sigstore.json" \
+            --new-bundle-format \
+            --type slsaprovenance1 \
+            --certificate-identity "$TARBALL_IDENTITY" \
+            --certificate-oidc-issuer "$ISSUER" \
+            "$ASSET"
+          echo '::endgroup::'
+          echo '::group::a tampered tarball fails'
+          echo tampered >> "$ASSET"
+          if gh attestation verify "$ASSET" --repo billchurch/webssh2 \
+              --bundle "${ASSET}.sigstore.json" \
+              --cert-identity "$TARBALL_IDENTITY" --cert-oidc-issuer "$ISSUER"; then
+            echo '::error::a modified tarball verified'; exit 1
+          fi
+          echo '::endgroup::'
