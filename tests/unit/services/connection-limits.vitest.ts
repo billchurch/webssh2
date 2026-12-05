@@ -168,7 +168,12 @@ describe('a peer that looks like a proxy, with http.trustProxy unset', () => {
     ]) {
       expect(isLocalOrPrivateAddress(address)).toBe(true)
     }
-    for (const address of [TEST_NETWORK.FORWARDED_IP, `::ffff:${TEST_NETWORK.FORWARDED_IP}`, TEST_IPS.DOCUMENTATION_V6, 'nonsense']) {
+    for (const address of [
+      TEST_NETWORK.FORWARDED_IP,
+      `::ffff:${TEST_NETWORK.FORWARDED_IP}`,
+      TEST_IPS.DOCUMENTATION_V6,
+      'nonsense'
+    ]) {
       expect(isLocalOrPrivateAddress(address)).toBe(false)
     }
   })
