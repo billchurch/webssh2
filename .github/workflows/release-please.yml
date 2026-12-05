@@ -14,7 +14,7 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
-    # RELEASE_APP_PRIVATE_KEY is a secret of the protected `release`
+    # RELEASE_APP_PRIVATE_KEY is a secret of the `release`
     # environment, so this job (which mints the App token) runs in it.
     environment: release
     permissions:
@@ -79,8 +79,6 @@ jobs:
   upload-assets:
     needs: [release-please, build-artifact]
     runs-on: ubuntu-latest
-    # Writes to the published release: gated like the image publish.
-    environment: release
     permissions:
       contents: write
     steps:

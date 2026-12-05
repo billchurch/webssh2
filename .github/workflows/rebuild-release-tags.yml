@@ -39,11 +39,11 @@ jobs:
     # NOTE: workflow_dispatch bypasses only the bot-actor checks and the
     # ALLOW_AUTO_REBUILD kill switch, so operators keep a manual rebuild path
     # (base digest PRs are merged by a person since
-    # https://github.com/billchurch/webssh2/issues/688). It runs from main
-    # only, and every other check below (signed commit, digest-only diff,
-    # strict BASE_IMAGE pattern, defer window) applies to it unchanged, at the
-    # head of main. The publishing jobs also sit behind the `release`
-    # environment.
+    # https://github.com/billchurch/webssh2/issues/688). A dispatch from any
+    # ref but main fails, and every other check below (signed commit,
+    # digest-only diff, strict BASE_IMAGE pattern, defer window) applies to it
+    # unchanged, at the head of main. The publishing jobs also run in the
+    # `release` environment.
     if: >-
       (
         github.event_name == 'workflow_run' &&
@@ -54,11 +54,16 @@ jobs:
         github.event.workflow_run.actor.login == 'renovate[bot]' &&
         vars.ALLOW_AUTO_REBUILD == 'true'
       ) ||
-      (
-        github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/main'
-      )
+      github.event_name == 'workflow_dispatch'
     steps:
+      - name: Require main for a manual dispatch
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::workflow_dispatch is allowed only from main (got ${GITHUB_REF})"
+            exit 1
+          fi
+
       - id: ctx
         name: Resolve triggering commit SHA
         run: |
@@ -202,7 +207,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     needs: guard
     if: needs.guard.outputs.proceed == 'true'
-    # DOCKER_TOKEN is a secret of the protected `release` environment.
+    # DOCKER_TOKEN is a secret of the `release` environment.
     environment: release
     timeout-minutes: 45
     permissions:
@@ -250,6 +255,11 @@ jobs:
       - name: Overlay new BASE_IMAGE digest onto release-src Dockerfile
         working-directory: release-src
         run: |
+          set -euo pipefail
+          # Re-check the strict pattern here, before the value reaches sed.
+          if [[ ! "$NEW_DIGEST" =~ ^node:22-alpine@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::BASE_IMAGE does not match strict pattern: ${NEW_DIGEST}"; exit 1
+          fi
           sed -i "s|^ARG BASE_IMAGE=.*|ARG BASE_IMAGE=${NEW_DIGEST}|" Dockerfile
           grep -E '^ARG BASE_IMAGE=' Dockerfile
 

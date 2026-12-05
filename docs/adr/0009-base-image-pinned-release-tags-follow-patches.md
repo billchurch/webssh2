@@ -25,7 +25,7 @@ manual dispatch runs from `main` only and goes through the same checks as the
 automatic path (signed commit, digest-only diff, strict `BASE_IMAGE` pattern,
 defer window), against the head of `main`; only the bot-actor check and the
 `ALLOW_AUTO_REBUILD` kill switch are skipped. The jobs that push images run
-in the protected `release` environment.
+in the `release` environment.
 
 So the semver tags move when the base is patched; only `sha-<commit>` tags
 never move. Image publishing uses three concurrency groups (main, release,

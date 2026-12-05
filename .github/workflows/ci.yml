@@ -100,7 +100,7 @@ jobs:
       cancel-in-progress: true
     permissions:
       contents: read
-    # The publishing token (DOCKER_TOKEN) lives in the protected `release`
+    # The publishing token (DOCKER_TOKEN) lives in the `release`
     # environment and never reaches PR jobs. The login below only raises the
     # anonymous pull rate limit, so it uses an optional pull-only token and is
     # skipped when that secret is not set.
