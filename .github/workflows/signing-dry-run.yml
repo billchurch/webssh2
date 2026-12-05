@@ -38,6 +38,12 @@ jobs:
         with:
           driver-opts: network=host
 
+      # The attest action reads registry credentials from the docker config,
+      # as login-action leaves them in the publish jobs. The local registry
+      # has no auth, so any login succeeds.
+      - name: Log in to the local registry
+        run: echo dry-run | docker login localhost:5000 --username dry-run --password-stdin
+
       - name: Build and push a throwaway multi-arch index
         id: digests
         run: |
