@@ -1,38 +1,37 @@
 // app/auth/providers/basic-auth.provider.ts
-// Basic authentication provider implementation
+// Basic authentication provider: a view of the session's stored Basic Auth login
 
 import type { IncomingMessage } from 'node:http'
-import { createNamespacedDebug } from '../../logger.js'
+import type { SshLogin, SshTargetDefaults } from '../../validation/ssh-target.js'
+import { DEFAULTS } from '../../constants/index.js'
 import type { Config } from '../../types/config.js'
-import type { SshLogin } from '../../validation/ssh-target.js'
-import { parseStoredLogin } from './stored-login.js'
-import type { AuthSession } from '../auth-utils.js'
+import { resolveAuth } from '../auth-session.js'
+import { readAuthState } from '../auth-session-adapter.js'
 import type { AuthProvider, AuthMethod } from './auth-provider.interface.js'
 
-const debug = createNamespacedDebug('auth:basic')
+type SessionRequest = IncomingMessage & { session?: unknown }
 
-type ExtendedRequest = IncomingMessage & {
-  session?: AuthSession
-  res?: unknown
+const FALLBACK_TARGET_DEFAULTS: SshTargetDefaults = {
+  ssh: { port: DEFAULTS.SSH_PORT, term: DEFAULTS.SSH_TERM }
 }
 
 /**
- * Basic Auth Provider - extracts credentials from session (set by routes)
- * Handles HTTP Basic Authentication flow
+ * The session's stored Basic Auth login, read through the auth session
+ * adapter. The socket's login choice is {@link resolveAuth}; this view is
+ * kept for callers that only ask whether a Basic Auth login is stored.
  */
 export class BasicAuthProvider implements AuthProvider {
   constructor(
-    private readonly req: ExtendedRequest,
-    private readonly config: Config
+    private readonly req: SessionRequest,
+    private readonly config?: Config
   ) {}
 
   getCredentials(): SshLogin | null {
-    const session = this.req.session
-    if (session?.usedBasicAuth !== true || session.sshCredentials == null) {
+    if (this.config === undefined) {
       return null
     }
-
-    return parseStoredLogin(session.sshCredentials, this.config)
+    const resolution = resolveAuth(readAuthState(this.req.session, this.config), this.config)
+    return resolution.method === 'basicAuth' ? resolution.login : null
   }
 
   getAuthMethod(): AuthMethod {
@@ -40,12 +39,7 @@ export class BasicAuthProvider implements AuthProvider {
   }
 
   isAuthenticated(): boolean {
-    const session = this.req.session
-    debug(
-      `isAuthenticated() check: usedBasicAuth=${session?.usedBasicAuth}, hasCredentials=${Boolean(session?.sshCredentials)}`
-    )
-    const result = Boolean(session?.usedBasicAuth === true && session.sshCredentials != null)
-    debug(`isAuthenticated() result: ${result}`)
-    return result
+    const state = readAuthState(this.req.session, this.config ?? FALLBACK_TARGET_DEFAULTS)
+    return state.login?.method === 'basicAuth'
   }
 }

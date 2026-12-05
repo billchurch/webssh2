@@ -97,6 +97,41 @@ const reloadSession = async (
   }
 }
 
+/**
+ * Reload the request's session from the store, so a change is applied to
+ * the store's copy instead of a stale one. `request.session` is replaced by
+ * the fresh copy. False when it could not be reloaded (reported through
+ * `deps.onError`, with `missing` for a session the store does not hold); the
+ * request keeps its own copy then.
+ */
+export async function reloadRequestSession(
+  request: SocketSessionRequest,
+  deps: SocketSessionWriteDeps
+): Promise<boolean> {
+  const current = request.session
+  return current !== undefined && (await reloadSession(current, deps))
+}
+
+/**
+ * Save the request's session to the store. Store errors go to
+ * `deps.onError` as `save`; the returned promise always resolves.
+ */
+export async function saveRequestSession(
+  request: SocketSessionRequest,
+  deps: SocketSessionWriteDeps
+): Promise<void> {
+  const current = request.session
+  const save = current === undefined ? null : getCallbackMethod(current, 'save')
+  if (current === undefined || save === null) {
+    return
+  }
+  try {
+    await callSessionMethod(current, save)
+  } catch (error) {
+    reportError(deps, 'save', error)
+  }
+}
+
 const persist = async (
   request: SocketSessionRequest,
   mutate: SocketSessionMutation,
@@ -113,17 +148,7 @@ const persist = async (
     return
   }
   mutate(fresh)
-
-  const save = getCallbackMethod(fresh, 'save')
-  if (save === null) {
-    return
-  }
-
-  try {
-    await callSessionMethod(fresh, save)
-  } catch (error) {
-    reportError(deps, 'save', error)
-  }
+  await saveRequestSession(request, deps)
 }
 
 /**

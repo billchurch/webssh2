@@ -4,12 +4,13 @@
 
 import { describe, it, expect } from 'vitest'
 import {
+  basicAuthReceivedEvent,
   processAuthentication,
-  createSessionData,
   extractConfigCredentials,
   hasConfigCredentials
 } from '../../../app/middleware/auth-processor.js'
-import { parseStoredLogin } from '../../../app/auth/providers/stored-login.js'
+import { applyAuthEvent, readAuthState } from '../../../app/auth/auth-session-adapter.js'
+import { hasUsableCredential } from '../../../app/auth/auth-method-policy.js'
 import { createDefaultConfig } from '../../../app/config/config-processor.js'
 import type { Config } from '../../../app/types/config.js'
 import {
@@ -44,17 +45,30 @@ function createTestConfig(options: ConfigOptions = {}): Config {
 }
 
 /**
- * What BasicAuthProvider.getCredentials() does: parse the stored session
- * credentials, flattened here for the assertions
+ * Read stored Basic Auth credentials back through the auth session adapter,
+ * as the socket does: a login needs a target and a password or private key.
+ * Flattened here for the assertions.
  */
 function storedLogin(
   stored: Record<string, unknown>,
   config: Config = createTestConfig()
 ): Record<string, unknown> | null {
-  const login = parseStoredLogin(stored, config)
-  return login === null
-    ? null
-    : { ...login.credentials, host: login.target.host, port: login.target.port }
+  const { login } = readAuthState({ usedBasicAuth: true, sshCredentials: stored }, config)
+  const target = login?.target ?? null
+  if (login === null || target === null || !hasUsableCredential(login.credentials)) {
+    return null
+  }
+  return { ...login.credentials, host: target.host, port: target.port }
+}
+
+/** The session the auth middleware writes for an accepted login */
+function createSessionData(
+  authResult: Parameters<typeof basicAuthReceivedEvent>[0],
+  config: Config
+): Record<string, unknown> {
+  const session: Record<string, unknown> = {}
+  applyAuthEvent(session, basicAuthReceivedEvent(authResult, config), config)
+  return session
 }
 
 function processAuthAndCreateSession(config: Config): {

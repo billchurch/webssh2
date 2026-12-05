@@ -51,7 +51,7 @@ export function applyMiddleware(
   }
   
   // Cookie management
-  app.use(createCookieMiddleware())
+  app.use(createCookieMiddleware(config))
   
   return { sessionMiddleware }
 }

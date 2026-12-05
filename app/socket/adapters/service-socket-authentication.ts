@@ -46,40 +46,32 @@ import type { SSHConnectionError } from '../../services/ssh/connection-handlers.
 import type { NegotiatedAlgorithmSet } from '../../services/ssh/algorithm-audit.js'
 import { buildConnectionInfo } from '../../services/ssh/connection-info.js'
 import { buildReplayCredential, isReplayOffered } from './replay-credential.js'
-import {
-  writeSocketSession,
-  type SocketSessionData,
-  type SocketSessionRequest,
-  type SocketSessionWriteStage
+import type {
+  SocketSessionData,
+  SocketSessionRequest,
+  SocketSessionWriteStage
 } from './socket-session-write.js'
+import { persistSocketAuthEvent } from '../../auth/auth-session-adapter.js'
 import {
   SESSION_LOGIN_CLIENT_KEY,
   SESSION_LOGIN_VERIFIED_KEY
 } from '../../middleware/session-store-policy.js'
 
-// Session writes made on the socket. They run twice per write (on the
-// socket's copy, then on the copy reloaded from the store), so they must be
-// idempotent.
-// After a successful login: clear authFailed and mark the session as
-// established, so the session store keeps it in the pool that floods of
-// unused sessions can't evict (see session-store-policy.ts). The client
-// address goes with it: one client's logins only ever evict its own.
-const markLoginSucceeded = (client: string | null) => (session: SocketSessionData): void => {
-  Reflect.deleteProperty(session, 'authFailed')
+// Session writes made on the socket go with an auth event (authSucceeded or
+// authFailed) through the auth session adapter. They run twice per write (on
+// the socket's copy, then on the copy reloaded from the store), so they must
+// be idempotent.
+// After a successful login, mark the session as established, so the
+// session store keeps it in the pool that floods of unused sessions can't
+// evict (see session-store-policy.ts). The client address goes with it: one
+// client's logins only ever evict its own.
+const markLoginEstablished = (client: string | null) => (session: SocketSessionData): void => {
   Reflect.set(session, SESSION_LOGIN_VERIFIED_KEY, true)
   if (client === null) {
     Reflect.deleteProperty(session, SESSION_LOGIN_CLIENT_KEY)
   } else {
     Reflect.set(session, SESSION_LOGIN_CLIENT_KEY, client)
   }
-}
-
-// Clear the credentials and set authFailed so the next HTTP request does
-// not repopulate them from a cached Basic Auth header.
-const markAuthFailed = (session: SocketSessionData): void => {
-  session['sshCredentials'] = undefined
-  session['usedBasicAuth'] = false
-  session['authFailed'] = true
 }
 
 /** A connected SSH or telnet session; only SSH carries a negotiated set */
@@ -181,7 +173,7 @@ export class ServiceSocketAuthentication {
   requestAuthentication(): void {
     this.context.state.requestedKeyboardInteractive = false
     const method = this.context.authPipeline.getAuthMethod()
-    this.context.debug(`Requesting authentication from client ${this.context.socket.id}, method: ${method ?? 'manual'}`)
+    this.context.debug(`Requesting authentication from client ${this.context.socket.id}, method: ${method}`)
     this.context.socket.emit(SOCKET_EVENTS.AUTHENTICATION, { action: 'request_auth' })
   }
 
@@ -762,11 +754,17 @@ export class ServiceSocketAuthentication {
     // the socket's copy may predate an authFailed another socket stored.
     const req = this.context.socket.request as SocketSessionRequest
     if (req.session !== undefined) {
-      void writeSocketSession(req, markLoginSucceeded(this.context.state.clientIp), {
-        onError: (stage, error) => {
-          this.logSessionWriteError('clear_auth_failed', stage, error)
-        }
-      })
+      void persistSocketAuthEvent(
+        req,
+        { type: 'authSucceeded' },
+        this.context.config,
+        {
+          onError: (stage, error) => {
+            this.logSessionWriteError('clear_auth_failed', stage, error)
+          }
+        },
+        markLoginEstablished(this.context.state.clientIp)
+      )
     }
 
     if (this.context.protocol === 'telnet') {
@@ -802,7 +800,9 @@ export class ServiceSocketAuthentication {
   private clearSessionCredentials(): void {
     const req = this.context.socket.request as SocketSessionRequest
     if (req.session !== undefined) {
-      void writeSocketSession(req, markAuthFailed, {
+      // Clears the stored login and records the failure, so the next HTTP
+      // request does not refill it from a cached Basic Auth header
+      void persistSocketAuthEvent(req, { type: 'authFailed' }, this.context.config, {
         onError: (stage, error) => {
           this.logSessionWriteError('mark_auth_failed', stage, error)
         }
