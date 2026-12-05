@@ -20,7 +20,12 @@ import type { Result } from '../../types/result.js'
  * Transfer manager error
  */
 export interface TransferError {
-  readonly code: 'TRANSFER_NOT_FOUND' | 'MAX_TRANSFERS' | 'INVALID_STATE' | 'CHUNK_MISMATCH'
+  readonly code:
+    | 'TRANSFER_NOT_FOUND'
+    | 'MAX_TRANSFERS'
+    | 'INVALID_STATE'
+    | 'CHUNK_MISMATCH'
+    | 'SIZE_EXCEEDED'
   readonly message: string
   readonly transferId?: TransferId
 }
@@ -199,6 +204,16 @@ export class TransferManager {
       return err({
         code: 'CHUNK_MISMATCH',
         message: `Expected chunk ${transfer.nextChunkIndex}, got ${chunkIndex}`,
+        transferId
+      })
+    }
+
+    // An upload never writes more than it declared; the declared size was
+    // checked against maxFileSize when the upload started
+    if (transfer.direction === 'upload' && transfer.bytesTransferred + bytesReceived > transfer.totalBytes) {
+      return err({
+        code: 'SIZE_EXCEEDED',
+        message: `Upload exceeds its declared size of ${transfer.totalBytes} bytes`,
         transferId
       })
     }

@@ -293,6 +293,7 @@ export const TEST_SUBNETS = {
   PRIVATE_172: '172.16.0.0/12', //NOSONAR
   PRIVATE_192: '192.168.1.0/24', //NOSONAR
   PRIVATE_192_16: '192.168.0.0/16', //NOSONAR
+  PRIVATE_192_2_24: '192.168.2.0/24', //NOSONAR
   LOCALHOST: '127.0.0.0/8',
   ANY: '0.0.0.0/0',
   // IPv6 subnets
@@ -301,10 +302,37 @@ export const TEST_SUBNETS = {
   UNIQUE_LOCAL_V6: 'fc00::/7', //NOSONAR
   DOCUMENTATION_V6: '2001:db8::/32', //NOSONAR
   DOCUMENTATION_V6_64: '2001:db8::/64', //NOSONAR
+  // Session-store client and network keys, as the policy writes them
+  DOCUMENTATION_V6_CLIENT_KEY_64: '2001:db8:0:0::/64', //NOSONAR
+  LOCALHOST_V6_CLIENT_KEY_64: '0:0:0:0::/64', //NOSONAR
+  DOCUMENTATION_V6_SUBNET_48: '2001:db8:1::/48', //NOSONAR
+  DOCUMENTATION_V6_SUBNET_ALT_48: '2001:db8:ffff::/48', //NOSONAR
   IPV4_MAPPED_V6: '::ffff:0:0/96', //NOSONAR
   NAT64_PRIVATE_10_V6: '64:ff9b::a00:0/104', //NOSONAR - NAT64 prefix with 10.0.0.0/8 embedded
   ANY_V6: '::/0' //NOSONAR
 } as const
+
+// allowedSubnets entries that do not parse (each was once read as 0.0.0.0/N
+// or matched the wrong family)
+export const TEST_MALFORMED_SUBNETS = {
+  THREE_OCTETS: '172.30.1/24', //NOSONAR
+  TWO_OCTETS: '10.0.0/8', //NOSONAR
+  ONE_OCTET: '10/8', //NOSONAR
+  PREFIX_TRAILING: '172.30.1.0/1e1', //NOSONAR
+  PREFIX_TOO_LONG: '10.0.0.0/33', //NOSONAR
+  PREFIX_EMPTY: '10.0.0.0/', //NOSONAR
+  PREFIX_NEGATIVE: '10.0.0.0/-1', //NOSONAR
+  DOUBLE_SLASH: '10.0.0.0/8/8', //NOSONAR
+  OCTET_TOO_BIG: '10.0.0.256/32', //NOSONAR
+  WILDCARD_SHORT: '10.*.*', //NOSONAR
+  WILDCARD_BAD_OCTET: '10.0.x.*', //NOSONAR
+  V6_PREFIX_TOO_LONG: '2001:db8::/129', //NOSONAR
+  NOT_AN_ADDRESS: 'example.com' //NOSONAR
+} as const
+
+// An IPv6 entry with an embedded IPv4 tail and a short prefix: an IPv6
+// rule, so it never admits an IPv4 address
+export const TEST_V6_EMBEDDED_V4_SUBNET = 'fe80::1.2.3.4/10' //NOSONAR
 
 export const TEST_IPS = {
   // IPv4 addresses
@@ -335,6 +363,7 @@ export const TEST_IPS = {
   DOCUMENTATION_V6_ALT: '2001:db8::2', //NOSONAR
   DOCUMENTATION_V6_FFFF: '2001:db8::ffff', //NOSONAR
   DOCUMENTATION_V6_SUBNET: '2001:db8:1::1', //NOSONAR
+  DOCUMENTATION_V6_EXPANDED_UPPER: '2001:0DB8:0000:0000:1:2:3:4', //NOSONAR - DOCUMENTATION_V6's /64
   DOCUMENTATION_V6_SUBNET_ALT: '2001:db8:ffff::1', //NOSONAR
   DOCUMENTATION_V6_DIFF: '2001:db9::1', //NOSONAR
   UNIQUE_LOCAL_V6: 'fd00::5', //NOSONAR

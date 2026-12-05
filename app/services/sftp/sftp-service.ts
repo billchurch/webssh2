@@ -162,6 +162,8 @@ interface OperationSetupOptions {
   readonly checkExtension: boolean
   /** Optional transfer ID for error context */
   readonly transferId?: TransferId
+  /** A listing of `~` begins at the first allowed path when home is not allowed */
+  readonly startAtAllowedPath?: boolean
 }
 
 /**
@@ -311,7 +313,8 @@ export class SftpService implements FileService {
       connectionId,
       sessionId,
       path,
-      checkExtension: false
+      checkExtension: false,
+      startAtAllowedPath: true
     })
     if (!setup.ok) {
       return setup
@@ -575,6 +578,10 @@ export class SftpService implements FileService {
     )
 
     if (!updateResult.ok) {
+      if (updateResult.error.code === 'SIZE_EXCEEDED') {
+        // Stop the upload: close the remote file as a cancel does
+        this.cancelUpload(request.transferId)
+      }
       return err(mapChunkUpdateError(updateResult.error, request.transferId))
     }
 

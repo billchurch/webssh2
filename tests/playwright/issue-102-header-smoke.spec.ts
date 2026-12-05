@@ -204,6 +204,9 @@ test.describe('Issue #102 — headerStyle/Tailwind injection removal', () => {
     )
 
     const postResponseCfg = extractConfigFromHtml(responseHtml)
+    // A credential POST gives the session a new id and carries nothing over
+    // (ADR 0007: no override reaches a later, authenticated session), and
+    // the legacy key itself sets nothing
     expect(
       postResponseCfg.header,
       'legacy-only POST must render the configured header'

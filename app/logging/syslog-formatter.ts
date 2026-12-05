@@ -29,11 +29,13 @@ const STRUCTURED_FIELDS = [
   'connection_id'
 ] as const
 
-const STRUCTURED_VALUE_ESCAPES: ReadonlyArray<readonly [string, string]> = [
-  [String.raw`\\`, String.raw`\\\\`],
-  [']', String.raw`\]`],
-  ['"', String.raw`\"`]
-] as const
+// RFC 5424 PARAM-VALUE: these three characters are written with a backslash
+const BACKSLASH = String.fromCodePoint(0x5c)
+const STRUCTURED_VALUE_ESCAPES: ReadonlyMap<string, string> = new Map([
+  [BACKSLASH, `${BACKSLASH}${BACKSLASH}`],
+  [']', `${BACKSLASH}]`],
+  ['"', `${BACKSLASH}"`]
+])
 
 type StructuredField = typeof STRUCTURED_FIELDS[number]
 
@@ -129,13 +131,17 @@ function buildMessageBody(
   return '-'
 }
 
-function escapeStructuredValue(value: string): string {
-  return escapeControlCharacters(
-    STRUCTURED_VALUE_ESCAPES.reduce(
-      (escaped, [target, replacement]) => escaped.replaceAll(target, replacement),
-      value
-    )
-  )
+/**
+ * Escape a structured-data value in one pass over its characters: `\`, `"`
+ * and `]` get a backslash, and control characters are written as \uXXXX.
+ * @pure
+ */
+export function escapeStructuredValue(value: string): string {
+  let escaped = ''
+  for (const character of value) {
+    escaped += STRUCTURED_VALUE_ESCAPES.get(character) ?? escapeControlCharacters(character)
+  }
+  return escaped
 }
 
 function isControlCodePoint(codePoint: number): boolean {

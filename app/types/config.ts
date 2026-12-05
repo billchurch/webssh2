@@ -411,6 +411,28 @@ export interface CspConfig {
 }
 
 /**
+ * Limits on resolving the host names of login targets
+ * (app/ssh/bounded-resolver.ts)
+ */
+export interface DnsConfig {
+  /** Longest wait for one name, in ms */
+  timeoutMs: number
+  /** c-ares timeout of one query attempt, in ms */
+  attemptTimeoutMs: number
+  /** c-ares attempts per name server */
+  tries: number
+  /** Names one client (IPv4 address or IPv6 /64) may resolve at once */
+  maxPerClient: number
+  /** Names all clients together may resolve at once */
+  maxInFlight: number
+  /**
+   * System resolver (getaddrinfo) lookups at once, for short names,
+   * localhost and names DNS does not know; at most half of libuv's pool
+   */
+  fallbackMaxInFlight: number
+}
+
+/**
  * Telnet protocol configuration
  */
 export interface TelnetConfig {
@@ -459,6 +481,7 @@ export interface Config {
   sso: SsoConfig
   csp: CspConfig
   telnet?: TelnetConfig
+  dns?: DnsConfig
   terminal?: TerminalConfig
   logging?: LoggingConfig
   allowedSubnets?: string[]

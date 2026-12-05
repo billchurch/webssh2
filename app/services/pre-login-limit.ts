@@ -13,9 +13,9 @@
  *   `ws` checks against each frame's declared length (and the running total
  *   of a fragmented message) before it buffers the payload. Past it `ws`
  *   closes the WebSocket (1009) and Engine.IO closes the connection.
- * - HTTP long-polling: the transport's maxHttpBufferSize, which Engine.IO
- *   checks while it reads a POST body; past it the request is answered 413
- *   and its body dropped.
+ * - HTTP long-polling: the transport's maxHttpBufferSize (in its `opts`
+ *   from Engine.IO 6.6.13), which Engine.IO checks while it reads a POST
+ *   body; past it the request is answered 413 and its body dropped.
  * - Any transport, as a backstop: a decoded packet over the limit closes
  *   the connection.
  *
@@ -97,11 +97,31 @@ function setNumber(target: unknown, key: string, value: number): boolean {
 }
 
 /**
+ * A long-polling transport's body limits. Engine.IO 6.6.13 reads them from
+ * the transport's own options object (`opts`, one per transport), earlier
+ * versions from a `maxHttpBufferSize` field on the transport.
+ */
+function limitPolling(transport: unknown, bytes: number, chunks?: number): boolean {
+  if (setNumber(transport, 'maxHttpBufferSize', bytes)) {
+    return true
+  }
+  if (readObject(transport, 'name') !== 'polling') {
+    return false
+  }
+  const opts = readObject(transport, 'opts')
+  if (chunks !== undefined) {
+    // Request body reads Engine.IO buffers before it answers 413
+    setNumber(opts, 'maxBufferedChunks', chunks)
+  }
+  return setNumber(opts, 'maxHttpBufferSize', bytes)
+}
+
+/**
  * Limit what one transport accepts: a polling transport's body size, or the
  * `ws` receiver's payload limit under a WebSocket transport.
  */
 export function limitTransport(transport: unknown, bytes: number, chunks?: number): boolean {
-  if (setNumber(transport, 'maxHttpBufferSize', bytes)) {
+  if (limitPolling(transport, bytes, chunks)) {
     return true
   }
   const receiver = readObject(readObject(transport, 'socket'), '_receiver')

@@ -2,18 +2,24 @@
 // Pure audit of security-relevant configuration defaults.
 // Emits warnings for permissive defaults so operators harden deployments.
 
-import type { Config } from './types/config.js'
+import type { Config, TrustProxySetting } from './types/config.js'
+import { isTrustProxyEnabled } from './config/trust-proxy.js'
+import { requiresSecureCookie } from './security/session-cookie-guard.js'
+import { allowAllFamily } from './ssh/subnet-entry.js'
 
 export interface SecurityPostureWarning {
   readonly check:
     | 'host_key_verification_disabled'
     | 'ssh_allowed_subnets_empty'
     | 'telnet_allowed_subnets_empty'
+    | 'ssh_allowed_subnets_allow_all'
+    | 'telnet_allowed_subnets_allow_all'
     | 'csp_not_enforced'
     | 'csp_disabled'
     | 'csp_connect_src_wildcard'
     | 'ssh_weak_algorithms_allowed'
     | 'session_secret_example_value'
+    | 'session_cookie_prefix_needs_https'
   readonly configKey: string
   readonly message: string
   readonly remediation: string
@@ -42,8 +48,8 @@ interface SecurityPostureView {
     readonly allowedSubnets?: readonly string[]
   }
   readonly csp?: { readonly mode?: string }
-  readonly http?: { readonly origins?: readonly string[] }
-  readonly session?: { readonly secret?: string }
+  readonly http?: { readonly origins?: readonly string[]; readonly trustProxy?: TrustProxySetting }
+  readonly session?: { readonly secret?: string; readonly name?: string }
 }
 
 const HOST_KEY_WARNING: SecurityPostureWarning = {
@@ -142,6 +148,29 @@ const SESSION_SECRET_EXAMPLE_WARNING: SecurityPostureWarning = {
     "from `openssl rand -hex 32`. See SECURITY.md 'Default security posture'."
 }
 
+const SESSION_COOKIE_PREFIX_WARNING: SecurityPostureWarning = {
+  check: 'session_cookie_prefix_needs_https',
+  configKey: 'session.name',
+  message:
+    'SECURITY WARNING: session.name has a __Host- or __Secure- prefix, so the session cookie ' +
+    'is always sent with Secure, but http.trustProxy is not set. The gateway only knows a ' +
+    'request came over HTTPS through a trusted proxy, so it will not set the cookie and ' +
+    'logins will not keep their session.',
+  remediation:
+    'Serve the gateway over HTTPS behind a proxy and set http.trustProxy ' +
+    '(WEBSSH2_HTTP_TRUST_PROXY), or use a session.name without the prefix. ' +
+    "See SECURITY.md 'Session cookie'."
+}
+
+/** A Secure-only cookie name needs a trusted HTTPS proxy to be set at all. */
+function sessionCookieWarnings(view: SecurityPostureView): SecurityPostureWarning[] {
+  const name = view.session?.name
+  if (typeof name === 'string' && requiresSecureCookie(name) && !isTrustProxyEnabled(view.http?.trustProxy)) {
+    return [SESSION_COOKIE_PREFIX_WARNING]
+  }
+  return []
+}
+
 // SHA-1 key exchange, host key signatures and MACs, and CBC-mode ciphers
 const isSha1Kex = (name: string): boolean => name.endsWith('-sha1')
 const isSha1HostKey = (name: string): boolean => name === 'ssh-rsa' || name === 'ssh-dss'
@@ -177,6 +206,35 @@ function weakAlgorithmsWarning(weak: readonly string[]): SecurityPostureWarning 
   }
 }
 
+/**
+ * The warning for an allowedSubnets list with an entry that admits every
+ * address of a family (`0.0.0.0/0`, `*.*.*.*`, `::/0`), which for that
+ * family is the same as no restriction
+ * @pure
+ */
+function allowAllSubnetsWarning(
+  protocol: 'ssh' | 'telnet',
+  subnets: readonly string[] | undefined
+): SecurityPostureWarning | undefined {
+  const opened = new Set((subnets ?? []).map(allowAllFamily))
+  const families = (['IPv4', 'IPv6'] as const).filter((family) => opened.has(family))
+  if (families.length === 0) {
+    return undefined
+  }
+  const configKey = `${protocol}.allowedSubnets`
+  return {
+    check: protocol === 'ssh' ? 'ssh_allowed_subnets_allow_all' : 'telnet_allowed_subnets_allow_all',
+    configKey,
+    message:
+      `SECURITY WARNING: ${configKey} has an entry that allows every ` +
+      `${families.join(' and ')} address, the same as no restriction for it. ` +
+      `The gateway will connect to ANY such host/port requested by clients.`,
+    remediation:
+      `Replace the /0 or *.*.*.* entry in ${configKey} with the subnets clients need. ` +
+      "See SECURITY.md 'Default security posture'."
+  }
+}
+
 function isSubnetListEmpty(subnets: readonly string[] | undefined): boolean {
   return subnets === undefined || subnets.filter((s) => s.trim().length > 0).length === 0
 }
@@ -197,6 +255,18 @@ export function auditSecurityPosture(config: Config): SecurityPostureWarning[] {
     warnings.push(TELNET_SUBNETS_WARNING)
   }
 
+  const sshAllowAll = allowAllSubnetsWarning('ssh', view.ssh?.allowedSubnets)
+  if (sshAllowAll !== undefined) {
+    warnings.push(sshAllowAll)
+  }
+
+  const telnetAllowAll = view.telnet?.enabled === true
+    ? allowAllSubnetsWarning('telnet', view.telnet.allowedSubnets)
+    : undefined
+  if (telnetAllowAll !== undefined) {
+    warnings.push(telnetAllowAll)
+  }
+
   if (view.csp?.mode === 'off') {
     warnings.push(CSP_DISABLED_WARNING)
   } else if (view.csp?.mode === 'report-only') {
@@ -212,6 +282,8 @@ export function auditSecurityPosture(config: Config): SecurityPostureWarning[] {
   if (secret !== undefined && EXAMPLE_SESSION_SECRETS.has(secret.trim().toLowerCase())) {
     warnings.push(SESSION_SECRET_EXAMPLE_WARNING)
   }
+
+  warnings.push(...sessionCookieWarnings(view))
 
   const origins = view.http?.origins ?? []
   if (view.csp?.mode === 'enforce' && origins.some((o) => o.includes('*'))) {

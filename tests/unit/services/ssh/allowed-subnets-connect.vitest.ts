@@ -5,6 +5,8 @@
 import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest'
 import * as dns from 'node:dns/promises'
 import { Client as SSH2Client } from 'ssh2'
+import { PassThrough } from 'node:stream'
+import type { ResolvedSocketTarget } from '../../../../app/ssh/bounded-resolver.js'
 import type { Socket as SocketIoSocket } from 'socket.io'
 import { SSHServiceImpl } from '../../../../app/services/ssh/ssh-service.js'
 import type { SSHConfig } from '../../../../app/services/interfaces.js'
@@ -18,7 +20,7 @@ import {
   TEST_IPS,
   TEST_SUBNETS
 } from '../../../test-constants.js'
-import { createMockDependencies, createMockStore } from '../../../test-utils.js'
+import { createLookupOnlyResolver, createMockDependencies, createMockStore } from '../../../test-utils.js'
 
 vi.mock('node:dns/promises', () => ({
   lookup: vi.fn()
@@ -89,6 +91,8 @@ describe('SSH connect with ssh.allowedSubnets', () => {
     vi.clearAllMocks()
     lookupMock.mockReset()
     deps = createMockDependencies()
+    // c-ares reports the name missing, so it reaches the mocked dns.lookup
+    deps.resolveHost = createLookupOnlyResolver()
     const instance = { connect: vi.fn(), on: vi.fn(), once: vi.fn(), end: vi.fn() }
     client = instance
     ;(SSH2Client as unknown as Mock).mockImplementation(function () {
@@ -147,14 +151,15 @@ describe('SSH connect with ssh.allowedSubnets', () => {
     expect(error).toBe(`Connection to host ${TARGET_NAME} is not permitted`)
   })
 
-  it('rejects when resolution fails', async () => {
+  it('rejects when resolution fails, with the same answer as for a forbidden address', async () => {
     lookupMock.mockRejectedValue(new Error('getaddrinfo ENOTFOUND'))
     const service = buildService([TEST_SUBNETS.PRIVATE_10])
 
     const { host, error } = await connectedHost(service, sshConfig(TARGET_NAME))
 
     expect(host).toBeUndefined()
-    expect(error).toContain('DNS resolution failed')
+    expect(error).toBe(`Connection to host ${TARGET_NAME} is not permitted`)
+    expect(error).not.toContain('ENOTFOUND')
   })
 
   it('connects to an allowed IPv6 address', async () => {
@@ -186,14 +191,43 @@ describe('SSH connect with ssh.allowedSubnets', () => {
     expect(lookupMock).not.toHaveBeenCalled()
   })
 
-  it('leaves the hostname to ssh2 when allowedSubnets is unset', async () => {
+  it('without allowedSubnets, resolves a name once and hands ssh2 a socket to those addresses', async () => {
+    lookupMock.mockResolvedValue(answer(TEST_IPS.PRIVATE_10, TEST_IPS.DOCUMENTATION_V6))
     deps.config.ssh.allowedSubnets = undefined
+    const connectSocket = vi.fn(() => new PassThrough())
+    deps.connectSocket = connectSocket
     const service = new SSHServiceImpl(deps, createMockStore())
 
     const { host } = await connectedHost(service, sshConfig(TARGET_NAME))
 
     expect(host).toBe(TARGET_NAME)
+    expect(lookupMock).toHaveBeenCalledTimes(1)
+    expect(connectSocket).toHaveBeenCalledTimes(1)
+    const target = connectSocket.mock.calls[0]?.[0] as unknown as ResolvedSocketTarget
+    expect(target.host).toBe(TARGET_NAME)
+    // The socket's lookup replays the first answer instead of resolving again
+    const replayed = await new Promise<unknown>((resolve) => {
+      target.lookup(TARGET_NAME, { all: true }, (_error, addresses) => {
+        resolve(addresses)
+      })
+    })
+    expect(replayed).toEqual(answer(TEST_IPS.PRIVATE_10, TEST_IPS.DOCUMENTATION_V6))
+    expect(lookupMock).toHaveBeenCalledTimes(1)
+    const call = client.connect.mock.calls[0] as [{ sock?: unknown }] | undefined
+    expect(call?.[0].sock).toBeInstanceOf(PassThrough)
+  })
+
+  it('without allowedSubnets, connects to an IP literal directly, with no lookup or socket', async () => {
+    deps.config.ssh.allowedSubnets = undefined
+    const connectSocket = vi.fn(() => new PassThrough())
+    deps.connectSocket = connectSocket
+    const service = new SSHServiceImpl(deps, createMockStore())
+
+    const { host } = await connectedHost(service, sshConfig(TEST_IPS.PRIVATE_10))
+
+    expect(host).toBe(TEST_IPS.PRIVATE_10)
     expect(lookupMock).not.toHaveBeenCalled()
+    expect(connectSocket).not.toHaveBeenCalled()
   })
 
   it('keys host-key verification by the hostname, not the address', async () => {

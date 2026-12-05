@@ -205,6 +205,41 @@ describe('auditSecurityPosture', () => {
   })
 })
 
+describe('allowedSubnets entries that allow every address', () => {
+  it('flags an ssh 0.0.0.0/0 entry, naming the family', () => {
+    const config = createHardenedConfig()
+    config.ssh.allowedSubnets = [TEST_SUBNETS.PRIVATE_10, TEST_SUBNETS.ANY]
+    const warning = findWarning(auditSecurityPosture(config), 'ssh_allowed_subnets_allow_all')
+    expect(warning?.configKey).toBe('ssh.allowedSubnets')
+    expect(warning?.message).toContain('IPv4')
+    expect(warning?.message).not.toContain('IPv6')
+  })
+
+  it('flags a telnet ::/0 entry while telnet is enabled', () => {
+    const config = createHardenedConfig()
+    if (config.telnet !== undefined) {
+      config.telnet.enabled = true
+      config.telnet.allowedSubnets = [TEST_SUBNETS.ANY_V6]
+    }
+    const warning = findWarning(auditSecurityPosture(config), 'telnet_allowed_subnets_allow_all')
+    expect(warning?.configKey).toBe('telnet.allowedSubnets')
+    expect(warning?.message).toContain('IPv6')
+  })
+
+  it('does not flag telnet /0 while telnet is disabled', () => {
+    const config = createHardenedConfig()
+    if (config.telnet !== undefined) {
+      config.telnet.allowedSubnets = [TEST_SUBNETS.ANY]
+    }
+    expect(findWarning(auditSecurityPosture(config), 'telnet_allowed_subnets_allow_all')).toBeUndefined()
+  })
+
+  it('does not flag restricted lists', () => {
+    expect(findWarning(auditSecurityPosture(createHardenedConfig()), 'ssh_allowed_subnets_allow_all'))
+      .toBeUndefined()
+  })
+})
+
 describe('csp posture warnings', () => {
   it('warns when csp.mode is not enforce (report-only default is non-enforcing)', () => {
     const config = createDefaultConfig()
@@ -325,5 +360,21 @@ describe('weak SSH algorithm posture', () => {
     const before = structuredClone(config.ssh.algorithms)
     auditSecurityPosture(config)
     expect(config.ssh.algorithms).toEqual(before)
+  })
+})
+
+describe('session cookie name prefix', () => {
+  it('warns when a __Host- name cannot be set because no HTTPS proxy is listed', () => {
+    const config = createDefaultConfig(TEST_SESSION_SECRET)
+    config.session.name = '__Host-webssh2.sid'
+    expect(findWarning(auditSecurityPosture(config), 'session_cookie_prefix_needs_https')).toBeDefined()
+
+    config.http.trustProxy = ['loopback']
+    expect(findWarning(auditSecurityPosture(config), 'session_cookie_prefix_needs_https')).toBeUndefined()
+  })
+
+  it('does not warn for the default name', () => {
+    const config = createDefaultConfig(TEST_SESSION_SECRET)
+    expect(findWarning(auditSecurityPosture(config), 'session_cookie_prefix_needs_https')).toBeUndefined()
   })
 })

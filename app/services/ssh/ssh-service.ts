@@ -22,6 +22,14 @@ import type { SessionStore } from '../../state/store.js'
 import debug from 'debug'
 import { Duplex } from 'node:stream'
 import { resolveAllowedTarget } from '../../ssh/hostname-resolver.js'
+import {
+  connectResolvedSocket,
+  createBoundedResolver,
+  isResolverBusy,
+  replayLookup,
+  type BoundedResolver,
+  type ConnectSocket
+} from '../../ssh/bounded-resolver.js'
 import { ConnectionPool } from './connection-pool.js'
 import {
   createConnectionLogger,
@@ -43,6 +51,12 @@ import { guardLateCallback } from './late-callback-guard.js'
 import { coalesceChannelInput, guardChannelFlow, limitChannelReadBuffer } from './channel-flow.js'
 
 const logger = debug('webssh2:services:ssh')
+
+/** Where ssh2 connects: an address, or a name with the addresses it resolved to. */
+interface ConnectTarget {
+  readonly host: string
+  readonly addresses?: string[]
+}
 const ssh2ProtocolLogger = debug('webssh2:ssh2')
 
 export class SSHServiceImpl implements SSHService {
@@ -52,6 +66,8 @@ export class SSHServiceImpl implements SSHService {
   private readonly keepaliveCountMax: number
   private readonly connectionLogger: ConnectionLogger
   private readonly keyboardInteractiveAllowed: boolean
+  private readonly resolveHost: BoundedResolver
+  private readonly connectSocket: ConnectSocket
 
   private readonly budgets: ResourceBudgets
 
@@ -65,6 +81,8 @@ export class SSHServiceImpl implements SSHService {
     this.connectionTimeout = deps.config.ssh.readyTimeout
     this.keepaliveInterval = deps.config.ssh.keepaliveInterval
     this.keepaliveCountMax = deps.config.ssh.keepaliveCountMax
+    this.resolveHost = deps.resolveHost ?? createBoundedResolver()
+    this.connectSocket = deps.connectSocket ?? connectResolvedSocket
     const structuredLogger = deps.createStructuredLogger({ namespace: 'webssh2:services:ssh' })
     this.connectionLogger = createConnectionLogger({
       structuredLogger,
@@ -85,7 +103,7 @@ export class SSHServiceImpl implements SSHService {
    */
   private buildConnectConfig(
     config: SSHConfig,
-    connectHost: string,
+    target: ConnectTarget,
     hostVerifier?: HostVerifier
   ): {
     connectConfig: Parameters<SSH2Client['connect']>[0]
@@ -94,13 +112,28 @@ export class SSHServiceImpl implements SSHService {
     const connectConfig: Parameters<SSH2Client['connect']>[0] = {
       // The address allowedSubnets checked (or config.host without
       // restrictions); config.host stays the identity everywhere else
-      host: connectHost,
+      host: target.host,
       port: config.port,
       username: config.username,
       readyTimeout: config.readyTimeout ?? this.connectionTimeout,
       keepaliveInterval: config.keepaliveInterval ?? this.keepaliveInterval,
       keepaliveCountMax: config.keepaliveCountMax ?? this.keepaliveCountMax,
       tryKeyboard: this.keyboardInteractiveAllowed
+    }
+    if (target.addresses !== undefined) {
+      // A name resolved once already: ssh2 gets a socket that connects to
+      // those addresses instead of resolving the name again
+      const sock = this.connectSocket({
+        host: target.host,
+        port: config.port,
+        lookup: replayLookup(target.addresses)
+      })
+      // ssh2 adds its own listeners only once client.connect() accepts the
+      // config; until then a refused connection must not be an uncaught error
+      sock.on('error', (error: Error) => {
+        logger('Transport socket error: %s', error.message)
+      })
+      connectConfig.sock = sock
     }
 
     // Add authentication method
@@ -262,7 +295,8 @@ export class SSHServiceImpl implements SSHService {
     if (!validationResult.ok) {
       return err(validationResult.error)
     }
-    const connectHost = validationResult.value
+    const target = validationResult.value
+    const connectHost = target.host
 
     return new Promise((resolve) => {
       // Shared settled guard: the connect timeout and the ready/error
@@ -279,6 +313,9 @@ export class SSHServiceImpl implements SSHService {
         resolve(result)
       }
 
+      // The socket opened for a name resolved already; closed here when
+      // ssh2 refuses the config before taking it over
+      let transport: { destroy: () => unknown } | undefined
       try {
         logger('Connecting to SSH server:', config.host, connectHost, config.port)
 
@@ -340,7 +377,8 @@ export class SSHServiceImpl implements SSHService {
           })
         }
 
-        const { connectConfig, algorithmCapture } = this.buildConnectConfig(config, connectHost, hostVerifier)
+        const { connectConfig, algorithmCapture } = this.buildConnectConfig(config, target, hostVerifier)
+        transport = connectConfig.sock
 
         this.setupKeyboardInteractiveHandler(client, config)
         registerConnectionHandlers(
@@ -380,6 +418,7 @@ export class SSHServiceImpl implements SSHService {
 
         client.connect(connectConfig)
       } catch (error) {
+        transport?.destroy()
         logger('Failed to connect:', error)
         const failure = error instanceof Error ? error : new Error('Connection failed')
         this.connectionLogger.log(baseInfo, 'error', 'error', 'SSH connection setup failed', {
@@ -396,22 +435,24 @@ export class SSHServiceImpl implements SSHService {
   private async validateConnectionAgainstSubnets(
     config: SSHConfig,
     baseInfo: ConnectionLogBase
-  ): Promise<Result<string>> {
-    const allowedSubnets = this.deps.config.ssh.allowedSubnets
-    if (allowedSubnets == null || allowedSubnets.length === 0) {
-      return ok(config.host)
-    }
+  ): Promise<Result<ConnectTarget>> {
+    const allowedSubnets = this.deps.config.ssh.allowedSubnets ?? []
 
-    logger(`Validating connection to ${config.host} against subnet restrictions`)
-    // Resolve once and connect to the checked address: handing the name to
-    // ssh2 would let it resolve again to an address that was never checked
-    const validationResult = await resolveAllowedTarget(config.host, allowedSubnets)
+    logger(`Resolving ${config.host} and checking subnet restrictions`)
+    // Resolve once, within the lookup limits, and connect to what was
+    // resolved: handing the name to ssh2 would resolve it again, unbounded,
+    // possibly to an address that was never checked
+    const validationResult = await resolveAllowedTarget(
+      config.host,
+      allowedSubnets,
+      (hostname) => this.resolveHost(hostname, config.clientKey)
+    )
 
     if (validationResult.ok) {
       if (validationResult.value.allowed) {
-        const { connectHost } = validationResult.value
+        const { connectHost, addresses } = validationResult.value
         logger(`Host ${config.host} (${connectHost}) passed subnet validation`)
-        return ok(connectHost)
+        return ok(addresses === undefined ? { host: connectHost } : { host: connectHost, addresses })
       }
 
       const errorMessage = `Connection to host ${config.host} is not permitted`
@@ -440,6 +481,13 @@ export class SSHServiceImpl implements SSHService {
         reason: validationResult.error.message
       }
     )
+    // Under allowedSubnets the client gets the same answer as for a
+    // forbidden address, so it cannot tell a name that resolves from one
+    // that does not. A refusal before any lookup (busy) says nothing about
+    // the name and keeps its "try again" message.
+    if (allowedSubnets.length > 0 && !isResolverBusy(validationResult.error)) {
+      return err(new Error(`Connection to host ${config.host} is not permitted`))
+    }
     return err(validationResult.error)
   }
 

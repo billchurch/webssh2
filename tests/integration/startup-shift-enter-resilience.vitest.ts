@@ -106,7 +106,7 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
   })
 
   describe(`from ${ENV_VAR}`, () => {
-    it.each([['yes'], ['TRUE'], ['on'], [''], ['null']])(
+    it.each([['maybe'], ['enable'], ['2'], [''], ['null']])(
       'warns once and falls back to false for %j',
       async (value) => {
         const result = await loadWithEnv(value)
@@ -125,8 +125,12 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
     it.each([
       ['true', true],
       ['1', true],
+      ['TRUE', true],
+      ['yes', true],
+      ['on', true],
       ['false', false],
       ['0', false],
+      ['Off', false],
     ])('maps %j to %j without warning', async (value, expected) => {
       const result = await loadWithEnv(value)
 
@@ -140,7 +144,7 @@ describe('startup with an invalid shiftEnterNewline (issue #649)', () => {
     it('lets an invalid env value override a valid config.json value with false', async () => {
       withConfigFile({ options: { terminal: { shiftEnterNewline: true } } })
       const result = await loadEnhancedConfig(fileResolution, TEST_SESSION_SECRET, {
-        [ENV_VAR]: 'yes',
+        [ENV_VAR]: 'maybe',
       })
 
       expect(result.ok).toBe(true)

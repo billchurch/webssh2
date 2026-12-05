@@ -9,6 +9,7 @@ import type { Config } from '../types/config.js'
 import { processAuthParameters, type AuthSession } from '../auth/auth-utils.js'
 import { asyncRouteHandler, createErrorHandler } from './adapters/express-adapter.js'
 import { createPostOriginGuards } from '../middleware/csrf.middleware.js'
+import { createUrlCredentialGuard } from '../middleware/request-guards.middleware.js'
 
 const debug = createNamespacedDebug('routes:telnet')
 
@@ -26,6 +27,8 @@ export function createTelnetRoutes(config: Config): Router {
 
   // CSRF origin check for the credential POST routes (#580)
   const postOriginGuards = createPostOriginGuards(config)
+  // Page routes refuse credentials in the query string (login CSRF by link)
+  const urlCredentialGuard = createUrlCredentialGuard(config)
 
   // Telnet routes never put credentials into the session, so
   // processAuthParameters ignores and clears any `env` parameter on them (#586)
@@ -33,7 +36,7 @@ export function createTelnetRoutes(config: Config): Router {
   /**
    * Root route - full connection mode, protocol: telnet
    */
-  router.get('/', asyncRouteHandler(async (req: Request, res: Response) => {
+  router.get('/', urlCredentialGuard, asyncRouteHandler(async (req: Request, res: Response) => {
     const expressReq = req as unknown as ExpressRequest
     debug('GET / - Telnet root route accessed')
 
@@ -62,7 +65,7 @@ export function createTelnetRoutes(config: Config): Router {
   /**
    * Host route with parameter - host-locked mode
    */
-  router.get('/host/:host', asyncRouteHandler(async (req: Request, res: Response) => {
+  router.get('/host/:host', urlCredentialGuard, asyncRouteHandler(async (req: Request, res: Response) => {
     const expressReq = req as unknown as ExpressRequest
     const hostParam = expressReq.params['host']
     const host = typeof hostParam === 'string' ? hostParam : undefined

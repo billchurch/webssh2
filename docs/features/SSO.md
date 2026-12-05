@@ -56,7 +56,7 @@ Alternatively, add the following configuration to your `config.json`:
 |--------|---------------------|------|-------------|---------|
 | `enabled` | `WEBSSH2_SSO_ENABLED` | boolean | Enable/disable SSO functionality | `false` |
 | `csrfProtection` | `WEBSSH2_SSO_CSRF_PROTECTION` | boolean | Check `Origin` / `Sec-Fetch-Site` on credential POSTs. Same-origin POSTs and origins in `http.allowedPostOrigins` pass | `false` |
-| `trustedProxies` | `WEBSSH2_SSO_TRUSTED_PROXIES` | array/string | IP addresses for trusted proxy servers (bypass the CSRF origin check) | `[]` |
+| `trustedProxies` | `WEBSSH2_SSO_TRUSTED_PROXIES` | array/string | IP addresses of proxies that make their own credential POSTs; every request from them skips the CSRF origin check, so never list a proxy that relays browser requests (see below) | `[]` |
 
 **Note:** Environment variables override config.json settings when both are present.
 
@@ -94,6 +94,19 @@ telnet equivalents accept a request only when:
   (`WEBSSH2_HTTP_ALLOWED_POST_ORIGINS`), or
 - it has neither an `Origin` nor a `Sec-Fetch-Site` header (curl,
   scripts, server-to-server)
+
+> **What `trustedProxies` exempts.** The exemption is decided by the TCP
+> peer's address alone, before any browser header is read. A proxy that
+> makes its own server-to-server POST after authenticating the user is what
+> it is for. A reverse proxy or access gateway that *relays* browser
+> requests (nginx, BIG-IP APM in front of the gateway) is the TCP peer of
+> every request it forwards, so listing it turns the origin check off for
+> all relayed traffic: a page on any site can then submit a credential form
+> to the gateway through it, and the victim's browser lands in a terminal
+> on a host the page chose. List only proxies that originate their own
+> POSTs, or that themselves refuse cross-site credential POSTs; for a
+> relaying proxy, leave `trustedProxies` empty and add the portal's origin
+> to `http.allowedPostOrigins` instead.
 
 If your SSO portal posts a login form from its own site, add the
 portal's origin to `http.allowedPostOrigins`:
@@ -316,7 +329,9 @@ All existing routes remain functional:
 
 - `GET /ssh/host/:host` with Basic Auth headers
 - WebSocket authentication for interactive login
-- URL parameter authentication (not recommended)
+- URL parameters other than credentials (`host`, `port`, `username`, ...).
+  A `password`, `privateKey` or `passphrase` in the query string is refused
+  with `400` (see [URL Parameters](../configuration/URL-PARAMETERS.md#credentials-are-not-accepted-in-the-url))
 
 ## Troubleshooting
 

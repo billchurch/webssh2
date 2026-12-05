@@ -25,7 +25,12 @@ export type TelnetAuthState =
   | 'pass-through'
   | 'failed'
 
+/** How an automated telnet login ended */
+export type TelnetLoginOutcome = 'authenticated' | 'failed'
+
 export interface TelnetAuthOptions {
+  /** Told once, when the login is seen to succeed or fail */
+  onResult?: (outcome: TelnetLoginOutcome) => void
   username?: string
   password?: string
   loginPrompt?: RegExp
@@ -192,6 +197,7 @@ export class TelnetAuthenticator {
       this.buffer = Buffer.alloc(0)
       this.cancelTimeout()
       this.cancelResultSettle()
+      this.options.onResult?.('failed')
       return { writeToSocket: null, forwardToClient: data }
     }
 
@@ -218,6 +224,7 @@ export class TelnetAuthenticator {
     this.buffer = Buffer.alloc(0)
     this.cancelTimeout()
     this.resultSettleHandle = null
+    this.options.onResult?.('authenticated')
 
     // Notify listeners that auth completed (so buffered data gets flushed)
     if (this.onAuthSettled !== null) {

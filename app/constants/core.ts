@@ -142,6 +142,21 @@ export const HEADERS = {
   CLEAR_SITE_DATA: 'Clear-Site-Data',
 } as const
 
+/**
+ * Name resolution limits for login targets (app/ssh/bounded-resolver.ts).
+ * c-ares queries run off libuv's thread pool, so these can be generous.
+ */
+export const DNS_DEFAULTS = {
+  TIMEOUT_MS: 10_000,
+  // glibc waits 5 s per attempt; DNS answers that take a few seconds still arrive
+  ATTEMPT_TIMEOUT_MS: 5_000,
+  TRIES: 2,
+  MAX_PER_CLIENT: 4,
+  MAX_IN_FLIGHT: 64,
+  // libuv runs getaddrinfo on at most half of its pool (4 threads by default)
+  FALLBACK_MAX_IN_FLIGHT: 2,
+} as const
+
 export const TELNET_DEFAULTS = {
   PORT: 23,
   TIMEOUT_MS: 30_000,

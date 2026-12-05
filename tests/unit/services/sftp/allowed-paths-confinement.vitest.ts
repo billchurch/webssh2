@@ -543,3 +543,48 @@ describe('ShellFileService keeps paths out of option parsing', () => {
     expect(commands).toContain("cat -- '-n'")
   })
 })
+
+describe('the panel start (a listing of ~) under allowedPaths', () => {
+  it('begins at the first allowed path, expanded, when ~ is not allowed (sftp)', async () => {
+    const { service, calls } = createSftpService(['~/uploads', '/srv/data'])
+    const result = await service.listDirectory(connectionId, sessionId, '~')
+    expect(result).toMatchObject({ ok: true, value: { path: `${HOME}/uploads` } })
+    expect(operationPaths(calls)).toEqual([`readdir ${HOME}/uploads`])
+  })
+
+  it('begins at an absolute first allowed path (sftp)', async () => {
+    const { service } = createSftpService(['/srv/data', '~/uploads'])
+    const result = await service.listDirectory(connectionId, sessionId, '~')
+    expect(result).toMatchObject({ ok: true, value: { path: '/srv/data' } })
+  })
+
+  it('skips an empty entry when choosing where to begin', async () => {
+    const { service } = createSftpService(['', '/srv/data'])
+    const result = await service.listDirectory(connectionId, sessionId, '~')
+    expect(result).toMatchObject({ ok: true, value: { path: '/srv/data' } })
+  })
+
+  it('stays at ~ when the home directory is allowed', async () => {
+    const { service } = createSftpService(['/home'])
+    const result = await service.listDirectory(connectionId, sessionId, '~')
+    expect(result).toMatchObject({ ok: true, value: { path: HOME } })
+  })
+
+  it('stays at ~ without allowedPaths', async () => {
+    const { service } = createSftpService(null)
+    expect((await service.listDirectory(connectionId, sessionId, '~')).ok).toBe(true)
+  })
+
+  it('still refuses other paths outside the allowed ones', async () => {
+    const { service } = createSftpService(['~/uploads'])
+    expect((await service.listDirectory(connectionId, sessionId, '~/.ssh')).ok).toBe(false)
+    expect((await service.stat(connectionId, sessionId, '~')).ok).toBe(false)
+  })
+
+  it('begins at the first allowed path, expanded, when ~ is not allowed (shell)', async () => {
+    const { service, commands } = createShellService(['~/uploads'])
+    const result = await service.listDirectory(connectionId, sessionId, '~')
+    expect(result).toMatchObject({ ok: true, value: { path: `${HOME}/uploads` } })
+    expect(operationCommands(commands)).toEqual([`ls -la -- '${HOME}/uploads'`])
+  })
+})

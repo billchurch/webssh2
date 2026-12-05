@@ -3,6 +3,7 @@
 
 import type { AlgorithmAuditConfigWarning } from './config/env-mapper.js'
 import createDebug, { type Debugger } from 'debug'
+import { installDebugEscaping } from './logging/debug-escaping.js'
 import {
   createStructuredLogger,
   type StructuredLoggerOptions,
@@ -15,6 +16,7 @@ import type { LogContext } from './logging/log-context.js'
 import type { Config, LoggingConfig } from './types/config.js'
 import type { SecurityPostureWarning } from './security-posture.js'
 import type { ExtractedCspReport } from './security/csp-report.js'
+import type { HttpRequestErrorRecord } from './middleware/error-handler.middleware.js'
 
 /**
  * Rate-limit buckets for `logging.controls.rateLimit`, shared by every
@@ -32,6 +34,10 @@ let defaultStructuredLogger = createStructuredLogger({
 export interface AppStructuredLoggerOptions extends StructuredLoggerOptions {
   readonly config?: Config
 }
+
+// Every debug instance in the process, whichever module made it, writes
+// its arguments escaped
+installDebugEscaping(createDebug)
 
 export function createNamespacedDebug(namespace: string): Debugger {
   return createDebug(`webssh2:${namespace}`)
@@ -184,6 +190,48 @@ export function logBasicAuthHostsConfigWarning(warning: BasicAuthHostsConfigWarn
 
   if (!result.ok) {
     console.warn('Failed to emit basicAuthAllowedHosts config warning log:', result.error)
+  }
+}
+
+export interface AllowedSubnetsConfigWarning {
+  readonly reason: string
+}
+
+export function logAllowedSubnetsConfigWarning(warning: AllowedSubnetsConfigWarning): void {
+  const result = defaultStructuredLogger.warn({
+    event: 'allowed_subnets_config_invalid',
+    message: 'allowedSubnets entry rejected',
+    context: {
+      status: 'failure',
+      reason: warning.reason
+    }
+  })
+
+  if (!result.ok) {
+    console.warn('Failed to emit allowedSubnets config warning log:', result.error)
+  }
+}
+
+export interface BooleanEnvConfigWarning {
+  readonly source: string
+  readonly reason: string
+}
+
+export function logBooleanEnvConfigWarning(warning: BooleanEnvConfigWarning): void {
+  const result = defaultStructuredLogger.warn({
+    event: 'env_boolean_invalid',
+    message: 'Boolean environment variable not recognised; keeping the configured or default value',
+    context: {
+      status: 'failure',
+      reason: warning.reason
+    },
+    data: {
+      source: warning.source
+    }
+  })
+
+  if (!result.ok) {
+    console.warn('Failed to emit boolean env warning log:', result.error)
   }
 }
 
@@ -352,6 +400,35 @@ export function logError(message: string, error?: Error, context?: Partial<LogCo
   console.error(message)
   if (error != null) {
     console.error(`ERROR: ${String(error)}`)
+  }
+}
+
+/**
+ * One record for a request that failed before or in a route (a malformed
+ * body or URL, say): no stack, bounded text, and only the structured logger
+ */
+export function logHttpRequestError(record: HttpRequestErrorRecord): void {
+  const entry = {
+    event: 'error',
+    message: `HTTP request failed: ${record.errorName}`,
+    context: {
+      status: 'failure',
+      reason: record.detail === '' ? record.errorName : record.detail,
+      ...(record.clientIp === undefined ? {} : { clientIp: record.clientIp })
+    },
+    data: {
+      statusCode: record.statusCode,
+      method: record.method,
+      path: record.path
+    }
+  } as const
+  // A malformed request is the client's error; anything else is ours
+  const result = record.statusCode >= 500
+    ? defaultStructuredLogger.error(entry)
+    : defaultStructuredLogger.warn(entry)
+
+  if (!result.ok) {
+    console.warn('Failed to emit HTTP request error log:', result.error.message)
   }
 }
 

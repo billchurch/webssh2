@@ -56,7 +56,19 @@ const MESSAGE_RULES: ReadonlyArray<{ type: SshErrorType; needles: readonly strin
   { type: 'network', needles: ['econnrefused', 'enotfound', 'connect', 'network', 'unreachable'] },
 ]
 
-const DNS_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'EAI_NONAME', 'EAI_FAIL', 'EAI_NODATA'])
+const DNS_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EAI_NONAME',
+  'EAI_FAIL',
+  'EAI_NODATA',
+  // c-ares (dns.Resolver)
+  'ENODATA',
+  'ESERVFAIL',
+  'EREFUSED',
+  'ETIMEOUT',
+  'EBADRESP'
+])
 const NETWORK_CODES = new Set([
   'ECONNREFUSED',
   'ECONNRESET',

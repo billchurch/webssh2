@@ -1,7 +1,7 @@
 // app/logging/log-context.ts
 // Context metadata accepted by structured logging events
 
-export type LogProtocol = 'ssh' | 'sftp' | 'scp'
+export type LogProtocol = 'ssh' | 'telnet' | 'sftp' | 'scp'
 export type LogSubsystem = 'shell' | 'sftp' | 'scp' | 'exec' | 'prompt' | 'security'
 export type LogStatus = 'success' | 'failure'
 export type LogAuthMethod =

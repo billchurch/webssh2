@@ -7,9 +7,9 @@ import { SSHServiceImpl } from '../../../app/services/ssh/ssh-service.js'
 import type { SSHConfig, ShellOptions, SSHConnection } from '../../../app/services/interfaces.js'
 import { createSessionId, createConnectionId } from '../../../app/types/branded.js'
 import { Client as SSH2Client } from 'ssh2'
-import { TEST_USERNAME, TEST_PASSWORD, TEST_SSH } from '../../test-constants.js'
+import { TEST_USERNAME, TEST_PASSWORD, TEST_SSH, TEST_IPS } from '../../test-constants.js'
 import { createMockStore, createMockDependencies } from '../../test-utils.js'
-import { Duplex } from 'node:stream'
+import { Duplex, PassThrough } from 'node:stream'
 
 // Mock client type with event handling capability
 interface MockClientWithTrigger {
@@ -152,6 +152,11 @@ describe('SSHService', () => {
 
     mockStore = createMockStore()
     mockDeps = createMockDependencies()
+    // No real DNS or TCP: the target name resolves at once, and ssh2 (mocked)
+    // gets an inert socket
+    mockDeps.resolveHost = vi.fn((hostname: string) =>
+      Promise.resolve({ ok: true as const, value: { hostname, addresses: [TEST_IPS.LOCALHOST] } }))
+    mockDeps.connectSocket = vi.fn(() => new PassThrough())
 
     // Create mock client with event handling capability
     mockClient = createMockClient()

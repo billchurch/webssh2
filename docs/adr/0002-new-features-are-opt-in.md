@@ -94,6 +94,17 @@ Exceptions:
     requests at once.
 
   Normal use is unchanged; each limit is documented in `docs/configuration/`.
+- (g) Added 2026-12-04: under the same rule as (e), page requests refuse a
+  `password`, `privateKey` or `passphrase` in the query string with `400`.
+  The bundled client logged in on load with them, and a GET link carries no
+  `Origin` for the credential POST check (ADR 0001) to judge, so a link
+  from any site could log a visitor in. Links that named credentials must
+  move to the login form, a credential POST or Basic Auth; the upgrade note
+  in `docs/configuration/URL-PARAMETERS.md` says how. Two smaller changes
+  ship with it and need no action: `/ssh/clear-credentials` refuses
+  requests another site causes, and a login by host name now resolves the
+  name once and refuses at once when too many lookups are in progress.
+  The `__Host-` session cookie name stays opt-in (`session.name`).
 
 The Socket.IO transport follows the same rule. Only the operator sets it;
 there is no per-request override, and an invalid value is dropped with a

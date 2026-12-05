@@ -3,6 +3,7 @@
 
 import crypto from 'node:crypto'
 import type {
+  DnsConfig,
   Config,
   HostKeyVerificationConfig,
   LoggingConfig,
@@ -20,11 +21,21 @@ import {
   CONNECTION_LIMITS,
   DEFAULT_AUTH_METHODS,
   DEFAULTS,
+  DNS_DEFAULTS as DNS_LIMITS,
   MEMORY_BACKSTOP,
   SESSION_CAPACITY,
   STREAM_LIMITS,
   TELNET_DEFAULTS
 } from '../constants/index.js'
+
+const DNS_DEFAULTS: DnsConfig = {
+  timeoutMs: DNS_LIMITS.TIMEOUT_MS,
+  attemptTimeoutMs: DNS_LIMITS.ATTEMPT_TIMEOUT_MS,
+  tries: DNS_LIMITS.TRIES,
+  maxPerClient: DNS_LIMITS.MAX_PER_CLIENT,
+  maxInFlight: DNS_LIMITS.MAX_IN_FLIGHT,
+  fallbackMaxInFlight: DNS_LIMITS.FALLBACK_MAX_IN_FLIGHT,
+}
 import { SFTP_DEFAULTS } from '../constants/sftp.js'
 import { STRONGEST_FIRST_ORDER } from './algorithm-presets.js'
 import { createAuthMethod } from '../types/branded.js'
@@ -159,6 +170,7 @@ export const DEFAULT_CONFIG_BASE: Omit<Config, 'session'> & { session: Omit<Conf
       session: DEFAULTS.SSO_HEADERS.SESSION,
     },
   },
+  dns: { ...DNS_DEFAULTS },
   csp: {
     mode: 'report-only',
     reportUri: '/ssh/csp-report',
@@ -325,6 +337,7 @@ export function createCompleteDefaultConfig(sessionSecret?: string): Config {
     },
     ...(loggingConfig === undefined ? {} : { logging: loggingConfig }),
     ...(telnetConfig === undefined ? {} : { telnet: telnetConfig }),
+    dns: { ...DNS_DEFAULTS },
   }
 }
 

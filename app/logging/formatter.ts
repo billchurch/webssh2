@@ -46,7 +46,7 @@ const AUTH_METHODS = new Set([
   'agent',
   'gssapi'
 ])
-const PROTOCOLS = new Set(['ssh', 'sftp', 'scp'])
+const PROTOCOLS = new Set(['ssh', 'telnet', 'sftp', 'scp'])
 const SUBSYSTEMS = new Set(['shell', 'sftp', 'scp', 'exec', 'prompt', 'security'])
 const STATUSES = new Set(['success', 'failure'])
 const CONTEXT_FIELD_KEY_SET = new Set(Object.keys(CONTEXT_FIELD_MAP))
@@ -66,13 +66,31 @@ export function formatStructuredLog(
   }
 
   try {
-    const json = JSON.stringify(recordResult.value)
+    const json = escapeLineBreakingCharacters(JSON.stringify(recordResult.value))
     return ok(json)
   } catch (error) {
     const failure =
       error instanceof Error ? error : new Error('Failed to serialise structured log record')
     return err(failure)
   }
+}
+
+// JSON.stringify escapes only U+0000 to U+001F. DEL, the C1 controls (CSI
+// and NEL among them) and the Unicode line and paragraph separators reach a
+// terminal or a line splitter as they are, so they are escaped too.
+const UNICODE_ESCAPE = String.raw`\u`
+const UNESCAPED_CONTROL_CHARACTERS = /[\u007f-\u009f\u2028\u2029]/g
+
+/**
+ * Write DEL, C1 controls, U+2028 and U+2029 in a serialised JSON line as
+ * \uXXXX. The line stays valid JSON and parses to the same values.
+ * @pure
+ */
+export function escapeLineBreakingCharacters(json: string): string {
+  return json.replaceAll(
+    UNESCAPED_CONTROL_CHARACTERS,
+    (character) => UNICODE_ESCAPE + (character.codePointAt(0) ?? 0).toString(16).padStart(4, '0')
+  )
 }
 
 function buildStructuredRecord(
@@ -190,11 +208,15 @@ function applyContext(
     ) as keyof StructuredLogRecord
 
     const typedKey = keyString as keyof LogContext
-    if (!validateContextValue(typedKey, rawValue)) {
+    const value = typedKey === 'reason' ? boundReason(rawValue) : rawValue
+    if (value === undefined) {
+      continue
+    }
+    if (!validateContextValue(typedKey, value)) {
       return err(new Error(`Invalid value provided for context field ${keyString}`))
     }
 
-    assignContextValue(record, field, rawValue)
+    assignContextValue(record, field, value)
   }
 
   return ok(record)
@@ -275,6 +297,29 @@ function isNonNegativeNumber(value: unknown): boolean {
 
 function isValidErrorCode(value: unknown): boolean {
   return (typeof value === 'string' && value !== '') || typeof value === 'number'
+}
+
+/**
+ * A reason can carry text from a peer (an SSH server's disconnect message,
+ * say). A long one is cut to MAX_REASON_LENGTH and an empty one is left
+ * out, so the record is still written.
+ * @pure
+ */
+function boundReason(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    return value
+  }
+  if (value === '') {
+    return undefined
+  }
+  if (value.length <= MAX_REASON_LENGTH) {
+    return value
+  }
+  // Never end on half of a surrogate pair
+  const cut = value.slice(0, MAX_REASON_LENGTH - 1)
+  const lastCode = cut.codePointAt(cut.length - 1) ?? 0
+  const whole = lastCode >= 0xd800 && lastCode <= 0xdbff ? cut.slice(0, -1) : cut
+  return `${whole}…`
 }
 
 function isValidReason(value: unknown): boolean {

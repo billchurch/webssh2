@@ -7,7 +7,9 @@
  */
 
 import {
+  BOOLEAN_WORDS_TEXT,
   parseArrayValue,
+  parseBooleanValue,
   parseEnvValue,
   parseBase64JsonArrayEnv,
   type EnvValueType
@@ -56,6 +58,14 @@ export interface EnvMapperHooks {
   readonly onBasicAuthHostsWarning?: (warning: string) => void
   readonly onAlgorithmPresetWarning?: (warning: string) => void
   readonly onAlgorithmAuditWarning?: (warning: AlgorithmAuditConfigWarning) => void
+  /** A boolean variable whose value is not a recognised word; it is ignored */
+  readonly onBooleanWarning?: (warning: BooleanEnvWarning) => void
+}
+
+/** A boolean variable that was ignored, named; its value is never echoed */
+export interface BooleanEnvWarning {
+  readonly source: string
+  readonly reason: string
 }
 
 /** An invalid algorithm audit value, named by the variable that set it */
@@ -132,6 +142,12 @@ export const ENV_VAR_MAPPING: Record<string, EnvVarMap> = {
   WEBSSH2_OPTIONS_ALLOW_RECONNECT: { path: 'options.allowReconnect', type: 'boolean' },
   WEBSSH2_OPTIONS_ALLOW_REPLAY: { path: 'options.allowReplay', type: 'boolean' },
   WEBSSH2_OPTIONS_REPLAY_CRLF: { path: 'options.replayCRLF', type: 'boolean' },
+  WEBSSH2_DNS_TIMEOUT_MS: { path: 'dns.timeoutMs', type: 'number' },
+  WEBSSH2_DNS_ATTEMPT_TIMEOUT_MS: { path: 'dns.attemptTimeoutMs', type: 'number' },
+  WEBSSH2_DNS_TRIES: { path: 'dns.tries', type: 'number' },
+  WEBSSH2_DNS_MAX_PER_CLIENT: { path: 'dns.maxPerClient', type: 'number' },
+  WEBSSH2_DNS_MAX_IN_FLIGHT: { path: 'dns.maxInFlight', type: 'number' },
+  WEBSSH2_DNS_FALLBACK_MAX_IN_FLIGHT: { path: 'dns.fallbackMaxInFlight', type: 'number' },
   WEBSSH2_SESSION_SECRET: { path: 'session.secret', type: 'string' },
   WEBSSH2_SESSION_NAME: { path: 'session.name', type: 'string' },
   WEBSSH2_SSO_ENABLED: { path: 'sso.enabled', type: 'boolean' },
@@ -331,8 +347,9 @@ function resolveAlgorithmPresetEnv(
  * assignments overwrite the preset values.
  * @pure
  */
-function collectMappedEntries(env: Record<string, string | undefined>): readonly ConfigEntry[] {
+function collectMappedEntries(env: Record<string, string | undefined>): MappedEntries {
   const entries: ConfigEntry[] = []
+  const booleanWarnings: BooleanEnvWarning[] = []
   for (const [envVar, mapping] of Object.entries(ENV_VAR_MAPPING)) {
     if (mapping.type === 'preset') {
       continue
@@ -340,11 +357,30 @@ function collectMappedEntries(env: Record<string, string | undefined>): readonly
 
     // Access restricted to known keys from ENV_VAR_MAPPING
     const envValue = readEnvString(env, envVar)
-    if (envValue !== undefined) {
-      entries.push([mapping.path, parseEnvValue(envValue, mapping.type)])
+    if (envValue === undefined) {
+      continue
     }
+    if (isUnrecognisedBoolean(mapping.type, envValue)) {
+      // Keep the value from config.json or the default, never false
+      booleanWarnings.push({
+        source: envVar,
+        reason: `${envVar}: expected ${BOOLEAN_WORDS_TEXT}; ignored, keeping the configured or default value`
+      })
+      continue
+    }
+    entries.push([mapping.path, parseEnvValue(envValue, mapping.type)])
   }
-  return entries
+  return { entries, booleanWarnings }
+}
+
+interface MappedEntries {
+  readonly entries: readonly ConfigEntry[]
+  readonly booleanWarnings: readonly BooleanEnvWarning[]
+}
+
+/** A set boolean variable whose value is not a recognised word ('' and 'null' unset it) */
+function isUnrecognisedBoolean(type: string, value: string): boolean {
+  return type === 'boolean' && value !== '' && value !== 'null' && parseBooleanValue(value) === undefined
 }
 
 /**
@@ -615,11 +651,12 @@ export function mapEnvironmentVariables(
   const basicAuthHosts = resolveBasicAuthHostsEnv(env)
   const algorithmPreset = resolveAlgorithmPresetEnv(env)
   const algorithmAudit = resolveAlgorithmAuditEnv(env)
+  const mapped = collectMappedEntries(env)
   // Order matters: the preset supplies base algorithm values, and the
   // individual variables applied after it overwrite the ones they name.
   const entries = [
     ...algorithmPreset.entries,
-    ...collectMappedEntries(env),
+    ...mapped.entries,
     ...collectTrustProxyEntries(env),
     ...theming.entries,
     ...transport.entries,
@@ -660,6 +697,10 @@ export function mapEnvironmentVariables(
 
   for (const warning of algorithmAudit.warnings) {
     hooks?.onAlgorithmAuditWarning?.(warning)
+  }
+
+  for (const warning of mapped.booleanWarnings) {
+    hooks?.onBooleanWarning?.(warning)
   }
 
   return config

@@ -311,12 +311,15 @@ describe('GET /ssh/host routes with Basic Auth', () => {
     const allowed: TestSession = {}
     await request(makeApp(config, allowed))
       .get(`/ssh/host/${LISTED_HOST}?env=FOO:bar`)
+      // A link on a gateway page: query env needs same-origin or user navigation
+      .set('Sec-Fetch-Site', 'same-origin')
       .auth(TEST_USERNAME, TEST_PASSWORD)
     expect(allowed['envVars']).toEqual({ FOO: 'bar' })
 
     const refused: TestSession = {}
     await request(makeApp(config, refused))
       .get(`/ssh/host/${OTHER_HOST}?env=FOO:bar`)
+      .set('Sec-Fetch-Site', 'same-origin')
       .auth(TEST_USERNAME, TEST_PASSWORD)
     expect(refused['envVars']).toBeUndefined()
   })

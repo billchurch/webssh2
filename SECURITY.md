@@ -279,6 +279,140 @@ client address the proxy reports.
 address of the peer that opened the TCP connection, never against
 `X-Forwarded-For`.
 
+## Session cookie
+
+**New id at login.** Every HTTP route that stores SSH credentials in the
+session (a credential POST, SSO, HTTP Basic Auth on `/ssh/host/`, and the
+server-configured `user.*` credentials) first gives the session a new id.
+The old session is destroyed, nothing of it is carried over, and the page
+gets a new Socket.IO handshake token, so a session id or token issued before
+the login stops working. A browser that resends the same Basic Auth
+credentials on every page load keeps its session id, so open tabs keep
+working; other credentials get a new id.
+
+The socket's `authenticate` event never stores credentials in the session
+(only the `authFailed` flag), so a session id planted before a login typed
+into the form gives nothing to whoever planted it. A socket cannot give
+the browser a new cookie, so this is what protects that path.
+
+**Two session cookies.** Cookies are not isolated by port, and a page on a
+sibling subdomain can set a cookie for the parent domain, so another page
+of the same site can add a second `webssh2.sid` cookie next to the
+gateway's own (for example with `Path=/ssh`, which the browser sends
+first). When a request, or a Socket.IO handshake, carries the session
+cookie more than once, the gateway uses none of them: the request gets a
+new, empty session. The response also expires copies at the request's
+longer paths and parent domains.
+
+**`__Host-` prefix (opt-in).** Set `session.name`
+(`WEBSSH2_SESSION_NAME`) to a name that starts with `__Host-`, such as
+`__Host-webssh2.sid`, to make browsers refuse the cookie from any other
+host and require `Secure`, `Path=/` and no `Domain`. The gateway then always
+marks the cookie `Secure`, so it needs HTTPS through a proxy listed in
+`http.trustProxy`; without it no cookie is set and a `security_posture`
+warning (`reason: session_cookie_prefix_needs_https`) is logged at start.
+It is not the default because the gateway serves plain HTTP itself and
+only knows a request came over HTTPS through a trusted proxy: with the
+prefix on by default, every plain-HTTP deployment and every proxied one
+without `http.trustProxy` would lose its sessions on upgrade. It does not
+stop a page on another port of the same host name, which can still set a
+`__Host-` cookie; give the gateway a host name of its own.
+
+**Logout from another site.** `/ssh/clear-credentials` answers with
+`Clear-Site-Data: "cookies"`, which deletes every cookie of the gateway's
+registrable domain. It runs only for the gateway's own pages
+(`Sec-Fetch-Site: same-origin`), a URL the user opened (`none`) or a
+non-browser client (no `Sec-Fetch-Site` and no `Origin`); a request another
+site causes gets `403`. Browsers send `Sec-Fetch-Site` to every HTTPS
+origin, and honour `Clear-Site-Data` only over HTTPS. `/ssh/reauth` and
+`/ssh/force-reconnect` still clear the gateway's own credentials on a
+top-level cross-site navigation (the `SameSite=Lax` cookie is sent then);
+they do not send `Clear-Site-Data`. Over plain HTTP browsers send no
+`Sec-Fetch-Site`, so a cross-site link can still clear the gateway's own
+credentials there (but not other cookies: `Clear-Site-Data` needs HTTPS).
+
+**Planted session with credentials.** A page that can set the gateway's
+cookie (another port of the same host name, a sibling subdomain, or a
+network attacker on plain HTTP) can still plant a session that holds the
+attacker's own login in a browser that has no gateway cookie yet; the
+browser then auto-connects to the attacker's host. The `__Host-` prefix
+stops sibling subdomains, and a host name of its own for the gateway, over
+HTTPS, stops the rest.
+
+## Login link CSRF
+
+A page that logs in by itself (`/ssh/host/...` with cached HTTP Basic Auth
+or the server-configured credentials) reads `env` and the header
+parameters from its query only for `Sec-Fetch-Site: same-origin` or
+`none`. Without the header they are ignored: browsers send it only to
+HTTPS, `localhost` and loopback origins, so over plain HTTP under a host
+name a cross-site link cannot be told from a non-browser client. A link on
+another site still logs in, but cannot set the session's environment
+variables or header text. Non-browser clients and plain-HTTP deployments
+lose query `env`/header on these pages.
+
+A page request whose query string carries `password`, `privateKey` or
+`passphrase` gets `400` (see
+[URL Parameters](docs/configuration/URL-PARAMETERS.md#credentials-are-not-accepted-in-the-url)).
+The bundled client used to log in on load with them, so a link from any
+site could put a visitor in a terminal on a host and account of the link's
+choice, and a GET carries no `Origin` for `http.allowedPostOrigins` to
+check. A link may still name the host, port and username; the user then
+types the password.
+
+## Name resolution limits
+
+A login that names its target by host name resolves it once, before it
+connects, and connects to the addresses it got (with `allowedSubnets`, to
+the first allowed one). Logins by IP address resolve nothing. A name is
+looked up in this order:
+
+1. **The hosts file** (`/etc/hosts`), as nsswitch's `files dns` does. The
+   file is cached and read again when it changes (checked at most once a
+   second). Names match without case, and all IPv4 and IPv6 addresses and
+   aliases count. A name listed there asks no resolver at all, so it keeps
+   working when DNS fails.
+2. **Short names and `localhost`** (single-label names such as `sshd-pw` or
+   Kubernetes service names) go to the system resolver, `dns.lookup`
+   (getaddrinfo), which applies the `resolv.conf` search domains and
+   nsswitch.
+3. **Other names** are resolved with c-ares (`dns.promises.Resolver`, A and
+   AAAA queries), which runs on the event loop rather than libuv's small
+   thread pool and is cancelled at the deadline. A name c-ares reports as
+   not existing (`ENOTFOUND`, `ENODATA`) is tried once more with the system
+   resolver.
+
+| Limit | Default | Config (env) |
+| --- | --- | --- |
+| c-ares queries running per client (IPv4 address, or IPv6 /64) | 4 | `dns.maxPerClient` (`WEBSSH2_DNS_MAX_PER_CLIENT`) |
+| c-ares queries running in total | 64 | `dns.maxInFlight` (`WEBSSH2_DNS_MAX_IN_FLIGHT`) |
+| Lookups waiting for c-ares | 256 in total, 32 per client | fixed |
+| System resolver lookups running | 2 in total, 1 per client | `dns.fallbackMaxInFlight` (`WEBSSH2_DNS_FALLBACK_MAX_IN_FLIGHT`) |
+| Lookups waiting for the system resolver | 128 in total, 32 per client | fixed |
+| Wait for one name, waiting included | 10 s | `dns.timeoutMs` (`WEBSSH2_DNS_TIMEOUT_MS`) |
+| One c-ares attempt / attempts per name server | 5 s / 2 | `dns.attemptTimeoutMs`, `dns.tries` |
+
+A lookup that finds every slot busy waits in a first-in, first-out queue;
+when a slot frees, the first waiter whose client is under its running
+limit gets it. A lookup is refused at once ("too many lookups in progress,
+try again shortly") only when its queue, or its client's share of it, is
+full. It fails with "lookup timed out" when its deadline passes, waiting
+included. So many users behind one address (NAT, or a proxy not listed in
+`http.trustProxy`) can log in at the same time; they only wait their turn.
+
+getaddrinfo runs on libuv's thread pool, which gives it at most half of
+its threads, and cannot be cancelled. Each system resolver lookup holds its
+slot until getaddrinfo returns, even after the user got an answer. The
+default of 2 matches half of the default pool of 4. For heavy use of short
+names, raise `UV_THREADPOOL_SIZE` (set in the environment before the
+process starts) and `dns.fallbackMaxInFlight` together.
+
+The client address is the TCP peer, or the address a proxy in
+`http.trustProxy` reports; with `trustProxy: true` a client can choose it,
+so list the proxy's addresses instead. Per-address limits cannot separate
+users who share an address: an attacker behind the same address as its
+victims can make their logins by name wait up to `dns.timeoutMs`.
+
 ## Process-level error handling
 
 Every client socket event is validated before it reaches a handler, and each
@@ -410,8 +544,20 @@ When `sso.enabled` is `true`, two kinds of request skip the check:
 
 A cross-site HTML form cannot set custom headers, and `fetch()` cannot
 set them on a cross-site request without passing a CORS preflight,
-which WebSSH2 does not grant on these routes. So this bypass does not
-weaken the CSRF protection.
+which WebSSH2 does not grant on these routes. So the header bypass does
+not weaken the CSRF protection.
+
+The `trustedProxies` bypass is different: it looks only at the TCP peer,
+before any browser header. A proxy that relays browser requests (a
+reverse proxy, or an access gateway such as BIG-IP APM in front of
+WebSSH2) is the peer of every request it forwards, so listing it turns
+the check off for all of them, cross-site form posts included: a page on
+any site could then post a username, password and host of its choosing
+through the proxy, and the victim's browser would open a terminal on that
+host. List only proxies that make their own server-to-server POSTs, or
+that refuse cross-site credential POSTs themselves. Behind a relaying
+proxy, leave `sso.trustedProxies` empty and list the portal's origin in
+`http.allowedPostOrigins`.
 
 ### Decision table
 
@@ -507,7 +653,8 @@ WEBSSH2_SSO_TRUSTED_PROXIES="10.0.0.5"
 
 Requests from `10.0.0.5`, and requests with the `x-apm-username` header,
 skip the check. A cross-site form posted straight to WebSSH2 from
-another site is rejected. If users also post from a portal page, add its
+another site is rejected; one relayed through `10.0.0.5` is not, so this
+setup is safe only when the proxy makes the POST itself (see above). If users also post from a portal page, add its
 origin to `WEBSSH2_HTTP_ALLOWED_POST_ORIGINS`.
 
 **A curl or script integration.** A script posts credentials:
@@ -868,6 +1015,69 @@ and it has no lifecycle scripts and no new dependencies. The changes from
 commit `ace7248f`, which counts pending automatic pongs and terminates the
 socket past the limit. 8.23.1 (2026-11-27) is still inside the quarantine; the
 override pins the release the advisory names as fixed.
+
+## December 2026 Dependabot highs (engine.io 6.6.13, cross-spawn 7.1.1)
+
+Assessed 2026-12-04. Dependabot raised two HIGH alerts on `main`. Both fix
+versions are inside the 7-day quarantine and were adopted under the HIGH-CVE
+exception, after these checks:
+
+- **engine.io 6.6.13** (published 2026-11-23) was published by GitHub Actions
+  trusted publishing, approved by `darrachequesne` (the Socket.IO maintainer
+  who approved 6.6.12). Its GitHub release `engine.io@6.6.13` lists the two
+  body fixes (`f0df2892`, bound polling request chunk buffering; `9adc438d`,
+  a timeout for polling request bodies) and the move of `ws` to `^8.23.0`.
+  The tarball diff from 6.6.12 touches only `build/` and `package.json`. It
+  adds no dependencies and no lifecycle scripts.
+- **cross-spawn 7.1.1** (published 2026-11-28) was published by `satazor`, the
+  package's sole maintainer, who also published 7.1.0. Its `gitHead`
+  (`f408280b`) is the `v7.1.1` tag of `moxystudio/node-cross-spawn`. The diff
+  from 7.1.0 touches only `lib/parse.js`, `lib/util/escape.js`,
+  `lib/util/resolveCommand.js`, the README and `package.json` (a `prepare`
+  script, which npm does not run for a registry install, and dev tooling). It
+  adds no dependencies. The fix quotes the command for `cmd.exe`, strips
+  double quotes from it, and uses the child's `PATHEXT`.
+
+After the change `npm audit --audit-level=high` passes (11 LOW findings
+remain, none HIGH or CRITICAL).
+
+### GHSA-c8pq-854x-25q2 (Engine.IO memory exhaustion via chunked polling bodies)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: a long-polling POST body sent in many small chunks is buffered without bound |
+| Affected versions | < 6.6.13 (HIGH) |
+| Our exposure | **Production**: `socket.io@4.8.3` → `engine.io@6.6.12`, pinned by our own `overrides`. Affected, but mitigated |
+| Status | **Remediated 2026-12-04**: `overrides` bumped to `engine.io@6.6.13` |
+
+webssh2 already counted the TCP reads of every polling request body and
+dropped the request past 256 reads before login, 2,048 after
+(`app/services/pre-login-limit.ts`), so a direct connection could not hold
+more than that many pieces per request. The upstream fix moves the bound into
+Engine.IO itself (`maxBufferedChunks`, default 10,000, and a 30-second
+`httpRequestBodyTimeout`).
+
+Engine.IO 6.6.13 also moved a polling transport's `maxHttpBufferSize` into
+the transport's own `opts`. The pre-login limit now sets the body size there
+(and `maxBufferedChunks` to the same 256 / 2,048 reads), so a login still
+raises the limit on a long-polling connection. Without that, a logged-in
+polling client's paste over the pre-login size (128 KiB by default) would
+have been refused. The read-counting wrapper still applies to 6.6.13 and
+stays as a backstop.
+
+### GHSA-w3gc-668g-rf8f (cross-spawn command injection on Windows)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Command injection through the command name when spawning through `cmd.exe` on Windows |
+| Affected versions | >= 7.0.0, < 7.1.1 and < 6.0.8 (HIGH) |
+| Our exposure | Dev toolchain only: `eslint` → `cross-spawn@7.1.0`. Not in the runtime image, and only exploitable on Windows. Not affected |
+| Status | **Remediated 2026-12-04**: `overrides` bumped to `cross-spawn@7.1.1` |
+
+The project builds, tests and runs on Linux and macOS, and eslint spawns no
+commands built from untrusted input; updated under the HIGH exception anyway.
+7.1.2 is also out, but the override pins the release the advisory names as
+fixed.
 
 ## December 2026 Dependabot moderates (qs, vitest, minimatch, glob)
 

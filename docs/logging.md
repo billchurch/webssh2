@@ -32,7 +32,7 @@ Each log event combines core metadata with an event-specific payload. Core field
 | `username` | string | Normalised username when known. |
 | `target_host` | string | Final SSH target hostname or IP. |
 | `target_port` | number | Final SSH target port. |
-| `protocol` | string | `ssh`, `sftp`, or `scp` once supported. |
+| `protocol` | string | `ssh` or `telnet` (the socket's namespace); `sftp` or `scp` once supported. |
 | `subsystem` | string | `shell`, `sftp`, `scp`, or `exec`. |
 | `status` | string | `success` or `failure` semantics per event. |
 | `duration_ms` | number | Milliseconds captured via monotonic timers. |
@@ -45,7 +45,7 @@ Each log event combines core metadata with an event-specific payload. Core field
 | Event | Description |
 | --- | --- |
 | `auth_attempt` | User initiated authentication (password or key) |
-| `auth_success` | Authentication completed successfully |
+| `auth_success` | Authentication completed successfully. For telnet, logged only when the automated login (`telnet.auth.loginPrompt`) is seen to succeed; a failed one (`telnet.auth.failurePattern`) is an `auth_failure`. Without `loginPrompt` the gateway cannot tell, and logs neither |
 | `auth_failure` | Authentication rejected by SSH server (wrong credentials) |
 | `credential_replay` | The user's stored password typed into the shell on request (`allowReplay`) |
 | `credential_replay_refused` | Replay refused because the session's credentials are server-configured (`user.*`, including when the SSO middleware fills them in); `data.credential_source` is `config`. Never carries a credential |
@@ -97,7 +97,9 @@ Configure it in [CONFIG-JSON.md](./configuration/CONFIG-JSON.md#ssh-algorithm-au
 
 | Event | Description |
 | --- | --- |
-| `security_posture` | A permissive security setting is active (warn). Among them, `reason: ssh_weak_algorithms_allowed` names the SHA-1 (`*-sha1` key exchange, `ssh-rsa`, `ssh-dss`, `hmac-sha1*`) and CBC ciphers the effective `ssh.algorithms` lists allow, in the message and in `data.algorithms`. It is a log line only; what is negotiated doesn't change. `reason: session_secret_example_value` means `session.secret` is a value published in the examples or documentation. `reason: socket_per_client_limit_off` (logged once, at the first such connection) means Socket.IO connections come from a loopback or private address with `http.trustProxy` unset, so `ssh.maxSocketsPerClient` is not applied to them (`ssh.maxTotalSockets` still is) |
+| `security_posture` | A permissive security setting is active (warn). Among them, `reason: ssh_weak_algorithms_allowed` names the SHA-1 (`*-sha1` key exchange, `ssh-rsa`, `ssh-dss`, `hmac-sha1*`) and CBC ciphers the effective `ssh.algorithms` lists allow, in the message and in `data.algorithms`. It is a log line only; what is negotiated doesn't change. `reason: session_secret_example_value` means `session.secret` is a value published in the examples or documentation. `reason: ssh_allowed_subnets_allow_all` (or `telnet_allowed_subnets_allow_all`) means the list has a `0.0.0.0/0`, `*.*.*.*` or `::/0` entry, which allows every address of that family. `reason: socket_per_client_limit_off` (logged once, at the first such connection) means Socket.IO connections come from a loopback or private address with `http.trustProxy` unset, so `ssh.maxSocketsPerClient` is not applied to them (`ssh.maxTotalSockets` still is) |
+| `env_boolean_invalid` | A boolean environment variable held something other than true/false, 1/0, yes/no or on/off; it was ignored and the configured or default value kept. `data.source` names the variable |
+| `allowed_subnets_config_invalid` | An `ssh.allowedSubnets` or `telnet.allowedSubnets` entry did not parse and was dropped; `reason` names the setting and the entry, or says that no valid entry is left and every target is refused |
 | `algorithm_audit_config_invalid` | An `ssh.algorithmAudit` value was invalid and ignored; `data.source` names `config.json` or the variable |
 | `connection_info_config_invalid` | An `options.connectionInfo` value was not a boolean; the option stays off. `data.source` names `config.json` or the variable |
 
@@ -106,7 +108,7 @@ Configure it in [CONFIG-JSON.md](./configuration/CONFIG-JSON.md#ssh-algorithm-au
 | Event | Description |
 | --- | --- |
 | `session_init` | WebSocket connection established, session created |
-| `session_start` | SSH shell or subsystem opened |
+| `session_start` | SSH shell or subsystem opened; for telnet, the TCP connection to the target opened (`protocol: telnet`) |
 | `session_end` | Session terminated (user logout, disconnect, timeout) |
 
 #### Terminal Events
@@ -121,9 +123,9 @@ Configure it in [CONFIG-JSON.md](./configuration/CONFIG-JSON.md#ssh-algorithm-au
 
 | Event | Description |
 | --- | --- |
-| `policy_block` | Action denied by security policy. `reason: "session_credentials_withheld"`: a telnet socket did not use the SSH credentials kept in the session and prompted instead; `data.credentialSource` is `basicAuth`, `config` or `post` |
+| `policy_block` | Action denied by security policy. `reason: "session_credentials_withheld"`: a telnet socket did not use the SSH credentials kept in the session and prompted instead; `data.credentialSource` is `basicAuth`, `config` or `post`. `reason: "url_credentials"`: a page request carried credentials in its query string and got 400; `data.params` names the parameters, never their values. `reason: "same_origin_cross-site"` or `"same_origin_unverified-origin"`: another site made the browser request `/ssh/clear-credentials`; `data` has the route, `origin` and `secFetchSite` |
 | `csp_violation` | Content-Security-Policy violation report received at `/ssh/csp-report` (report-only or enforce mode); rate-limited; logged at warn level |
-| `error` | Unexpected system failure (include `error_code` and `reason`) |
+| `error` | Unexpected system failure (include `error_code` and `reason`). A request that fails before or in a route (a malformed JSON body or URL, say) is one `error` record with `data.statusCode`, `method` and `path` and the client address, never a stack trace; `warn` for a 4xx, `error` for a 500. The client gets the status text only |
 | `socket_payload_invalid` | Client socket event payload failed validation and was rejected; `data.socket_event` names the event, `reason` the validation error (never the payload) |
 | `socket_origin_rejected` | A browser Socket.IO handshake (polling or WebSocket, SSH or telnet) was refused: its `Origin` is not listed in `http.origins` and it did not present a valid page token, or its `Origin` is `null` or malformed; `data` has `path`, `origin`, `secFetchSite` and `step` (`null-origin`, `malformed-origin`, `unverified-cross-site`, `missing-token`, `no-session-token`, `token-mismatch`, `token-expired`), `reason` is `socket_origin_<step>`; the token and cookie are never logged |
 | `socket_handler_error` | A socket event handler threw or rejected; the client gets a generic `ssherror` |
@@ -278,6 +280,15 @@ Key behaviours:
 - Syslog transport is opt-in; operators must provision certificates and network routes.
 - Document the event schema in release notes so SIEM parsers stay in sync.
 - Provide scripts for validating syslog connectivity (e.g., `openssl s_client`).
+- Every record is one line. Text inside a record (a username, a reason) has
+  its control characters escaped: C0 by JSON, and DEL, the C1 controls and
+  U+2028/U+2029 as `\uXXXX` too, so a terminal or a Unicode-aware line
+  splitter sees the same single line. A `reason` longer than 512 characters
+  is cut, never the record dropped. In syslog structured data `\`, `"` and `]`
+  are escaped as RFC 5424 requires.
+- `DEBUG=webssh2:*` output is unstructured troubleshooting text on stderr.
+  Control characters in it are escaped, so each call stays on one line, but
+  do not ship it to the sink that holds the audit records.
 
 ## Current Progress
 

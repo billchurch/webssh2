@@ -113,6 +113,29 @@ export function resolveConfinedPath(
 }
 
 /**
+ * Where a listing of `~` (the panel's start, and its Home button) begins.
+ * Without allowedPaths, or when the home directory is allowed, it is `~`.
+ * Otherwise it is the first allowed path that resolves, so the panel opens
+ * where the user may look instead of failing on a forbidden home directory.
+ */
+export function resolveStartPath(
+  requestedPath: string,
+  allowedPaths: readonly string[] | null,
+  homeDir: string | undefined
+): string {
+  if (requestedPath !== '~' || !hasAllowedPaths(allowedPaths)) {
+    return requestedPath
+  }
+  if (resolveConfinedPath(requestedPath, allowedPaths, homeDir).ok) {
+    return requestedPath
+  }
+  const firstAllowed = allowedPaths.find(
+    allowedPath => allowedPath !== '' && resolveRemotePath(allowedPath, homeDir).ok
+  )
+  return firstAllowed ?? requestedPath
+}
+
+/**
  * Whether an absolute, normalised path equals root or lies under it
  * (`/a/bc` is not under `/a/b`)
  */

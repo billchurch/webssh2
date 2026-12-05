@@ -26,6 +26,8 @@ import { DEFAULTS, DEFAULT_AUTH_METHODS } from '../app/constants/index.js'
 import type { Result } from '../app/types/result.js'
 import { ok, err, isErr } from '../app/utils/result.js'
 import { createAuthMethod } from '../app/types/branded.js'
+import type { StartCaresQuery } from '../app/ssh/cares-query.js'
+import { createBoundedResolver, type BoundedResolver } from '../app/ssh/bounded-resolver.js'
 import { createResourceBudgets } from '../app/services/resource-budget.js'
 import {
   parseCredentials,
@@ -847,3 +849,20 @@ export function combineAll<T, E>(
 
   return ok(values)
 }
+
+/**
+ * A c-ares query that reports every name as not existing, so the bounded
+ * resolver goes on to dns.lookup (which tests mock). Keeps unit tests off
+ * the network.
+ */
+export const caresReportsNotFound: StartCaresQuery = () => ({
+  result: Promise.resolve(err({ kind: 'not-found' as const })),
+  cancel: () => undefined
+})
+
+/** A hosts file that lists nothing, so tests never read /etc/hosts. */
+export const noHostsFile = (): undefined => undefined
+
+/** A bounded resolver whose names reach only the (mocked) dns.lookup. */
+export const createLookupOnlyResolver = (): BoundedResolver =>
+  createBoundedResolver({ startQuery: caresReportsNotFound, hostsLookup: noHostsFile })

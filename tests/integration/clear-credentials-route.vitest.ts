@@ -99,3 +99,41 @@ describe('GET /ssh/clear-credentials', () => {
     expect(after.authenticated).toBe(false)
   })
 })
+
+// A cross-site <img> or link must not log the user out, nor make the browser
+// delete every cookie of the gateway's domain (Clear-Site-Data)
+describe('GET /ssh/clear-credentials from another site', () => {
+  const REFUSED: ReadonlyArray<[string, Record<string, string>]> = [
+    ['a cross-site <img>', { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'image' }],
+    ['a cross-site navigation', { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate' }],
+    ['a same-site page (sibling subdomain)', { 'Sec-Fetch-Site': 'same-site' }],
+    ['an Origin without Sec-Fetch-Site', { Origin: 'https://evil.example' }]
+  ]
+
+  it.each(REFUSED)('refuses %s and keeps the credentials', async (_label, headers) => {
+    const agent = request.agent(buildApp())
+    await agent.get('/test/seed').expect(204)
+
+    const res = await agent.get('/ssh/clear-credentials').set(headers)
+
+    expect(res.status).toBe(HTTP.FORBIDDEN)
+    expect(res.headers[HEADERS.CLEAR_SITE_DATA.toLowerCase()]).toBeUndefined()
+    const after = await peek(agent)
+    expect(after.keys).toEqual(expect.arrayContaining(CREDENTIAL_KEYS))
+    expect(after.authenticated).toBe(true)
+  })
+
+  const ACCEPTED: ReadonlyArray<[string, Record<string, string>]> = [
+    ['a link on the gateway page', { 'Sec-Fetch-Site': 'same-origin' }],
+    ['a typed URL or bookmark', { 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate' }],
+    ['a non-browser client', {}]
+  ]
+
+  it.each(ACCEPTED)('clears for %s', async (_label, headers) => {
+    const agent = request.agent(buildApp())
+    await agent.get('/test/seed').expect(204)
+
+    expectClearedResponse(await agent.get('/ssh/clear-credentials').set(headers))
+    expect((await peek(agent)).authenticated).toBe(false)
+  })
+})

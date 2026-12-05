@@ -43,7 +43,7 @@ export function buildSocketLogContext(
   options: SocketLogOptions = {}
 ): LogContext {
   const context: Record<string, unknown> = {
-    protocol: 'ssh',
+    protocol: adapter.protocol,
     subsystem: options.subsystem ?? 'shell'
   }
 

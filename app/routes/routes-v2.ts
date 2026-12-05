@@ -6,6 +6,11 @@ import basicAuth from 'basic-auth'
 import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug, logCspViolation } from '../logger.js'
 import { createAuthMiddleware, createPostOriginGuards } from '../middleware/index.js'
+import { rotateSessionForCredentials } from '../middleware/session-rotation.js'
+import {
+  createSameOriginGuard,
+  createUrlCredentialGuard
+} from '../middleware/request-guards.middleware.js'
 import {
   processAuthParameters,
   type AuthSession,
@@ -32,6 +37,7 @@ import {
   sanitizeCredentialsForLogging
 } from './handlers/ssh-handler.js'
 import type { SshTarget } from '../validation/ssh-target.js'
+import { isGatewayOrUserNavigation } from '../security/same-origin-request.js'
 import { createSshConfigResponse } from './handlers/ssh-config-handler.js'
 import { registerCspReportRoute } from './handlers/csp-report-handler.js'
 
@@ -50,6 +56,9 @@ type ExpressRequest = Request & {
   session: AuthSession & Record<string, unknown>
   sessionID: string
 }
+
+const headerValue = (value: string | string[] | undefined): string | undefined =>
+  Array.isArray(value) ? value[0] : value
 
 /** Log an invalid sshterm that was replaced by config.ssh.term */
 const logInvalidTerm = (): void => {
@@ -228,12 +237,24 @@ async function handleSshGetRoute(
   )
 
   updateSessionCredentials(expressReq.session, connectionResult.value)
+  // This page logs in by itself, and a browser resends cached Basic Auth on
+  // any navigation, so a link on another site could pick its env vars and
+  // header. They are read from the query only when the browser says the
+  // request came from the gateway's own pages or the user. Without
+  // Sec-Fetch-Site (non-browser clients, and browsers on a plain-HTTP host
+  // name, which send it to no one) they are ignored; the login proceeds.
+  const fromGatewayOrUser = isGatewayOrUserNavigation(headerValue(req.headers['sec-fetch-site']))
+  if (!fromGatewayOrUser) {
+    debug('Ignoring env and header in the query: not a same-origin or user navigation')
+  }
   // Only a request carrying its own Basic Auth credentials may set env vars.
   // Credentials the auth middleware filled in from config.user do not count,
   // or an anonymous link could pre-seed env for the operator login (#586).
-  const { headerOverride } = processAuthParameters(routeRequest.query, expressReq.session, {
-    acceptEnv: basicAuth(req) !== undefined
-  })
+  const { headerOverride } = processAuthParameters(
+    fromGatewayOrUser ? routeRequest.query : {},
+    expressReq.session,
+    { acceptEnv: fromGatewayOrUser && basicAuth(req) !== undefined }
+  )
 
   await serveSshClient(expressReq, res, connectionResult.value, { hostOverride, headerOverride })
 }
@@ -324,12 +345,21 @@ async function handlePostAuthRoute(
     return
   }
 
-  // Create and apply session updates
+  // Create and apply session updates, in a session with a new id unless it
+  // already holds exactly these credentials
   const sessionUpdates = createAuthSessionUpdates(
     authResult.value.credentials,
     authResult.value.connection,
     usesConfigCredentials ? 'config' : undefined
   )
+  const rotation = await rotateSessionForCredentials(expressReq, sessionUpdates)
+  if (!rotation.ok && rotation.error === 'store-error') {
+    applyRouteResponse({
+      status: HTTP.INTERNAL_SERVER_ERROR,
+      data: { error: HTTP.INTERNAL_ERROR_MESSAGE }
+    }, res)
+    return
+  }
   Object.assign(expressReq.session, sessionUpdates)
 
   // Log sanitized data
@@ -362,6 +392,10 @@ export function createRoutesV2(config: Config): Router {
   const auth = createAuthMiddleware(config)
   // CSRF origin check for the credential POST routes (#580)
   const postOriginGuards = createPostOriginGuards(config)
+  // Page routes refuse credentials in the query string (login CSRF by link)
+  const urlCredentialGuard = createUrlCredentialGuard(config)
+  // The logout route runs only for the gateway's own pages or a typed URL
+  const sameOriginGuard = createSameOriginGuard(config)
   
   /**
    * CSP violation report endpoint — unauthenticated, rate-limited, 8 kb cap.
@@ -379,7 +413,7 @@ export function createRoutesV2(config: Config): Router {
   /**
    * Root route - uses default config
    */
-  router.get('/', asyncRouteHandler(async (req: Request, res: Response) => {
+  router.get('/', urlCredentialGuard, asyncRouteHandler(async (req: Request, res: Response) => {
     const expressReq = req as unknown as ExpressRequest
     debug('GET / - Root route accessed')
 
@@ -396,7 +430,7 @@ export function createRoutesV2(config: Config): Router {
   /**
    * Host route without parameter - uses config default
    */
-  router.get('/host/', auth, asyncRouteHandler(async (req: Request, res: Response) => {
+  router.get('/host/', urlCredentialGuard, auth, asyncRouteHandler(async (req: Request, res: Response) => {
     debug('GET /host/ - Default host route')
     await handleSshGetRoute(req, res, config)
   }))
@@ -404,7 +438,7 @@ export function createRoutesV2(config: Config): Router {
   /**
    * Host route with parameter
    */
-  router.get('/host/:host', auth, asyncRouteHandler(async (req: Request, res: Response) => {
+  router.get('/host/:host', urlCredentialGuard, auth, asyncRouteHandler(async (req: Request, res: Response) => {
     const expressReq = req as unknown as ExpressRequest
     const hostParam = expressReq.params['host']
     // Express route params are always strings for named params, but type allows string[]
@@ -435,9 +469,10 @@ export function createRoutesV2(config: Config): Router {
   }))
 
   /**
-   * Clear credentials route
+   * Clear credentials route. Same-origin or user-initiated requests only:
+   * its Clear-Site-Data header deletes every cookie of the gateway's domain.
    */
-  router.get('/clear-credentials', (req: Request, res: Response) => {
+  router.get('/clear-credentials', sameOriginGuard, (req: Request, res: Response) => {
     const expressReq = req as unknown as ExpressRequest
     debug('Clearing SSH credentials from session')
 
