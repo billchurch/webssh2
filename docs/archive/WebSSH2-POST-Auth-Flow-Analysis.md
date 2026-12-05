@@ -131,6 +131,10 @@ sequenceDiagram
 
 ### Supported POST Parameters
 
+> Archived analysis: `allowreplay`, `readyTimeout` and `header.color` are now
+> ignored. See [SSO.md](../features/SSO.md#supported-parameters) for the
+> current list.
+
 ```typescript
 interface POSTAuthParams {
   // Required Authentication
