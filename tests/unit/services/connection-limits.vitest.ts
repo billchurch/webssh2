@@ -162,13 +162,13 @@ describe('a peer that looks like a proxy, with http.trustProxy unset', () => {
       TEST_IPS.PRIVATE_172,
       TEST_IPS.PRIVATE_192,
       `::ffff:${TEST_IPS.PRIVATE_10}`,
-      '::1',
-      'fd12:3456::1',
-      'fe80::1%eth0'
+      TEST_IPS.LOCALHOST_V6,
+      TEST_IPS.UNIQUE_LOCAL_V6,
+      TEST_IPS.LINK_LOCAL_V6_ZONE
     ]) {
       expect(isLocalOrPrivateAddress(address)).toBe(true)
     }
-    for (const address of [TEST_NETWORK.FORWARDED_IP, `::ffff:${TEST_NETWORK.FORWARDED_IP}`, '2001:db8::1', 'nonsense']) {
+    for (const address of [TEST_NETWORK.FORWARDED_IP, `::ffff:${TEST_NETWORK.FORWARDED_IP}`, TEST_IPS.DOCUMENTATION_V6, 'nonsense']) {
       expect(isLocalOrPrivateAddress(address)).toBe(false)
     }
   })
