@@ -3,6 +3,12 @@
 
 import Database, { type Database as BetterSqlite3Database } from 'better-sqlite3'
 import fs from 'node:fs'
+import {
+  decideHostKey,
+  hostKeyType,
+  normalizeHostName,
+  type HostKeyMismatchReason,
+} from './host-key-decision.js'
 
 /**
  * Result of looking up a host key
@@ -10,7 +16,21 @@ import fs from 'node:fs'
 export interface HostKeyLookupResult {
   status: 'trusted' | 'mismatch' | 'unknown'
   storedKey?: string
+  /** The stored key's algorithm, when a stored key is reported */
+  storedAlgorithm?: string
+  /** Why the key is a mismatch (only with status "mismatch") */
+  reason?: HostKeyMismatchReason
 }
+
+/**
+ * Every key for one host:port. Host names are compared without case, IPv6
+ * brackets or a trailing dot; the SQL expression and normalizeHostName()
+ * must agree.
+ */
+const SELECT_HOST_KEYS_SQL =
+  'SELECT host, port, algorithm, key, added_at, comment FROM host_keys ' +
+  "WHERE lower(rtrim(ltrim(host, '['), '].')) = ? AND port = ? " +
+  'ORDER BY added_at, algorithm'
 
 /**
  * A stored host key record
@@ -49,13 +69,16 @@ export class HostKeyStore {
   /**
    * Look up a host key in the store.
    *
-   * When presentedKey is provided, compares it to the stored key:
-   *   - "trusted"  if the presented key matches the stored key
-   *   - "mismatch" if there is a stored key but it differs
-   *   - "unknown"  if there is no stored key for this host/port/algorithm
+   * The decision is per host:port, not per algorithm. When presentedKey is
+   * provided:
+   *   - "trusted"  if a stored key of the presented type has the same data
+   *   - "mismatch" if any key is stored for the host:port but none matches,
+   *                also when none of the presented type is stored
+   *                (reason "type-not-stored")
+   *   - "unknown"  if no key at all is stored for the host:port
    *
-   * When presentedKey is omitted, returns the stored key if present
-   * ("trusted") or "unknown" if no record exists.
+   * When presentedKey is omitted, returns the stored key of that type if
+   * present ("trusted") or "unknown" if there is none.
    */
   lookup(
     host: string,
@@ -63,32 +86,42 @@ export class HostKeyStore {
     algorithm: string,
     presentedKey?: string
   ): HostKeyLookupResult {
-    if (this.db === null) {
-      return { status: 'unknown' }
-    }
+    const stored = this.getAll(host, port)
 
-    const row = this.db
-      .prepare('SELECT key FROM host_keys WHERE host = ? AND port = ? AND algorithm = ?')
-      .get(host, port, algorithm) as { key: string } | undefined
-
-    if (row === undefined) {
-      return { status: 'unknown' }
-    }
-
-    // No presented key means caller just wants to know if we have a record
     if (presentedKey === undefined) {
-      return { status: 'trusted', storedKey: row.key }
+      const entry = stored.find(row => hostKeyType(row.algorithm) === hostKeyType(algorithm))
+      return entry === undefined
+        ? { status: 'unknown' }
+        : { status: 'trusted', storedKey: entry.key, storedAlgorithm: entry.algorithm }
     }
 
-    if (row.key === presentedKey) {
-      return { status: 'trusted', storedKey: row.key }
+    const decision = decideHostKey(stored, algorithm, presentedKey)
+    switch (decision.status) {
+      case 'unknown':
+        return { status: 'unknown' }
+      case 'trusted':
+        return {
+          status: 'trusted',
+          storedKey: decision.storedKey,
+          storedAlgorithm: decision.storedAlgorithm,
+        }
+      case 'mismatch':
+        return {
+          status: 'mismatch',
+          storedKey: decision.storedKey,
+          storedAlgorithm: decision.storedAlgorithm,
+          reason: decision.reason,
+        }
+      default: {
+        const exhaustive: never = decision
+        return exhaustive
+      }
     }
-
-    return { status: 'mismatch', storedKey: row.key }
   }
 
   /**
-   * Get all stored keys for a given host and port
+   * Get all stored keys for a given host and port. Host names match without
+   * case, IPv6 brackets or a trailing dot.
    */
   getAll(host: string, port: number): StoredHostKey[] {
     if (this.db === null) {
@@ -96,8 +129,8 @@ export class HostKeyStore {
     }
 
     const rows = this.db
-      .prepare('SELECT host, port, algorithm, key, added_at, comment FROM host_keys WHERE host = ? AND port = ?')
-      .all(host, port) as Array<{
+      .prepare(SELECT_HOST_KEYS_SQL)
+      .all(normalizeHostName(host), port) as Array<{
         host: string
         port: number
         algorithm: string

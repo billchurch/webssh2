@@ -207,7 +207,10 @@ WEBSSH2_SSH_ALGORITHMS_PRESET=cnsa1
   strongest first too (`ecdsa-sha2-nistp384` and `rsa-sha2-512` first,
   `ssh-rsa` last). Every server that connects with the default still
   connects, but a server with several host keys may present a different
-  one, which host key verification treats as unknown.
+  one. Host key verification decides per host: for a host in the server
+  store the gateway prefers the stored key types, and a key of a type the
+  store (server or browser) doesn't hold for a known host is refused as a
+  mismatch, not treated as unknown.
 
 The `strict` preset is P-256 only, so it is not strict in CNSA terms; use
 `cnsa1`. A per-category list set beside a preset overrides that category.

@@ -122,14 +122,53 @@ describe('HostKeyStore', () => {
       store.close()
     })
 
-    it('should distinguish by algorithm', () => {
+    it('should report a mismatch when the host has keys but none of the presented type', () => {
       seedTestDb(ctx.dbPath)
       const store = new HostKeyStore(ctx.dbPath)
 
       // server1 has ssh-ed25519 and ssh-rsa, but not ecdsa
-      const resultEcdsa = store.lookup('server1.example.com', 22, 'ecdsa-sha2-nistp256', 'some-key')
+      const resultEcdsa = store.lookup('server1.example.com', 22, 'ecdsa-sha2-nistp256', TEST_KEY_ECDSA)
 
-      expect(resultEcdsa.status).toBe('unknown')
+      expect(resultEcdsa.status).toBe('mismatch')
+      expect(resultEcdsa.reason).toBe('type-not-stored')
+      expect(resultEcdsa.storedKey).toBeDefined()
+      expect(resultEcdsa.storedAlgorithm).toBeDefined()
+      store.close()
+    })
+
+    it('should report key-changed for a different key of a stored type', () => {
+      seedTestDb(ctx.dbPath)
+      const store = new HostKeyStore(ctx.dbPath)
+
+      const result = store.lookup('server1.example.com', 22, 'ssh-rsa', 'DIFFERENT_KEY_DATA')
+
+      expect(result).toEqual({
+        status: 'mismatch',
+        reason: 'key-changed',
+        storedKey: TEST_KEY_RSA,
+        storedAlgorithm: 'ssh-rsa',
+      })
+      store.close()
+    })
+
+    it('should match host names without case or a trailing dot', () => {
+      seedTestDb(ctx.dbPath)
+      const store = new HostKeyStore(ctx.dbPath)
+
+      expect(store.lookup('Server1.Example.COM', 22, 'ssh-ed25519', TEST_KEY_ED25519).status)
+        .toBe('trusted')
+      expect(store.lookup('server1.example.com.', 22, 'ecdsa-sha2-nistp256', TEST_KEY_ECDSA).status)
+        .toBe('mismatch')
+      store.close()
+    })
+
+    it('should return "unknown" without presentedKey for a type the host lacks', () => {
+      seedTestDb(ctx.dbPath)
+      const store = new HostKeyStore(ctx.dbPath)
+
+      const result = store.lookup('server1.example.com', 22, 'ecdsa-sha2-nistp256')
+
+      expect(result.status).toBe('unknown')
       store.close()
     })
 

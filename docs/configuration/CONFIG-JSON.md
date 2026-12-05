@@ -1185,13 +1185,61 @@ SSH host key verification provides TOFU (Trust On First Use) protection against 
 
 - `ssh.hostKeyVerification.mode` (`'server'` | `'client'` | `'hybrid'`, default: `'hybrid'`): Operational mode. `server` uses only the SQLite store, `client` uses only the browser localStorage store, `hybrid` checks the server store first and falls back to the client store for unknown keys. The mode sets sensible defaults for which stores are enabled, but explicit store flags override mode defaults.
 
-- `ssh.hostKeyVerification.unknownKeyAction` (`'prompt'` | `'alert'` | `'reject'`, default: `'prompt'`): What the server does with a key that the server store doesn't have, **when the client store is disabled** (`server` mode, or `clientStore.enabled: false`). `prompt` asks the user to accept or reject, `alert` allows the connection with a warning, `reject` blocks the connection. When the client store is enabled (`hybrid` and `client` modes, the default), the server hands an unknown key to the browser instead, and the browser asks the user to accept or reject it whatever `unknownKeyAction` says; to enforce `alert` or `reject`, use `server` mode or set `clientStore.enabled` to `false`.
+- `ssh.hostKeyVerification.unknownKeyAction` (`'prompt'` | `'alert'` | `'reject'`, default: `'prompt'`): What happens to the key of a host that no store has any key for. `prompt` asks the user to accept or reject, `alert` allows the connection with a warning, `reject` blocks the connection. With the client store enabled (`hybrid` and `client` modes), the browser is asked first and a key it already trusts connects; then `reject` refuses a key the browser doesn't have (the user is not offered a prompt, and the server refuses an accepted unknown key), and `alert` and `prompt` both ask the user. With the client store disabled (`server` mode), `alert` allows the connection with a warning and the client is never asked.
 
 - `ssh.hostKeyVerification.serverStore.enabled` (boolean): Whether the server-side SQLite store is active. Defaults are derived from `mode` but can be overridden explicitly.
 
-- `ssh.hostKeyVerification.serverStore.dbPath` (string, default: `'/data/hostkeys.db'`): Path to the SQLite database file. The application opens it read-only. Use `npm run hostkeys` (from a source checkout) or `npm run hostkeys:prod` (in the Docker image) to manage keys; see [Seeding the Server Store](#seeding-the-server-store).
+- `ssh.hostKeyVerification.serverStore.dbPath` (string, default: `'/data/hostkeys.db'`): Path to the SQLite database file. The application opens it read-only. Use `npm run hostkeys` (from a source checkout) or `npm run hostkeys:prod` (in the Docker image) to manage keys; see [Seeding the Server Store](#seeding-the-server-store). If the server store is enabled and the file does not exist at startup, the store holds no keys (every host is unknown to it) and the server logs a warning; a file created later is opened only after a restart.
 
 - `ssh.hostKeyVerification.clientStore.enabled` (boolean): Whether the client-side browser localStorage store is active. Defaults are derived from `mode` but can be overridden explicitly.
+
+#### Keys are checked per host, not per key type
+
+A store holds keys per host, port and key type, but decides per host and
+port. When a store holds any key for the host, a presented key that matches
+none of them is a **mismatch** (the connection is refused, as for a changed
+key), also when the store holds no key of the presented type. A host is
+**unknown** (and `unknownKeyAction` applies) only when the store holds no key
+for it at all. Host names are compared without case, IPv6 brackets or a
+trailing dot.
+
+So that a server with several host keys presents one that is stored, the
+gateway puts the host-key algorithms whose key type the server store holds
+for the host first in its preference list (`ssh.algorithms.serverHostKey`),
+each group in its configured order. Nothing is added to or removed from the
+list. The browser store can't steer negotiation that way, because the server
+doesn't know its contents before the handshake.
+
+There is no setting to accept a new key type for a known host. To trust a
+host's new key type, add it to the store: `npm run hostkeys -- --host` (or
+`--known-hosts ... --commit`) for the server store, or, for the browser
+store, remove the host's old key under Trusted Host Keys in Settings and
+reconnect (or add the new key there by hand). A host that keeps its stored
+key type and adds another needs nothing: the gateway keeps negotiating the
+stored type.
+
+**Upgrade note (releases after 6.4.0).** Earlier releases looked keys up per
+key type, so a known host that presented a key of a type the store did not
+hold was treated as unknown: the browser prompted for it (or
+`unknownKeyAction` applied), where a changed key of the stored type was
+refused. Such a key is now refused as a mismatch, in the server store and
+in the browser store. And with the client store enabled,
+`unknownKeyAction: 'reject'` now refuses unknown keys; it used to be ignored
+and the browser prompted. What to check when upgrading:
+
+- If you seeded the server store, it is now preferred in negotiation, so a
+  host whose stored key type it still offers connects as before. A host
+  that no longer offers any stored key type, or whose stored types
+  `ssh.algorithms.serverHostKey` (or the preset) no longer allows, is
+  refused: seed the key it now presents.
+- If you changed `ssh.algorithms.serverHostKey` or the algorithm preset
+  (`strongest-first`, `cnsa1`) since users stored keys in the browser, a
+  host may now present another key type than the one stored and be refused;
+  users remove the old key in Settings and reconnect.
+- If you run `hybrid` or `client` mode with `unknownKeyAction: 'reject'`,
+  only keys already in the server store or the user's browser store
+  connect. Set `prompt` to keep prompting.
+
 
 #### Default Host Key Verification Configuration
 
@@ -1231,7 +1279,7 @@ SSH host key verification provides TOFU (Trust On First Use) protection against 
 }
 ```
 
-Server store is checked first. If the key is unknown on the server, the client's browser store is consulted. Keys unknown to both prompt the user, whatever `unknownKeyAction` is set to.
+Server store is checked first. A host the server store has keys for is decided there: its stored key connects, any other key (of any type) is refused. For a host the server store has no key for, the client's browser store is consulted the same way. Hosts unknown to both prompt the user with `unknownKeyAction: 'prompt'` (the default) or `'alert'`, and are refused with `'reject'`.
 
 **Server-only mode (centrally managed keys):**
 
@@ -1262,7 +1310,7 @@ Only the server SQLite store is used. Unknown keys are rejected — administrato
 }
 ```
 
-Only the client browser store is used. Users manage their own trusted keys via the settings UI. Unknown keys always prompt the user; `unknownKeyAction` has no effect in this mode.
+Only the client browser store is used. Users manage their own trusted keys via the settings UI. Unknown hosts prompt the user, unless `unknownKeyAction` is `'reject'`: then only keys the user already stored (or added by hand in Settings) connect.
 
 **Alert-only (log but don't block):**
 

@@ -115,6 +115,55 @@ describe('HostKeyService', () => {
     })
   })
 
+  describe('serverStoreMissing', () => {
+    it('is true when the server store is enabled but its database is missing', () => {
+      const svc = new HostKeyService(buildConfig({
+        serverStore: { enabled: true, dbPath: ctx.dbPath },
+      }))
+
+      expect(svc.serverStoreMissing).toBe(true)
+      svc.close()
+    })
+
+    it('is false when the database exists or the server store is off', () => {
+      seedTestDb(ctx.dbPath)
+      const open = new HostKeyService(buildConfig({
+        serverStore: { enabled: true, dbPath: ctx.dbPath },
+      }))
+      const off = new HostKeyService(buildConfig({
+        serverStore: { enabled: false, dbPath: '/nonexistent/hostkeys.db' },
+      }))
+
+      expect(open.serverStoreMissing).toBe(false)
+      expect(off.serverStoreMissing).toBe(false)
+      open.close()
+      off.close()
+    })
+  })
+
+  describe('serverKeyAlgorithms', () => {
+    it('lists the algorithms stored for a host:port', () => {
+      seedTestDb(ctx.dbPath)
+      const svc = new HostKeyService(buildConfig({
+        serverStore: { enabled: true, dbPath: ctx.dbPath },
+      }))
+
+      expect(svc.serverKeyAlgorithms('server1.example.com', 22)).toEqual(['ssh-ed25519'])
+      expect(svc.serverKeyAlgorithms('server1.example.com', 2222)).toEqual([])
+      svc.close()
+    })
+
+    it('is empty when the server store is not enabled', () => {
+      seedTestDb(ctx.dbPath)
+      const svc = new HostKeyService(buildConfig({
+        serverStore: { enabled: false, dbPath: ctx.dbPath },
+      }))
+
+      expect(svc.serverKeyAlgorithms('server1.example.com', 22)).toEqual([])
+      svc.close()
+    })
+  })
+
   describe('computeFingerprint', () => {
     it('should produce a SHA256: prefixed fingerprint', () => {
       const fingerprint = HostKeyService.computeFingerprint(TEST_KEY_ED25519)

@@ -22,6 +22,23 @@ interface HostKeyMismatchModalProps {
 export const HostKeyMismatchModal: Component<HostKeyMismatchModalProps> = (
   props
 ) => {
+  // RSA keys are 'ssh-rsa' on the wire whichever signature name was stored
+  const keyType = (algorithm: string): string =>
+    algorithm === 'rsa-sha2-256' || algorithm === 'rsa-sha2-512'
+      ? 'ssh-rsa'
+      : algorithm
+
+  const keyTypeChanged = (): boolean => {
+    const data = hostKeyMismatchData()
+    return (
+      data?.storedAlgorithm !== undefined &&
+      keyType(data.storedAlgorithm) !== keyType(data.algorithm)
+    )
+  }
+
+  const typeLabel = (algorithm: string | undefined): string =>
+    algorithm === undefined || algorithm === '' ? '' : ` (${algorithm})`
+
   const handleDismiss = () => {
     props.onDismiss()
     setIsHostKeyMismatchOpen(false)
@@ -73,13 +90,28 @@ export const HostKeyMismatchModal: Component<HostKeyMismatchModalProps> = (
             have changed. The connection has been refused for your safety.
           </p>
 
+          {/* A key of a type that is not trusted for this host */}
+          <Show when={keyTypeChanged()}>
+            <p class="mb-4 text-center text-sm text-red-300">
+              The server presented a {hostKeyMismatchData()!.algorithm} key, but
+              this host is trusted with a{' '}
+              {hostKeyMismatchData()!.storedAlgorithm} key.
+            </p>
+          </Show>
+
           {/* Fingerprint comparison */}
           <div class="mb-4 rounded-md bg-slate-800 p-3">
-            <div class="mb-1 text-xs text-slate-500">Expected Fingerprint</div>
+            <div class="mb-1 text-xs text-slate-500">
+              Expected Fingerprint
+              {typeLabel(hostKeyMismatchData()!.storedAlgorithm)}
+            </div>
             <div class="mb-3 font-mono text-sm break-all text-slate-300">
               {hostKeyMismatchData()!.storedFingerprint}
             </div>
-            <div class="mb-1 text-xs text-slate-500">Received Fingerprint</div>
+            <div class="mb-1 text-xs text-slate-500">
+              Received Fingerprint
+              {typeLabel(hostKeyMismatchData()!.algorithm)}
+            </div>
             <div class="font-mono text-sm break-all text-red-400">
               {hostKeyMismatchData()!.fingerprint}
             </div>

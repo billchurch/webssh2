@@ -22,6 +22,7 @@ import {
   setHostKeySource,
   setHostKeyInfo,
   setHostKeyVerifyConfig,
+  hostKeyVerifyConfig,
   setHostKeyPromptData,
   setIsHostKeyPromptOpen,
   setHostKeyMismatchData,
@@ -825,9 +826,23 @@ export class SocketService {
             algorithm: data.algorithm,
             fingerprint: data.fingerprint,
             storedFingerprint,
+            storedAlgorithm: result.storedAlgorithm,
             source: 'client'
           })
           setIsHostKeyMismatchOpen(true)
+          return
+        }
+
+        // Unknown key, and the server's policy rejects unknown keys: refuse
+        // without offering a prompt (the server refuses an accept anyway)
+        if (hostKeyVerifyConfig()?.unknownKeyAction === 'reject') {
+          debug('Host key unknown, rejected by unknownKeyAction policy')
+          socketInstance.emit('hostkey:verify-response', { action: 'reject' })
+          setHostKeyStatus('none')
+          setHostKeyRejectedReason(
+            `The host key for ${data.host}:${data.port} is not in your trusted keys, and the server's policy refuses unknown host keys.`
+          )
+          setIsHostKeyRejectedOpen(true)
           return
         }
 
@@ -852,7 +867,17 @@ export class SocketService {
       socketInstance.on('hostkey:mismatch', (data) => {
         debug('Host key mismatch from server', { source: data.source })
         setHostKeyStatus('mismatch')
-        setHostKeyMismatchData(data)
+        setHostKeyMismatchData({
+          host: data.host,
+          port: data.port,
+          algorithm: data.algorithm,
+          fingerprint: data.presentedFingerprint ?? data.fingerprint ?? '',
+          storedFingerprint: data.storedFingerprint,
+          ...(data.storedAlgorithm === undefined
+            ? {}
+            : { storedAlgorithm: data.storedAlgorithm }),
+          source: data.source
+        })
         setIsHostKeyMismatchOpen(true)
       })
 

@@ -123,6 +123,8 @@ export const [hostKeyMismatchData, setHostKeyMismatchData] = createSignal<{
   algorithm: string
   fingerprint: string
   storedFingerprint: string
+  /** Algorithm of the stored key, when known */
+  storedAlgorithm?: string
   source: 'server' | 'client'
 } | null>(null)
 export const [hostKeyPromptData, setHostKeyPromptData] = createSignal<{

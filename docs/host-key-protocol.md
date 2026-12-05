@@ -6,7 +6,25 @@ This document defines the Socket.IO event protocol used by WebSSH2 for SSH host 
 
 The host key verification subsystem allows the server and/or client to verify the identity of an SSH host before completing a connection. It supports three operational modes -- server-only, client-only, and hybrid -- each with distinct event flows described below.
 
-**Source of truth**: `app/services/host-key/host-key-verifier.ts`
+**Source of truth**: `app/services/host-key/host-key-verifier.ts` (the flow)
+and `app/services/host-key/host-key-decision.ts` (the per-host decision)
+
+### Decisions are per host, not per key type
+
+Each store holds keys per host, port and key type, but decides per host and
+port:
+
+- **trusted**: the store holds the presented key (same type, same key data).
+- **mismatch**: the store holds at least one key for the host:port, but not
+  the presented one. This includes a key of a type the store holds no key
+  of: a host pinned with an Ed25519 key that presents an RSA key is a
+  mismatch, not an unknown host.
+- **unknown**: the store holds no key at all for the host:port.
+
+Host names are compared without case, IPv6 brackets or a trailing dot. For a
+host the server store has keys for, the gateway lists the host-key
+algorithms of the stored key types first when it negotiates, so a server
+that still has a stored key type presents that key.
 
 ## Events Reference
 
@@ -82,6 +100,12 @@ interface HostKeyMismatchPayload {
   storedFingerprint: string
   /** Which store detected the mismatch */
   source: 'server' | 'client'
+  /**
+   * Algorithm of the stored key that storedFingerprint belongs to. Sent by
+   * the server since releases after 6.4.0; differs from `algorithm` when the
+   * host presented a key of a type the store holds no key of.
+   */
+  storedAlgorithm?: string
 }
 ```
 
@@ -101,7 +125,7 @@ interface HostKeyAlertPayload {
 
 ### HostKeyRejectedPayload
 
-Sent by the server with `hostkey:rejected` when the key is unknown, the client store is disabled, and the server is configured with `unknownKeyAction: 'reject'`. The connection is refused.
+Sent by the server with `hostkey:rejected` when the host is unknown and the server is configured with `unknownKeyAction: 'reject'`: at once when the client store is disabled, or after the client answered `accept` to `hostkey:verify` when it is enabled. The connection is refused.
 
 ```typescript
 interface HostKeyRejectedPayload {
@@ -136,8 +160,8 @@ interface HostKeyVerifyResponse {
 
 ### Server-Only Mode
 
-Server store is enabled; client store is disabled. This is the only
-configuration in which `unknownKeyAction` applies (see
+Server store is enabled; client store is disabled. `unknownKeyAction`
+applies to a host the server store has no key for (see
 [Verification Flow](#verification-flow)).
 
 #### Key Found (Trusted)
@@ -224,8 +248,11 @@ sequenceDiagram
 ### Client-Only Mode
 
 Server store is disabled; client store is enabled. The server sends every
-key to the client, and `unknownKeyAction` is not consulted: the browser
-prompts the user for any key its store doesn't have.
+key to the client. The browser answers `trusted` for a key it holds, and
+shows a mismatch (answering `reject`) when it holds other keys for the host,
+whatever their type. For a host it holds no key for, it prompts the user,
+unless `unknownKeyAction` is `'reject'`: then it answers `reject` without a
+prompt, and the server refuses an `accept` anyway (`hostkey:rejected`).
 
 ```mermaid
 sequenceDiagram
@@ -287,13 +314,16 @@ sequenceDiagram
     Note over SSH,C: Connection refused
 ```
 
-A server-side mismatch is always fatal. The client is not consulted.
+A server-side mismatch is always fatal. The client is not consulted. A
+host the server store has any key for never falls through to the client.
 
 #### Server Unknown, Falls Through to Client
 
-A key the server store doesn't have always goes to the client;
-`unknownKeyAction` is not consulted. The client answers `trusted` if its
-own store has the key, and otherwise prompts the user.
+A host the server store has no key for goes to the client. The client
+answers `trusted` if its own store has the key, `reject` (with its mismatch
+modal) if its store has other keys for the host, and otherwise prompts the
+user. With `unknownKeyAction: 'reject'` the server honours only `trusted`:
+an `accept` is refused with `hostkey:rejected`.
 
 ```mermaid
 sequenceDiagram
@@ -306,9 +336,12 @@ sequenceDiagram
     WS->>C: hostkey:verify { host, port, algo, fingerprint, key }
     C->>WS: hostkey:verify-response { action }
 
-    alt action = accept or trusted
+    alt action = trusted, or accept with unknownKeyAction prompt/alert
         WS->>C: hostkey:verified { source: 'client' }
         WS->>SSH: verify(true)
+    else action = accept with unknownKeyAction reject
+        WS->>C: hostkey:rejected { fingerprint }
+        WS->>SSH: verify(false)
     else action = reject or timeout
         WS->>SSH: verify(false)
     end
@@ -325,17 +358,19 @@ flowchart TD
     B -- Yes --> D{Server store enabled?}
 
     D -- Yes --> E[Server lookup]
-    E --> F{Result}
+    E --> F{"Result (per host:port)"}
     F -- trusted --> G["Emit hostkey:verified<br/>verify(true)"]
-    F -- mismatch --> H["Emit hostkey:mismatch<br/>verify(false)"]
-    F -- unknown --> I{Client store enabled?}
+    F -- "mismatch (any stored key, none matches)" --> H["Emit hostkey:mismatch<br/>verify(false)"]
+    F -- "unknown (no key for host:port)" --> I{Client store enabled?}
 
     D -- No --> I
 
     I -- Yes --> J["Emit hostkey:verify<br/>Await client response"]
     J --> K{Client response}
     K -- trusted --> L["Emit hostkey:verified<br/>verify(true)"]
-    K -- accept --> L
+    K -- accept --> R{"unknownKeyAction = reject<br/>and client store enabled?"}
+    R -- No --> L
+    R -- Yes --> P
     K -- reject --> M["verify(false)"]
     K -- timeout --> M
 
@@ -347,10 +382,10 @@ flowchart TD
 
 **Key rules:**
 
-1. A server-side mismatch is always fatal. The client is never consulted.
-2. `hostkey:verify` is sent only when the server store does not have the key (or is disabled), and then either the client store is enabled or `unknownKeyAction` is `'prompt'`.
-3. `unknownKeyAction` applies only when the client store is disabled (`server` mode, or `clientStore.enabled: false`). With the client store enabled (`hybrid` and `client` modes), an unknown key always goes to the client, which prompts the user; `'alert'` and `'reject'` have no effect. To enforce them, disable the client store.
-4. Both `'accept'` and `'trusted'` responses from the client are treated identically by the server -- both result in `verify(true)` and a `hostkey:verified` event with `source: 'client'`.
+1. A server-side mismatch is always fatal. The client is never consulted. A key of a type the server store holds no key of, for a host it holds keys for, is a mismatch.
+2. `hostkey:verify` is sent only when the server store has no key for the host:port (or is disabled), and then either the client store is enabled or `unknownKeyAction` is `'prompt'`.
+3. With the client store disabled, `unknownKeyAction` decides at once. With the client store enabled (`hybrid` and `client` modes), the client is asked first; `'reject'` then refuses an `accept` (`hostkey:rejected`), and `'alert'` behaves like `'prompt'`. A `trusted` answer is the browser's claim that its own store holds the key; the server cannot check it, so to enforce `'reject'` centrally, disable the client store.
+4. `'trusted'` and (unless `unknownKeyAction` is `'reject'` with the client store enabled) `'accept'` both result in `verify(true)` and a `hostkey:verified` event with `source: 'client'`.
 5. A `'reject'` response results in `verify(false)` with no additional events emitted to the client.
 
 ## Timeout Behavior
@@ -385,10 +420,10 @@ SSH library is given at most once.
 
 **`hostkey:verify`** -- The client must respond with `hostkey:verify-response` within the timeout window (default 30 seconds). This is the only event that requires a client response. The client should:
 
-1. Check its local key store for the `host:port:algorithm` tuple.
-2. If found and matching, respond with `{ action: 'trusted' }`.
-3. If found but mismatched, the client should handle this locally (e.g., warn the user) and respond with `{ action: 'reject' }`.
-4. If not found, display the fingerprint to the user and prompt for a decision:
+1. Check its local key store for every key it holds for `host:port` (not only keys of the presented algorithm).
+2. If it holds the presented key, respond with `{ action: 'trusted' }`.
+3. If it holds any other key for the host:port, of the same type or another, treat it as a mismatch: warn the user and respond with `{ action: 'reject' }`. Do not prompt.
+4. If it holds no key for the host:port, and the server's `unknownKeyAction` (from the `permissions` event) is `'reject'`, respond with `{ action: 'reject' }`. Otherwise display the fingerprint to the user and prompt for a decision:
    - User accepts: respond with `{ action: 'accept' }` and optionally save the key.
    - User declines: respond with `{ action: 'reject' }`.
 
@@ -398,7 +433,7 @@ SSH library is given at most once.
 
 **`hostkey:alert`** -- Informational warning. The key is unknown but the server allowed the connection (client store disabled and `unknownKeyAction: 'alert'`). The client may display a notice or log the fingerprint. No response is required.
 
-**`hostkey:rejected`** -- The connection has been refused because the key is unknown and server policy does not allow unknown keys (client store disabled and `unknownKeyAction: 'reject'`). The client should display an appropriate error.
+**`hostkey:rejected`** -- The connection has been refused because the key is unknown and server policy does not allow unknown keys (`unknownKeyAction: 'reject'`). The client should display an appropriate error.
 
 ### Action Values Summary
 
@@ -434,7 +469,7 @@ Use `~/.ssh/known_hosts` in native OpenSSH format. This provides:
 - No additional file management for users who already use SSH
 - Established file format with broad library support
 
-If OpenSSH format is impractical, a JSON-based store keyed by `host:port:algorithm` is acceptable.
+If OpenSSH format is impractical, a JSON-based store keyed by `host:port:algorithm` is acceptable, as long as lookups decide per `host:port` (a presented key that matches none of the host's keys is a mismatch, whatever its type).
 
 ### Interactive vs Batch Mode
 

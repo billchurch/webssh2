@@ -41,9 +41,21 @@ interface StoreData {
   keys: KeyMap
 }
 
+/**
+ * Why a presented key is a mismatch:
+ * - 'key-changed': a key of the same type is stored, with other key data
+ * - 'type-not-stored': keys are stored for the host, none of the presented type
+ */
+export type MismatchReason = 'key-changed' | 'type-not-stored'
+
 export type LookupResult =
   | { status: 'trusted' }
-  | { status: 'mismatch'; storedKey: string }
+  | {
+      status: 'mismatch'
+      storedKey: string
+      storedAlgorithm: string
+      reason: MismatchReason
+    }
   | { status: 'unknown' }
 
 /**
@@ -300,13 +312,78 @@ function validateKey(
 }
 
 /**
+ * The key type an algorithm name stands for: RSA keys are 'ssh-rsa' on the
+ * wire whichever signature algorithm is used.
+ */
+function keyType(algorithm: string): string {
+  return algorithm === 'rsa-sha2-256' || algorithm === 'rsa-sha2-512'
+    ? 'ssh-rsa'
+    : algorithm
+}
+
+/**
+ * Normalize a host name for comparison: ASCII lower case, without IPv6
+ * brackets or a trailing dot (the server store compares the same way).
+ */
+function normalizeHost(host: string): string {
+  let start = 0
+  let end = host.length
+  while (start < end && host.charAt(start) === '[') {
+    start += 1
+  }
+  while (
+    end > start &&
+    (host.charAt(end - 1) === ']' || host.charAt(end - 1) === '.')
+  ) {
+    end -= 1
+  }
+  return host
+    .slice(start, end)
+    .replaceAll(/[A-Z]/g, (letter) => letter.toLowerCase())
+}
+
+/**
+ * Every key stored for a host:port, whatever case or brackets the host
+ * was stored with.
+ */
+function storedKeysFor(
+  keys: KeyMap,
+  host: string,
+  port: number
+): Array<{ algorithm: string; key: string }> {
+  const target = normalizeHost(host)
+  const exact = makeHostPortKey(host, port)
+  const entries: Array<{ algorithm: string; key: string }> = []
+  for (const [hostPort, hostKeys] of Object.entries(keys)) {
+    const parsed = parseHostPortKey(hostPort)
+    const sameHost =
+      hostPort === exact ||
+      (parsed?.port === port && normalizeHost(parsed.host) === target)
+    if (!sameHost) {
+      continue
+    }
+    for (const [algorithm, entry] of Object.entries(hostKeys)) {
+      entries.push({ algorithm, key: entry.key })
+    }
+  }
+  return entries
+}
+
+/**
  * Look up a host key in the store.
+ *
+ * The decision is per host:port, not per algorithm: when any key is stored
+ * for the host, a presented key that matches none of them is a mismatch,
+ * also when no key of its type is stored (reason 'type-not-stored'). Only a
+ * host with no stored key is unknown.
  *
  * @param host - The hostname
  * @param port - The port number
  * @param algorithm - The SSH key algorithm
  * @param presentedKey - Optional base64-encoded key to compare against stored key
- * @returns 'trusted' if the key matches, 'mismatch' if different, 'unknown' if not stored
+ * @returns 'trusted' if the key matches, 'mismatch' if the host has other
+ *   keys, 'unknown' if nothing is stored for the host. Without
+ *   presentedKey: 'trusted' if a key of that type is stored, else 'unknown'.
  */
 export function lookup(
   host: string,
@@ -314,25 +391,38 @@ export function lookup(
   algorithm: string,
   presentedKey?: string
 ): LookupResult {
-  const data = loadStore()
-  const key = makeHostPortKey(host, port)
-  const entry = Object.hasOwn(data.keys, key)
-    ? data.keys[key]?.[algorithm]
-    : undefined
-
-  if (entry === undefined) {
-    return { status: 'unknown' }
-  }
+  const stored = storedKeysFor(loadStore().keys, host, port)
+  const presentedType = keyType(algorithm)
+  const sameType = stored.filter((e) => keyType(e.algorithm) === presentedType)
 
   if (presentedKey === undefined) {
+    return sameType.length > 0 ? { status: 'trusted' } : { status: 'unknown' }
+  }
+
+  if (sameType.some((e) => e.key === presentedKey)) {
     return { status: 'trusted' }
   }
 
-  if (entry.key === presentedKey) {
-    return { status: 'trusted' }
+  const sameTypeEntry = sameType[0]
+  if (sameTypeEntry !== undefined) {
+    return {
+      status: 'mismatch',
+      storedKey: sameTypeEntry.key,
+      storedAlgorithm: sameTypeEntry.algorithm,
+      reason: 'key-changed'
+    }
   }
 
-  return { status: 'mismatch', storedKey: entry.key }
+  const first = stored[0]
+  if (first === undefined) {
+    return { status: 'unknown' }
+  }
+  return {
+    status: 'mismatch',
+    storedKey: first.key,
+    storedAlgorithm: first.algorithm,
+    reason: 'type-not-stored'
+  }
 }
 
 /**

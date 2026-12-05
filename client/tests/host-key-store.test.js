@@ -149,22 +149,70 @@ describe('host-key-store', () => {
       assert.equal(result.status, 'unknown')
     })
 
-    it('distinguishes by algorithm independently', () => {
+    it('without a presented key, reports only the asked-for type', () => {
       store('host.example', 22, 'ssh-ed25519', VALID_KEY)
       const result = lookup('host.example', 22, 'ssh-rsa')
       assert.equal(result.status, 'unknown')
     })
 
-    it('returns unknown for prototype property names as algorithm', () => {
+    it('reports a mismatch when the host has keys but none of the presented type', () => {
+      store('host.example', 22, 'ssh-ed25519', VALID_KEY)
+      const result = lookup('host.example', 22, 'ssh-rsa', ATTACKER_KEY)
+      assert.deepEqual(result, {
+        status: 'mismatch',
+        storedKey: VALID_KEY,
+        storedAlgorithm: 'ssh-ed25519',
+        reason: 'type-not-stored'
+      })
+      assert.equal(
+        lookup('host.example', 22, 'ecdsa-sha2-nistp256', ATTACKER_KEY).status,
+        'mismatch'
+      )
+    })
+
+    it('reports key-changed for another key of a stored type', () => {
+      store('host.example', 22, 'ssh-ed25519', VALID_KEY)
+      store('host.example', 22, 'ssh-rsa', VALID_KEY_2)
+      const result = lookup('host.example', 22, 'ssh-rsa', ATTACKER_KEY)
+      assert.deepEqual(result, {
+        status: 'mismatch',
+        storedKey: VALID_KEY_2,
+        storedAlgorithm: 'ssh-rsa',
+        reason: 'key-changed'
+      })
+    })
+
+    it('trusts an ssh-rsa key stored under an rsa-sha2 name', () => {
+      store('host.example', 22, 'rsa-sha2-512', VALID_KEY)
+      assert.equal(
+        lookup('host.example', 22, 'ssh-rsa', VALID_KEY).status,
+        'trusted'
+      )
+    })
+
+    it('matches host names without case or a trailing dot', () => {
+      store('host.example', 22, 'ssh-ed25519', VALID_KEY)
+      assert.equal(
+        lookup('HOST.Example.', 22, 'ssh-ed25519', VALID_KEY).status,
+        'trusted'
+      )
+      assert.equal(
+        lookup('Host.Example', 22, 'ssh-rsa', ATTACKER_KEY).status,
+        'mismatch'
+      )
+    })
+
+    it('never trusts prototype property names as algorithm', () => {
       store('host.example', 22, 'ssh-ed25519', VALID_KEY)
       for (const algo of ['constructor', '__proto__', 'toString']) {
         assert.equal(lookup('host.example', 22, algo).status, 'unknown', algo)
         assert.equal(
           lookup('host.example', 22, algo, VALID_KEY).status,
-          'unknown',
+          'mismatch',
           algo
         )
       }
+      assertPrototypeClean()
     })
   })
 

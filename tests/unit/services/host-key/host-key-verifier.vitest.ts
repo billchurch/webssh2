@@ -31,7 +31,12 @@ function createMockHostKeyService(overrides: {
   serverStoreEnabled?: boolean
   clientStoreEnabled?: boolean
   unknownKeyAction?: 'prompt' | 'alert' | 'reject'
-  serverLookupResult?: { status: 'trusted' | 'mismatch' | 'unknown'; storedKey?: string }
+  serverLookupResult?: {
+    status: 'trusted' | 'mismatch' | 'unknown'
+    storedKey?: string
+    storedAlgorithm?: string
+    reason?: 'key-changed' | 'type-not-stored'
+  }
 }): HostKeyService {
   const service = {
     get isEnabled() { return overrides.isEnabled ?? true },
@@ -335,6 +340,95 @@ describe('createHostKeyVerifier', () => {
         port: TEST_PORT,
       })
     )
+  })
+
+  it('refuses a key of a type the server store lacks for a known host, without prompting', async () => {
+    const service = createMockHostKeyService({
+      isEnabled: true,
+      serverStoreEnabled: true,
+      clientStoreEnabled: true,
+      serverLookupResult: {
+        status: 'mismatch',
+        storedKey: STORED_KEY,
+        storedAlgorithm: 'ssh-rsa',
+        reason: 'type-not-stored',
+      },
+    })
+    const verifier = createHostKeyVerifier({
+      hostKeyService: service,
+      socket: socket as unknown as Socket,
+      host: TEST_HOST,
+      port: TEST_PORT,
+      log: mockLog,
+    })
+
+    const result = await callVerifier(verifier, TEST_KEY_BUFFER)
+
+    expect(result).toBe(false)
+    expect(socket.emit).toHaveBeenCalledTimes(1)
+    expect(socket.emit).toHaveBeenCalledWith(
+      SOCKET_EVENTS.HOSTKEY_MISMATCH,
+      expect.objectContaining({
+        algorithm: 'ssh-ed25519',
+        storedAlgorithm: 'ssh-rsa',
+        presentedFingerprint: TEST_FINGERPRINT,
+        storedFingerprint: STORED_FINGERPRINT,
+        source: 'server',
+      })
+    )
+    expect(socket.once).not.toHaveBeenCalled()
+  })
+
+  it('with the client store and unknownKeyAction reject, refuses a key the user accepted', async () => {
+    const service = createMockHostKeyService({
+      isEnabled: true,
+      serverStoreEnabled: true,
+      clientStoreEnabled: true,
+      unknownKeyAction: 'reject',
+      serverLookupResult: { status: 'unknown' },
+    })
+
+    const result = await runWithClientResponse(service, 'accept')
+
+    expect(result).toBe(false)
+    expect(socket.emit).toHaveBeenCalledWith(
+      SOCKET_EVENTS.HOSTKEY_REJECTED,
+      expect.objectContaining({ host: TEST_HOST, port: TEST_PORT, fingerprint: TEST_FINGERPRINT })
+    )
+    expect(socket.emit).not.toHaveBeenCalledWith(SOCKET_EVENTS.HOSTKEY_VERIFIED, expect.anything())
+  })
+
+  it('with the client store and unknownKeyAction reject, connects a key the browser store trusts', async () => {
+    const service = createMockHostKeyService({
+      isEnabled: true,
+      serverStoreEnabled: false,
+      clientStoreEnabled: true,
+      unknownKeyAction: 'reject',
+    })
+
+    const result = await runWithClientResponse(service, 'trusted')
+
+    expect(result).toBe(true)
+    expect(socket.emit).toHaveBeenCalledWith(
+      SOCKET_EVENTS.HOSTKEY_VERIFIED,
+      expect.objectContaining({ source: 'client' })
+    )
+  })
+
+  it('with the client store and unknownKeyAction alert, still asks the client', async () => {
+    const service = createMockHostKeyService({
+      isEnabled: true,
+      serverStoreEnabled: true,
+      clientStoreEnabled: true,
+      unknownKeyAction: 'alert',
+      serverLookupResult: { status: 'unknown' },
+    })
+
+    const result = await runWithClientResponse(service, 'reject')
+
+    expect(result).toBe(false)
+    expect(socket.emit).toHaveBeenCalledWith(SOCKET_EVENTS.HOSTKEY_VERIFY, expect.anything())
+    expect(socket.emit).not.toHaveBeenCalledWith(SOCKET_EVENTS.HOSTKEY_ALERT, expect.anything())
   })
 })
 

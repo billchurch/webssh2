@@ -43,6 +43,14 @@ export class HostKeyService {
   }
 
   /**
+   * Whether the server-side store is enabled but its database could not be
+   * opened (the file is missing). Every host is then unknown to it.
+   */
+  get serverStoreMissing(): boolean {
+    return this.config.serverStore.enabled && this.store?.isOpen() !== true
+  }
+
+  /**
    * Action to take when an unknown key is encountered
    */
   get unknownKeyAction(): 'prompt' | 'alert' | 'reject' {
@@ -64,6 +72,18 @@ export class HostKeyService {
     }
 
     return this.store.lookup(host, port, algorithm, presentedKey)
+  }
+
+  /**
+   * The algorithms of the keys the server-side store holds for a host:port.
+   * Empty when the server store is not enabled or holds no key for it.
+   */
+  serverKeyAlgorithms(host: string, port: number): string[] {
+    if (this.store === null) {
+      return []
+    }
+
+    return this.store.getAll(host, port).map(entry => entry.algorithm)
   }
 
   /**

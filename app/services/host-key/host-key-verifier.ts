@@ -56,6 +56,8 @@ interface HostKeyMismatchPayload {
   presentedFingerprint: string
   storedFingerprint: string
   source: 'server' | 'client'
+  /** Algorithm of the stored key the fingerprint belongs to */
+  storedAlgorithm?: string
 }
 
 /**
@@ -133,19 +135,46 @@ export function guardVerifyCallback(
 }
 
 /**
+ * A presented key and the target it was presented for
+ */
+interface PresentedHostKey {
+  host: string
+  port: number
+  algorithm: string
+  base64Key: string
+  fingerprint: string
+}
+
+/**
+ * What every verification step needs besides the key
+ */
+interface VerificationContext {
+  hostKeyService: HostKeyService
+  socket: Socket
+  log: (...args: unknown[]) => void
+  timeout: number
+  verify: (valid: boolean) => void
+  signal: AbortSignal | undefined
+}
+
+/**
  * Create a hostVerifier callback for SSH2 Client.connect().
  *
  * Decision tree:
  * 1. Feature disabled -> verify(true)
- * 2. Server store lookup:
+ * 2. Server store lookup (per host:port, not per algorithm):
  *    - trusted -> emit verified, verify(true)
- *    - mismatch -> emit mismatch, verify(false)
- *    - unknown -> fall through
+ *    - mismatch -> emit mismatch, verify(false). Also when the store holds
+ *      keys for the host but none of the presented type.
+ *    - unknown (no key at all for the host:port) -> fall through
  * 3. Client store enabled -> emit verify, await client response
- *    - trusted/accept -> emit verified, verify(true)
+ *    - trusted -> emit verified, verify(true)
+ *    - accept -> emit verified, verify(true); with unknownKeyAction
+ *      'reject', emit rejected, verify(false)
  *    - reject -> verify(false)
  *    - timeout -> verify(false)
- * 4. Neither store has key -> apply unknownKeyAction:
+ * 4. Client store disabled and server store has no key -> apply
+ *    unknownKeyAction:
  *    - alert -> emit alert, verify(true)
  *    - reject -> emit rejected, verify(false)
  *    - prompt -> emit verify, await client response
@@ -171,118 +200,131 @@ export function createHostKeyVerifier(
       return
     }
 
-    const algorithm = extractAlgorithm(key)
     const base64Key = key.toString('base64')
-    const fingerprint = HostKeyService.computeFingerprint(base64Key)
+    const presented: PresentedHostKey = {
+      host,
+      port,
+      algorithm: extractAlgorithm(key),
+      base64Key,
+      fingerprint: HostKeyService.computeFingerprint(base64Key),
+    }
+    const context: VerificationContext = { hostKeyService, socket, log, timeout, verify, signal }
 
-    log('Host key verification for', host, port, algorithm, fingerprint)
+    log('Host key verification for', host, port, presented.algorithm, presented.fingerprint)
 
     // Step 2: Server store lookup
-    if (hostKeyService.serverStoreEnabled) {
-      const lookupResult = hostKeyService.serverLookup(host, port, algorithm, base64Key)
-
-      if (lookupResult.status === 'trusted') {
-        log('Host key trusted by server store')
-        const payload: HostKeyVerifiedPayload = {
-          host,
-          port,
-          algorithm,
-          fingerprint,
-          source: 'server',
-        }
-        socket.emit(SOCKET_EVENTS.HOSTKEY_VERIFIED, payload)
-        verify(true)
-        return
-      }
-
-      if (lookupResult.status === 'mismatch') {
-        log('Host key MISMATCH detected by server store')
-        const storedFingerprint = lookupResult.storedKey === undefined
-          ? 'unknown'
-          : HostKeyService.computeFingerprint(lookupResult.storedKey)
-        const payload: HostKeyMismatchPayload = {
-          host,
-          port,
-          algorithm,
-          presentedFingerprint: fingerprint,
-          storedFingerprint,
-          source: 'server',
-        }
-        socket.emit(SOCKET_EVENTS.HOSTKEY_MISMATCH, payload)
-        verify(false)
-        return
-      }
-
-      // status === 'unknown', fall through
-      log('Host key unknown in server store, checking client store')
+    if (hostKeyService.serverStoreEnabled && answeredByServerStore(context, presented)) {
+      return
     }
 
     // Step 3: Client store lookup
     if (hostKeyService.clientStoreEnabled) {
-      awaitClientVerification({
-        socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify, signal,
-      })
+      awaitClientVerification(context, presented)
       return
     }
 
-    // Step 4: Neither store has key -> apply unknownKeyAction
-    const action = hostKeyService.unknownKeyAction
-
-    if (action === 'alert') {
-      log('Unknown key action: alert')
-      const payload: HostKeyAlertPayload = {
-        host,
-        port,
-        algorithm,
-        fingerprint,
-      }
-      socket.emit(SOCKET_EVENTS.HOSTKEY_ALERT, payload)
-      verify(true)
-      return
-    }
-
-    if (action === 'reject') {
-      log('Unknown key action: reject')
-      const payload: HostKeyRejectedPayload = {
-        host,
-        port,
-        algorithm,
-        fingerprint,
-      }
-      socket.emit(SOCKET_EVENTS.HOSTKEY_REJECTED, payload)
-      verify(false)
-      return
-    }
-
-    // action === 'prompt'
-    log('Unknown key action: prompt')
-    awaitClientVerification({
-      socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify, signal,
-    })
+    // Step 4: No store has the key -> apply unknownKeyAction
+    applyUnknownKeyAction(context, presented)
   }
 }
 
-interface ClientVerificationOptions {
-  socket: Socket
-  host: string
-  port: number
-  algorithm: string
-  base64Key: string
-  fingerprint: string
-  log: (...args: unknown[]) => void
-  timeout: number
-  verify: (valid: boolean) => void
-  signal: AbortSignal | undefined
+/**
+ * Check the server store. Returns true when it decided (trusted or
+ * mismatch), false when it holds no key for the host:port.
+ */
+function answeredByServerStore(
+  context: VerificationContext,
+  presented: PresentedHostKey
+): boolean {
+  const { hostKeyService, socket, log, verify } = context
+  const { host, port, algorithm, base64Key, fingerprint } = presented
+  const lookupResult = hostKeyService.serverLookup(host, port, algorithm, base64Key)
+
+  if (lookupResult.status === 'trusted') {
+    log('Host key trusted by server store')
+    const payload: HostKeyVerifiedPayload = { host, port, algorithm, fingerprint, source: 'server' }
+    socket.emit(SOCKET_EVENTS.HOSTKEY_VERIFIED, payload)
+    verify(true)
+    return true
+  }
+
+  if (lookupResult.status === 'mismatch') {
+    log(
+      'Host key MISMATCH detected by server store:',
+      lookupResult.reason ?? 'key-changed',
+      'presented', algorithm,
+      'stored', lookupResult.storedAlgorithm ?? 'unknown'
+    )
+    const storedFingerprint = lookupResult.storedKey === undefined
+      ? 'unknown'
+      : HostKeyService.computeFingerprint(lookupResult.storedKey)
+    const payload: HostKeyMismatchPayload = {
+      host,
+      port,
+      algorithm,
+      presentedFingerprint: fingerprint,
+      storedFingerprint,
+      source: 'server',
+      ...(lookupResult.storedAlgorithm === undefined
+        ? {}
+        : { storedAlgorithm: lookupResult.storedAlgorithm }),
+    }
+    socket.emit(SOCKET_EVENTS.HOSTKEY_MISMATCH, payload)
+    verify(false)
+    return true
+  }
+
+  log('Host key unknown in server store, checking client store')
+  return false
+}
+
+/**
+ * Refuse a key by policy: emit hostkey:rejected and verify(false)
+ */
+function rejectByPolicy(context: VerificationContext, presented: PresentedHostKey): void {
+  const { host, port, algorithm, fingerprint } = presented
+  const payload: HostKeyRejectedPayload = { host, port, algorithm, fingerprint }
+  context.socket.emit(SOCKET_EVENTS.HOSTKEY_REJECTED, payload)
+  context.verify(false)
+}
+
+/**
+ * Apply unknownKeyAction to a key that no store has (client store disabled)
+ */
+function applyUnknownKeyAction(context: VerificationContext, presented: PresentedHostKey): void {
+  const { hostKeyService, socket, log, verify } = context
+  const action = hostKeyService.unknownKeyAction
+
+  if (action === 'alert') {
+    log('Unknown key action: alert')
+    const { host, port, algorithm, fingerprint } = presented
+    const payload: HostKeyAlertPayload = { host, port, algorithm, fingerprint }
+    socket.emit(SOCKET_EVENTS.HOSTKEY_ALERT, payload)
+    verify(true)
+    return
+  }
+
+  if (action === 'reject') {
+    log('Unknown key action: reject')
+    rejectByPolicy(context, presented)
+    return
+  }
+
+  // action === 'prompt'
+  log('Unknown key action: prompt')
+  awaitClientVerification(context, presented)
 }
 
 /**
  * Emit a verify event to the client and wait for their response
  * with a configurable timeout.
+ *
+ * 'trusted' (the browser store has the key) is honoured. 'accept' (the user
+ * accepted an unknown key) is honoured unless unknownKeyAction is 'reject'.
  */
-function awaitClientVerification(options: ClientVerificationOptions): void {
-  const {
-    socket, host, port, algorithm, base64Key, fingerprint, log, timeout, verify, signal,
-  } = options
+function awaitClientVerification(context: VerificationContext, presented: PresentedHostKey): void {
+  const { hostKeyService, socket, log, timeout, verify, signal } = context
+  const { host, port, algorithm, base64Key, fingerprint } = presented
   if (signal?.aborted === true) {
     log('Connection ended before the host key prompt')
     return
@@ -325,6 +367,12 @@ function awaitClientVerification(options: ClientVerificationOptions): void {
     }
 
     const action = (response as HostKeyVerifyResponse).action
+
+    if (action === 'accept' && hostKeyService.unknownKeyAction === 'reject') {
+      log('Client accepted an unknown host key; refused by unknownKeyAction reject')
+      rejectByPolicy(context, presented)
+      return
+    }
 
     if (action === 'accept' || action === 'trusted') {
       log('Client accepted host key')

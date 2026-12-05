@@ -105,6 +105,19 @@ Exceptions:
   requests another site causes, and a login by host name now resolves the
   name once and refuses at once when too many lookups are in progress.
   The `__Host-` session cookie name stays opt-in (`session.name`).
+- (h) Added 2026-12-05: under the same rule as (e), host key verification
+  decides per host and port, not per key type. When a store holds any key
+  for a host, a presented key of a type it holds no key of is refused as a
+  mismatch, where it used to be treated as an unknown host (a prompt, or
+  `unknownKeyAction`). With the client store enabled,
+  `unknownKeyAction: 'reject'` now refuses unknown keys instead of being
+  ignored. So that seeded hosts keep connecting, the gateway lists the
+  host-key algorithms of a host's stored key types first; this reorders
+  only within the configured set, and only towards keys that are already
+  trusted, so it is not the host-key reordering that (c) reserves for a
+  major release. There is no opt-in to accept a new key type for a known
+  host: adding the key to the store is the upgrade path. The upgrade note
+  is in `docs/configuration/CONFIG-JSON.md`.
 
 The Socket.IO transport follows the same rule. Only the operator sets it;
 there is no per-request override, and an invalid value is dropped with a

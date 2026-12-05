@@ -232,7 +232,8 @@ describe('SSH connect with ssh.allowedSubnets', () => {
 
   it('keys host-key verification by the hostname, not the address', async () => {
     lookupMock.mockResolvedValue(answer(TEST_IPS.PRIVATE_10))
-    const hostKeyService = { isEnabled: true } as unknown as HostKeyService
+    const serverKeyAlgorithms = vi.fn((): string[] => [])
+    const hostKeyService = { isEnabled: true, serverKeyAlgorithms } as unknown as HostKeyService
     const service = buildService([TEST_SUBNETS.PRIVATE_10], hostKeyService)
     const socket = {} as unknown as SocketIoSocket
 
@@ -247,6 +248,7 @@ describe('SSH connect with ssh.allowedSubnets', () => {
       expect(createHostKeyVerifier).toHaveBeenCalledWith(
         expect.objectContaining({ host: TARGET_NAME, port: TEST_SSH.PORT })
       )
+      expect(serverKeyAlgorithms).toHaveBeenCalledWith(TARGET_NAME, TEST_SSH.PORT)
 
       await vi.advanceTimersByTimeAsync(deps.config.ssh.readyTimeout + 1)
       await pending

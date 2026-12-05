@@ -47,6 +47,7 @@ import {
 } from './algorithm-capture.js'
 import type { HostKeyService } from '../host-key/host-key-service.js'
 import { createHostKeyVerifier } from '../host-key/host-key-verifier.js'
+import { preferStoredHostKeyTypes } from '../host-key/host-key-decision.js'
 import { guardLateCallback } from './late-callback-guard.js'
 import { coalesceChannelInput, guardChannelFlow, limitChannelReadBuffer } from './channel-flow.js'
 
@@ -167,7 +168,11 @@ export class SSHServiceImpl implements SSHService {
       logger('WARNING: No algorithms in connection config, using server defaults')
     }
 
-    connectConfig.algorithms = algorithmsToUse
+    connectConfig.algorithms = this.preferStoredHostKeyTypes(
+      algorithmsToUse,
+      config,
+      hostVerifier !== undefined
+    )
 
     // Enable ssh2 protocol-level debug when webssh2:ssh2 namespace is active
     // Also capture algorithm information for debug error pages
@@ -185,6 +190,30 @@ export class SSHServiceImpl implements SSHService {
     }
 
     return { connectConfig, algorithmCapture }
+  }
+
+  /**
+   * With host key verification on for this connection (`verifying`), put
+   * the host-key algorithms whose key
+   * type the server store holds for this host first, so a server that still
+   * has a stored key type presents that key. Nothing is added or removed.
+   */
+  private preferStoredHostKeyTypes<T extends { serverHostKey?: string[] }>(
+    algorithms: T,
+    config: SSHConfig,
+    verifying: boolean
+  ): T {
+    const offered = algorithms.serverHostKey
+    if (!verifying || this.hostKeyService === undefined || offered === undefined) {
+      return algorithms
+    }
+    const stored = this.hostKeyService.serverKeyAlgorithms(config.host, config.port)
+    if (stored.length === 0) {
+      return algorithms
+    }
+    const serverHostKey = preferStoredHostKeyTypes(offered, stored)
+    logger('Host-key algorithms ordered for stored key types:', serverHostKey)
+    return { ...algorithms, serverHostKey }
   }
 
   /**

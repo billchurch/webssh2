@@ -208,8 +208,13 @@ export interface ServerToClientEvents {
     host: string
     port: number
     algorithm: string
-    fingerprint: string
+    /** Fingerprint of the presented key (the server sends this name) */
+    presentedFingerprint?: string
+    /** Older name of presentedFingerprint */
+    fingerprint?: string
     storedFingerprint: string
+    /** Algorithm of the stored key, when the server reports it */
+    storedAlgorithm?: string
     source: 'server' | 'client'
   }) => void
   'hostkey:alert': (data: {

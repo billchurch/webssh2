@@ -183,6 +183,12 @@ function buildServices(
   // Create host key service if configured (needed by SSH service)
   const hostKeyConfig = resolveHostKeyMode(deps.config.ssh.hostKeyVerification)
   const hostKey = hostKeyConfig.enabled ? new HostKeyService(hostKeyConfig) : undefined
+  if (hostKey?.serverStoreMissing === true) {
+    deps.logger.warn(
+      'Host key server store database not found; it holds no keys, so every host is unknown to it',
+      { dbPath: hostKeyConfig.serverStore.dbPath }
+    )
+  }
 
   // One set of process-wide budgets, shared by every service and socket
   const budgets = createResourceBudgets(deps.config)
