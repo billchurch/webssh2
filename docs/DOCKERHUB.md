@@ -6,7 +6,7 @@ browser to any SSH server. The browser client is built into the image.
 
 - Source, docs and releases: <https://github.com/billchurch/webssh2>
 - Preferred registry: `ghcr.io/billchurch/webssh2`. This Docker Hub
-  repository and `quay.io/billchurch/webssh2` carry the same images and
+  repository and `quay.io/webssh2/webssh2` carry the same images and
   tags.
 - Architectures: `linux/amd64`, `linux/arm64`. Base: `node:22-alpine`,
   runs as the non-root `node` user under `tini`.

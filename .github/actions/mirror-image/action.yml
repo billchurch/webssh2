@@ -18,7 +18,7 @@ inputs:
     description: The index digest to copy (sha256:...)
     required: true
   target-image:
-    description: Target image name without tag, e.g. quay.io/billchurch/webssh2
+    description: Target image name without tag, e.g. quay.io/webssh2/webssh2
     required: true
   tags:
     description: Newline-separated tags to set on the target (bare tags or target-image:tag)

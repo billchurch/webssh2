@@ -21,7 +21,7 @@ Images are published to GitHub Container Registry, Docker Hub and Quay.io; the e
 - `ghcr.io/billchurch/webssh2:X.Y.Z`, `ghcr.io/billchurch/webssh2:X.Y`, `ghcr.io/billchurch/webssh2:X` - Semantic-version tags for release `webssh2-server-vX.Y.Z` (see [Releases](https://github.com/billchurch/webssh2/releases) for the current one). They are re-published when the `node:22-alpine` base image is patched, so they follow base patches ([ADR 0009](../adr/0009-base-image-pinned-release-tags-follow-patches.md))
 - `ghcr.io/billchurch/webssh2:sha-<short>` - A build of one commit (for example `sha-14ab49f`). A rebuild of the same commit (such as a manual dispatch) moves the tag, so pin the image digest when you need an image that never changes
 
-> All tags are also mirrored, with the same digests and signed by the same workflow, to Docker Hub as `billchurch/webssh2:<tag>` and to Quay.io as `quay.io/billchurch/webssh2:<tag>` (no anonymous pull rate limit; OpenShift users often prefer it).
+> All tags are also mirrored, with the same digests and signed by the same workflow, to Docker Hub as `billchurch/webssh2:<tag>` and to Quay.io as `quay.io/webssh2/webssh2:<tag>` (no anonymous pull rate limit; OpenShift users often prefer it).
 
 ### Image Details
 

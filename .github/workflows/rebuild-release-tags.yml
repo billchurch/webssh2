@@ -532,8 +532,9 @@ jobs:
   # Docker Hub and ghcr publish, nor the run's conclusion; it ends with a
   # ::warning:: instead. To retry, re-run this job, or dispatch a new run. A
   # re-run refuses to copy when ghcr has moved any of the tags since
-  # rebuild-merge. QUAY_USERNAME / QUAY_TOKEN are secrets of the `release`
-  # environment; without them it warns and skips.
+  # rebuild-merge. Keyless login as the QUAY_ROBOT variable's robot, as in
+  # docker-publish.yml (same `release` environment, so the same OIDC
+  # subject); without QUAY_ROBOT it warns and skips.
   mirror-quay:
     runs-on: ubuntu-24.04
     needs: [guard, rebuild-merge]
@@ -542,8 +543,9 @@ jobs:
     # Non-fatal, as in docker-publish.yml: the Docker Hub and ghcr rebuild
     # succeeded, so the run stays green and the last step warns instead.
     continue-on-error: true
-    # packages: read pulls from ghcr; id-token and attestations sign and
-    # attest the quay copy (ADR 0014).
+    # packages: read pulls from ghcr. id-token logs in to quay.io (OIDC
+    # federation, no stored quay secret) and, with attestations, signs and
+    # attests the quay copy (ADR 0014).
     permissions:
       contents: read
       packages: read
@@ -551,38 +553,20 @@ jobs:
       attestations: write
     env:
       # The quay repository. Also set in docker-publish.yml.
-      QUAY_IMAGE: quay.io/billchurch/webssh2
+      QUAY_IMAGE: quay.io/webssh2/webssh2
     steps:
-      - name: Check for the quay credentials
+      - name: Check for the quay robot
         id: creds
         env:
-          QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
-          QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
+          QUAY_ROBOT: ${{ vars.QUAY_ROBOT }}
         run: |
           set -euo pipefail
-          if [ -z "$QUAY_USERNAME" ] || [ -z "$QUAY_TOKEN" ]; then
-            echo '::warning::QUAY_USERNAME or QUAY_TOKEN is not set; skipping the quay.io mirror'
+          if [ -z "$QUAY_ROBOT" ]; then
+            echo '::warning::The QUAY_ROBOT variable is not set in the release environment; skipping the quay.io mirror'
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
           fi
-
-      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-        if: steps.creds.outputs.present == 'true'
-      - name: Login to quay.io
-        if: steps.creds.outputs.present == 'true'
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        with:
-          registry: quay.io
-          username: ${{ secrets.QUAY_USERNAME }}
-          password: ${{ secrets.QUAY_TOKEN }}
-      - name: Login to GitHub Container Registry
-        if: steps.creds.outputs.present == 'true'
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
 
       # Only the local actions, from the ref this workflow runs on.
       - name: Check out the local actions
@@ -591,6 +575,22 @@ jobs:
         with:
           sparse-checkout: .github/actions
           persist-credentials: false
+
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        if: steps.creds.outputs.present == 'true'
+      # Keyless: an OIDC token exchanged for a one-hour robot token.
+      - name: Log in to quay.io (OIDC robot federation)
+        if: steps.creds.outputs.present == 'true'
+        uses: ./.github/actions/quay-login
+        with:
+          robot: ${{ vars.QUAY_ROBOT }}
+      - name: Login to GitHub Container Registry
+        if: steps.creds.outputs.present == 'true'
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       # The same tags rebuild-merge moved.
       - name: Copy the ghcr index to quay.io by digest

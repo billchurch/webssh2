@@ -54,9 +54,19 @@ fallback to GitHub-only attestation is needed. If Quay.io rejects it for this
 repository, the job fails after the copy, and the fallback is to drop
 `push-to-registry` for Quay.io: `gh attestation verify` finds the GitHub copy
 by digest. The job has its
-own `id-token: write` and `attestations: write`, reads GHCR with
-`packages: read`, and uses its own robot-account credentials
-(`QUAY_USERNAME` / `QUAY_TOKEN`); without them it skips. A Quay.io failure
+own `id-token: write` and `attestations: write` and reads GHCR with
+`packages: read`.
+
+No Quay.io secret is stored. The job logs in keyless, through Quay's robot
+account federation: it asks GitHub for an OIDC token (audience `quay`),
+exchanges it at `https://quay.io/oauth2/federation/robot/token` for a robot
+token that lasts one hour, and logs in with that. The robot belongs to the
+Quay.io organization that owns the repository (federation works only for
+organization robots), has Write on that one repository, and trusts only
+issuer `https://token.actions.githubusercontent.com` with subject
+`repo:billchurch/webssh2:environment:release`, the default subject of a job
+in the `release` environment. The robot's name is the `QUAY_ROBOT` variable
+of that environment; without it the job skips. A Quay.io failure
 leaves the Docker Hub and GHCR publish, already finished, untouched.
 
 Three rules keep the mirror from weakening the rest:

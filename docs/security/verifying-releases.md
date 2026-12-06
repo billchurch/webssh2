@@ -52,7 +52,7 @@ rebuild moves the release tags), a digest cannot.
 
 ```bash
 IMAGE=docker.io/billchurch/webssh2:X.Y.Z
-# or ghcr.io/billchurch/webssh2:X.Y.Z, or quay.io/billchurch/webssh2:X.Y.Z
+# or ghcr.io/billchurch/webssh2:X.Y.Z, or quay.io/webssh2/webssh2:X.Y.Z
 
 # The cosign signature
 cosign verify \
@@ -70,7 +70,7 @@ gh attestation verify "oci://${IMAGE}" \
 `cosign verify` prints the verified digest; deploy that digest from the
 registry you verified, for example `billchurch/webssh2@sha256:<digest>`
 (Docker Hub), `ghcr.io/billchurch/webssh2@sha256:<digest>` or
-`quay.io/billchurch/webssh2@sha256:<digest>`. `gh attestation verify` reads the
+`quay.io/webssh2/webssh2@sha256:<digest>`. `gh attestation verify` reads the
 attestation from GitHub; add `--bundle-from-oci` to read the copy stored in
 the registry instead.
 

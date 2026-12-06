@@ -863,6 +863,11 @@ corruption. To check an image or tarball before you deploy it, see
 [Verifying releases](docs/security/verifying-releases.md); the design is
 [ADR 0014](docs/adr/0014-keyless-signatures-and-provenance-for-releases.md).
 
+The Quay.io push stores no credential either: the publish jobs log in as a
+Quay.io organization robot through OIDC federation, which trusts only jobs
+of this repository's `release` environment, and get a token that lasts one
+hour.
+
 ## Public image scan results on Quay.io
 
 Quay.io scans every image with Clair, and on a public repository anyone can
