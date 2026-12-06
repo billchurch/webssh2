@@ -12,7 +12,7 @@ What is signed:
 
 | Artifact | Signature | Provenance (SLSA v1) |
 | --- | --- | --- |
-| Images on Docker Hub and GHCR (multi-arch index digest) | cosign, stored in the registry | GitHub attestation, also pushed to the registry |
+| Images on Docker Hub, GHCR and Quay.io (multi-arch index digest) | cosign, stored in the registry | GitHub attestation, also pushed to the registry |
 | Release tarball `webssh2-X.Y.Z.tar.gz` | inside the attestation bundle | GitHub attestation, and the `webssh2-X.Y.Z.tar.gz.sigstore.json` release asset |
 
 Releases published before this was introduced are not signed; an image is
@@ -51,7 +51,8 @@ Pin the digest you verified, not the tag: a tag can move (a base-image
 rebuild moves the release tags), a digest cannot.
 
 ```bash
-IMAGE=docker.io/billchurch/webssh2:X.Y.Z   # or ghcr.io/billchurch/webssh2:X.Y.Z
+IMAGE=docker.io/billchurch/webssh2:X.Y.Z
+# or ghcr.io/billchurch/webssh2:X.Y.Z, or quay.io/webssh2/webssh2:X.Y.Z
 
 # The cosign signature
 cosign verify \
@@ -66,10 +67,16 @@ gh attestation verify "oci://${IMAGE}" \
   --cert-oidc-issuer "$ISSUER"
 ```
 
-`cosign verify` prints the verified digest; deploy
-`billchurch/webssh2@sha256:<digest>`. `gh attestation verify` reads the
+`cosign verify` prints the verified digest; deploy that digest from the
+registry you verified, for example `billchurch/webssh2@sha256:<digest>`
+(Docker Hub), `ghcr.io/billchurch/webssh2@sha256:<digest>` or
+`quay.io/webssh2/webssh2@sha256:<digest>`. `gh attestation verify` reads the
 attestation from GitHub; add `--bundle-from-oci` to read the copy stored in
 the registry instead.
+
+The Quay.io copy has the same digest as the GHCR index it was copied from,
+is signed and attested by the same workflow, and verifies with the same
+`IMAGE_IDENTITY`.
 
 To accept only a release build, not a `main` build or a rebuild, use the
 exact identity of that release:

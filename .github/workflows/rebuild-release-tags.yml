@@ -363,6 +363,14 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+    # For mirror-quay. A bare digest and the semver strings hold no secret
+    # value, so they survive the cross-job output scrubbing that empties
+    # anything containing the owner.
+    outputs:
+      ghcr_digest: ${{ steps.ghcr_digest.outputs.digest }}
+      semver_full: ${{ steps.semver.outputs.full }}
+      semver_minor: ${{ steps.semver.outputs.minor }}
+      semver_major: ${{ steps.semver.outputs.major }}
     env:
       RELEASE_TAG: ${{ needs.guard.outputs.release_tag }}
       RELEASE_SHA: ${{ needs.guard.outputs.release_sha }}
@@ -437,6 +445,22 @@ jobs:
             case "$plats" in *linux/arm64*) ;; *) echo "::error::${NAME} missing arm64"; exit 1;; esac
           done
 
+      # The index mirror-quay copies to quay.io. continue-on-error: this step
+      # must never fail the Docker Hub and ghcr publish; mirror-quay fails on
+      # an empty digest instead.
+      - name: Record the ghcr index digest
+        id: ghcr_digest
+        continue-on-error: true
+        if: env.SIMULATE != 'true'
+        env:
+          SEMVER_FULL: ${{ steps.semver.outputs.full }}
+        run: |
+          set -euo pipefail
+          DIGEST=$(docker buildx imagetools inspect "ghcr.io/billchurch/webssh2:${SEMVER_FULL}" \
+            --format '{{.Manifest.Digest}}')
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad ghcr index digest: $DIGEST"; exit 1; }
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
       - name: Assert sha-tag digest unchanged
         if: env.SIMULATE != 'true'
         run: |
@@ -502,3 +526,100 @@ jobs:
         run: |
           echo "SIMULATE=true; would have pushed semver manifests:"
           echo "  billchurch/webssh2:${SEMVER_FULL} / ${SEMVER_MINOR} / ${SEMVER_MAJOR} (+ ghcr)"
+
+  # Mirror the rebuilt ghcr index to quay.io by digest, after rebuild-merge.
+  # It is continue-on-error, so a quay failure never fails or delays the
+  # Docker Hub and ghcr publish, nor the run's conclusion; it ends with a
+  # ::warning:: instead. To retry, re-run this job, or dispatch a new run. A
+  # re-run refuses to copy when ghcr has moved any of the tags since
+  # rebuild-merge. Keyless login as the QUAY_ROBOT variable's robot, as in
+  # docker-publish.yml (same `release` environment, so the same OIDC
+  # subject); without QUAY_ROBOT it warns and skips.
+  mirror-quay:
+    runs-on: ubuntu-24.04
+    needs: [guard, rebuild-merge]
+    if: needs.guard.outputs.proceed == 'true' && github.event.inputs.simulate != 'true'
+    environment: release
+    # Non-fatal, as in docker-publish.yml: the Docker Hub and ghcr rebuild
+    # succeeded, so the run stays green and the last step warns instead.
+    continue-on-error: true
+    # A hung registry call must not hold the run open.
+    timeout-minutes: 30
+    # packages: read pulls from ghcr. id-token logs in to quay.io (OIDC
+    # federation, no stored quay secret) and, with attestations, signs and
+    # attests the quay copy (ADR 0014).
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+      attestations: write
+    env:
+      # The quay repository. Also set in docker-publish.yml.
+      QUAY_IMAGE: quay.io/webssh2/webssh2
+    steps:
+      - name: Check for the quay robot
+        id: creds
+        env:
+          QUAY_ROBOT: ${{ vars.QUAY_ROBOT }}
+        run: |
+          set -euo pipefail
+          if [ -z "$QUAY_ROBOT" ]; then
+            echo '::warning::The QUAY_ROBOT variable is not set in the release environment; skipping the quay.io mirror'
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only the local actions, from the ref this workflow runs on.
+      - name: Check out the local actions
+        if: steps.creds.outputs.present == 'true'
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        if: steps.creds.outputs.present == 'true'
+      # Keyless: an OIDC token exchanged for a one-hour robot token.
+      - name: Log in to quay.io (OIDC robot federation)
+        if: steps.creds.outputs.present == 'true'
+        uses: ./.github/actions/quay-login
+        with:
+          robot: ${{ vars.QUAY_ROBOT }}
+      - name: Login to GitHub Container Registry
+        if: steps.creds.outputs.present == 'true'
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same tags rebuild-merge moved.
+      - name: Copy the ghcr index to quay.io by digest
+        id: mirror
+        if: steps.creds.outputs.present == 'true'
+        uses: ./.github/actions/mirror-image
+        with:
+          source-image: ghcr.io/billchurch/webssh2
+          source-tag: ${{ needs.rebuild-merge.outputs.semver_full }}
+          source-digest: ${{ needs.rebuild-merge.outputs.ghcr_digest }}
+          target-image: ${{ env.QUAY_IMAGE }}
+          tags: |
+            ${{ needs.rebuild-merge.outputs.semver_full }}
+            ${{ needs.rebuild-merge.outputs.semver_minor }}
+            ${{ needs.rebuild-merge.outputs.semver_major }}
+
+      # By the digest just mirrored, not the tag: another publish may move
+      # the quay tag meanwhile.
+      - name: Sign and attest (quay.io)
+        if: steps.creds.outputs.present == 'true'
+        uses: ./.github/actions/sign-image
+        with:
+          image: ${{ env.QUAY_IMAGE }}
+          digest: ${{ steps.mirror.outputs.digest }}
+
+      # The job is continue-on-error, so a quay failure leaves the run green.
+      # Say so loudly.
+      - name: Warn that the quay.io mirror failed
+        if: failure()
+        run: echo '::warning::The quay.io mirror failed; quay.io was not updated or not signed. Docker Hub and ghcr are unaffected. Re-run this job, or dispatch a new run.'

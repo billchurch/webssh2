@@ -78,6 +78,8 @@ Access WebSSH2 at: `http://localhost:2222/ssh` (or `http://localhost:2222/telnet
 
 - Preferred registry: `ghcr.io/billchurch/webssh2`
 - Docker Hub mirror: `docker.io/billchurch/webssh2`
+- Quay.io mirror: `quay.io/webssh2/webssh2` (same digests and tags,
+  signed by the same workflow; no anonymous pull rate limit)
 - Architectures: `linux/amd64`, `linux/arm64`
 
 Pull the latest build from GitHub Container Registry:

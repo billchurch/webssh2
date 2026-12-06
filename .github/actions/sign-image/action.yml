@@ -2,16 +2,24 @@ name: Sign and attest an image index
 description: >-
   Resolves the index digest a tag points at, attests its SLSA build
   provenance (pushed to the registry and GitHub) and signs it with cosign
-  keyless. The calling job needs id-token: write, attestations: write and
-  packages: write, and must be logged in to the registry (ADR 0014).
+  keyless. The calling job needs id-token: write and attestations: write
+  (and packages: write when the image is on ghcr.io), and must be logged in
+  to the registry (ADR 0014).
 
 inputs:
   image:
     description: Image name without tag, e.g. docker.io/billchurch/webssh2
     required: true
   tag:
-    description: A tag this job just pushed to the image
-    required: true
+    description: A tag this job just pushed to the image (looked up when digest is empty)
+    required: false
+    default: ''
+  digest:
+    description: >-
+      The index digest to sign (sha256:...). When set, the tag is not looked
+      up, so exactly this digest is signed even if the tag moves meanwhile.
+    required: false
+    default: ''
   subject-name:
     description: Attestation subject; defaults to image (Docker Hub needs index.docker.io/...)
     required: false
@@ -26,11 +34,22 @@ runs:
       env:
         IMAGE: ${{ inputs.image }}
         TAG: ${{ inputs.tag }}
+        DIGEST_IN: ${{ inputs.digest }}
       run: |
         set -euo pipefail
-        DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')
+        if [ -n "$DIGEST_IN" ] && [ -n "$TAG" ]; then
+          echo "::error::sign-image takes a tag or a digest, not both"
+          exit 1
+        elif [ -n "$DIGEST_IN" ]; then
+          DIGEST="$DIGEST_IN"
+        elif [ -n "$TAG" ]; then
+          DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')
+        else
+          echo "::error::sign-image needs a tag or a digest"
+          exit 1
+        fi
         if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-          echo "::error::bad index digest for ${IMAGE}:${TAG}: ${DIGEST}"
+          echo "::error::bad index digest for ${IMAGE} (tag '${TAG}'): '${DIGEST}'"
           exit 1
         fi
         echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"

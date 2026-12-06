@@ -1,0 +1,68 @@
+name: Log in to quay.io without a stored secret
+description: >-
+  Logs in to quay.io as an organization robot through OIDC federation
+  (keyless): asks GitHub for an OIDC token with audience "quay", exchanges it
+  at quay.io for a robot token that lasts one hour, and logs in with it. The
+  robot's federation must trust issuer https://token.actions.githubusercontent.com
+  and the calling job's subject (for a job in the `release` environment,
+  repo:OWNER/REPO:environment:release). The calling job needs id-token: write.
+
+inputs:
+  robot:
+    description: The robot account, org+name (e.g. webssh2+github_actions)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Both tokens are masked before anything could print them, never echoed,
+    # and never written to GITHUB_ENV or a job output; the quay token leaves
+    # this step only as a step output, read by the login step below.
+    # curl reads the credentials from stdin (-K -), not its argument list.
+    - name: Exchange a GitHub OIDC token for a quay.io robot token
+      id: exchange
+      shell: bash
+      env:
+        QUAY_ROBOT: ${{ inputs.robot }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$QUAY_ROBOT" =~ ^[a-z0-9][a-z0-9._-]{1,254}\+[a-z][a-z0-9_]{1,254}$ ]]; then
+          echo "::error::the QUAY_ROBOT variable is not a quay robot name (expected org+name)"
+          exit 1
+        fi
+        if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+          echo "::error::no GitHub OIDC token available; the job needs id-token: write"
+          exit 1
+        fi
+
+        # Quay checks the token's aud against the binding's audiences, which
+        # default to ["quay"] (quay/quay endpoints/api/robot.py); a legacy
+        # binding without audiences checks none
+        # (util/security/federated_robot_auth.py).
+        oidc=$(printf 'header = "Authorization: bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          | curl -q -sSf --proto '=https' --max-time 30 -K - "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=quay" \
+          | jq -r '.value // empty') || true
+        # A JWT is base64url segments; anything else must not reach the curl
+        # config, the mask or GITHUB_OUTPUT.
+        if [[ ! "$oidc" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]; then
+          echo "::error::GitHub returned no OIDC token"
+          exit 1
+        fi
+        echo "::add-mask::${oidc}"
+
+        token=$(printf 'user = "%s:%s"\n' "$QUAY_ROBOT" "$oidc" \
+          | curl -q -sSf --proto '=https' --max-time 30 -K - https://quay.io/oauth2/federation/robot/token \
+          | jq -r '.token // empty') || true
+        if [[ ! "$token" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; then
+          echo "::error::quay.io returned no robot token for ${QUAY_ROBOT}; check the robot's federation (issuer https://token.actions.githubusercontent.com, subject of this job)"
+          exit 1
+        fi
+        echo "::add-mask::${token}"
+        echo "token=${token}" >> "$GITHUB_OUTPUT"
+
+    - name: Log in to quay.io
+      uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+      with:
+        registry: quay.io
+        username: ${{ inputs.robot }}
+        password: ${{ steps.exchange.outputs.token }}

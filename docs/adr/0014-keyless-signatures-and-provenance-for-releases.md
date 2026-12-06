@@ -35,3 +35,50 @@ rotate, and a stolen key signs anything); attestations alone (no cosign
 signature for policy tools that check only that, such as Kyverno or
 Connaisseur setups); cosign alone (no provenance naming the commit and
 workflow). Chosen: both, keyless.
+
+## Addendum: the Quay.io mirror
+
+- **Date:** 2026-12-06
+- **Issue:** [#727](https://github.com/billchurch/webssh2/issues/727)
+
+Both workflows also publish to Quay.io, from a
+`mirror-quay` job that runs after `merge` / `rebuild-merge`. It copies the
+GHCR index by digest (`docker buildx imagetools create`), so the Quay.io
+digest equals the GHCR one, and then calls `.github/actions/sign-image` on
+the copy, as the other registries do: a cosign signature and a provenance
+attestation, both pushed to Quay.io and the attestation also stored on
+GitHub. Quay.io serves the OCI referrers API and accepts
+`actions/attest-build-provenance` bundles (other projects already push them
+there; checked on 2026-12-06 against public images on Quay.io), so no
+fallback to GitHub-only attestation is needed. If Quay.io rejects it for this
+repository, the job fails after the copy, and the fallback is to drop
+`push-to-registry` for Quay.io: `gh attestation verify` finds the GitHub copy
+by digest. The job has its
+own `id-token: write` and `attestations: write` and reads GHCR with
+`packages: read`.
+
+No Quay.io secret is stored. The job logs in keyless, through Quay's robot
+account federation: it asks GitHub for an OIDC token (audience `quay`),
+exchanges it at `https://quay.io/oauth2/federation/robot/token` for a robot
+token that lasts one hour, and logs in with that. The robot belongs to the
+Quay.io organization that owns the repository (federation works only for
+organization robots), has Write on that one repository, and trusts only
+issuer `https://token.actions.githubusercontent.com` with subject
+`repo:billchurch/webssh2:environment:release`, the default subject of a job
+in the `release` environment. The robot's name is the `QUAY_ROBOT` variable
+of that environment; without it the job skips. A Quay.io failure
+leaves the Docker Hub and GHCR publish, already finished, untouched.
+
+Three rules keep the mirror from weakening the rest:
+
+- **Non-fatal.** `mirror-quay` is `continue-on-error` and ends with a
+  `::warning::` when it fails. A failed run of `docker-publish` would stop
+  `rebuild-release-tags`, which triggers only on a successful one, so
+  otherwise base-image rebuilds (ADR 0009) would depend on Quay.io.
+- **Signed by digest.** The job signs and attests the digest it copied
+  (`sign-image`'s `digest` input), not whatever the Quay.io tag points at
+  by then.
+- **No rollback on re-run.** Before copying, every tag it would set that
+  GHCR also carries must still point at that digest on GHCR; otherwise it
+  refuses. A re-run of an old release's job can't move `latest`, `main`,
+  `X` or `X.Y` back.
