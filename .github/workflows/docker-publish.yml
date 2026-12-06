@@ -520,7 +520,7 @@ jobs:
   dockerhub-description:
     needs: [prepare, merge]
     if: |
-      (github.event_name == 'release' && github.event.action == 'published') ||
+      (github.event_name == 'release' && github.event.action == 'published' && !github.event.release.prerelease) ||
       (github.event_name == 'workflow_dispatch' && needs.prepare.outputs.publish_latest == 'true')
     runs-on: ubuntu-24.04
     environment: release

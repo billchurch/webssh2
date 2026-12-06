@@ -13,7 +13,7 @@ browser to any SSH server. The browser client is built into the image.
 ## Quick start
 
 ```bash
-docker run --rm -p 2222:2222 billchurch/webssh2:6
+docker run --rm -p 2222:2222 billchurch/webssh2:latest
 ```
 
 Open `http://localhost:2222/ssh` and enter a host and credentials, or go
@@ -25,7 +25,7 @@ Auth prompt).
 | Tag | What it is |
 | --- | --- |
 | `latest` | The newest release |
-| `6`, `6.4`, `6.4.2` | A release, by major, minor or patch. Re-published when the `node:22-alpine` base image is patched |
+| `X`, `X.Y`, `X.Y.Z` | A release, by major, minor or patch (for example `6`, `6.4`, `6.4.2`). Re-published when the `node:22-alpine` base image is patched |
 | `main` | The tip of the `main` branch: for testing, changes often |
 | `sha-<short>` | One exact commit build; never moves |
 
@@ -45,7 +45,7 @@ docker run -d --name webssh2 -p 2222:2222 \
   -e WEBSSH2_SESSION_SECRET="$(openssl rand -hex 32)" \
   -e WEBSSH2_HTTP_TRUST_PROXY=10.0.0.5 \
   -v webssh2-data:/data \
-  billchurch/webssh2:6
+  billchurch/webssh2:latest
 ```
 
 Common settings:

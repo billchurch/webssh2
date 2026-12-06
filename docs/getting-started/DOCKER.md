@@ -276,12 +276,13 @@ spec:
 ### Run as Non-Root User
 
 The published image already runs as the non-root `node` user (UID 1000). To
-run it under another UID, pass `--user`, and make sure that user can write to
-any volume mounted at `/data`:
+run it under another UID, pass `--user`, and mount a `/data` that user can
+write to (a new named volume is owned by `node`, so use a host directory):
 
 ```bash
+mkdir -p ./webssh2-data && sudo chown 1001:1001 ./webssh2-data
 docker run -d --user 1001:1001 -p 2222:2222 \
-  -v webssh2-data:/data \
+  -v "$PWD/webssh2-data:/data" \
   ghcr.io/billchurch/webssh2:latest
 ```
 
