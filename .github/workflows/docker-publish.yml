@@ -526,7 +526,7 @@ jobs:
 
           CURRENT_BODY=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
           MARKER="<!-- docker-images:${SEMVER_FULL} -->"
-          if printf '%s' "$CURRENT_BODY" | grep -qF "$MARKER"; then
+          if grep -qF -- "$MARKER" <<<"$CURRENT_BODY"; then
             echo "::notice::Docker section already present for ${SEMVER_FULL}; skipping"
             exit 0
           fi
@@ -776,6 +776,9 @@ jobs:
     if: needs.prepare.outputs.has_release == 'true' && needs.mirror-quay.outputs.mirrored == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Non-fatal, like mirror-quay: a failed notes edit must not fail the run
+    # and so stop the base-image rebuild chain (ADR 0009). It warns instead.
+    continue-on-error: true
     permissions:
       contents: write
     steps:
@@ -792,7 +795,7 @@ jobs:
           set -euo pipefail
           CURRENT_BODY=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
           QUAY_MARKER="<!-- quay-images:${SEMVER_FULL} -->"
-          if printf '%s' "$CURRENT_BODY" | grep -qF "$QUAY_MARKER"; then
+          if grep -qF -- "$QUAY_MARKER" <<<"$CURRENT_BODY"; then
             echo "::notice::Quay.io block already present for ${SEMVER_FULL}; skipping"
             exit 0
           fi
@@ -834,9 +837,11 @@ jobs:
               in_section = 0
             }
           ')
-          if ! printf '%s' "$NEW_BODY" | grep -qF "$QUAY_MARKER"; then
+          if ! grep -qF -- "$QUAY_MARKER" <<<"$NEW_BODY"; then
             # No Docker section to insert into: append the block on its own.
             NEW_BODY="${CURRENT_BODY}
+
+          ## 🐳 Docker Images
 
           ${QUAY_BLOCK}
           **Links:**
@@ -846,3 +851,7 @@ jobs:
           fi
           printf '%s\n' "$NEW_BODY" > "${RUNNER_TEMP}/notes.md"
           gh release edit "$RELEASE_TAG" --notes-file "${RUNNER_TEMP}/notes.md"
+
+      - name: Warn that the release notes were not updated
+        if: failure()
+        run: echo '::warning::quay.io was mirrored, but adding it to the release notes failed. Re-run release-notes-quay; its marker keeps a re-run from adding it twice.'
