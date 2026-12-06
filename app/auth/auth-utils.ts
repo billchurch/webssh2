@@ -70,7 +70,7 @@ export function processEnvironmentVariables(
   source: Record<string, unknown>,
   session: AuthSession,
   acceptEnv = false,
-  keepSessionEnv = false
+  options: { readonly keepSessionEnv?: boolean } = {}
 ): void {
   const envVars = acceptEnv ? extractEnvironmentVars(source) : null
   if (envVars != null) {
@@ -81,7 +81,7 @@ export function processEnvironmentVariables(
   if (!acceptEnv && source['env'] !== undefined) {
     debug('Ignoring env parameter on a request without credentials')
   }
-  if (keepSessionEnv) {
+  if (options.keepSessionEnv === true) {
     return
   }
   if (session.envVars !== undefined) {
@@ -99,7 +99,8 @@ export interface AuthParameterOptions {
   acceptEnv?: boolean
   /**
    * True leaves the session's env vars as they are instead of clearing
-   * them, for a request another site sent (#721). Ignored with acceptEnv.
+   * them, for a request another site sent (#721). A request whose own env
+   * vars are accepted still replaces them.
    */
   keepSessionEnv?: boolean
 }
@@ -115,8 +116,9 @@ export function processAuthParameters(
   session: AuthSession,
   options: AuthParameterOptions = {}
 ): RequestParameters {
-  const acceptEnv = options.acceptEnv === true
-  processEnvironmentVariables(source, session, acceptEnv, !acceptEnv && options.keepSessionEnv === true)
+  processEnvironmentVariables(source, session, options.acceptEnv === true, {
+    keepSessionEnv: options.keepSessionEnv === true
+  })
   const headerOverride = resolveHeaderOverride(source)
   return headerOverride === undefined ? {} : { headerOverride }
 }

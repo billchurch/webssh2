@@ -6,12 +6,12 @@ import basicAuth from 'basic-auth'
 import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug, logCspViolation } from '../logger.js'
 import { createAuthMiddleware, createPostOriginGuards } from '../middleware/index.js'
-import { readBasicAuthWithheld } from '../middleware/auth.middleware.js'
+import { readBasicAuthWithheld, type BasicAuthWithheld } from '../middleware/auth.middleware.js'
 import { storeLoginInSession } from '../middleware/session-rotation.js'
 import {
   createSameOriginGuard,
   createUrlCredentialGuard,
-  maySessionAuthChange
+  mayRequestChangeSession
 } from '../middleware/request-guards.middleware.js'
 import {
   processAuthParameters,
@@ -153,8 +153,9 @@ async function serveLoginForTarget(
   res: Response,
   config: Config,
   hostOverride: string | undefined,
-  sessionKept: boolean
+  withheld: BasicAuthWithheld
 ): Promise<void> {
+  const sessionKept = withheld === 'kept'
   const routeRequest = extractRouteRequest(req)
   const connectionResult = parseGetRouteTarget(
     routeRequest.query,
@@ -199,7 +200,7 @@ async function handleSshGetRoute(
   // Auth credentials
   const withheld = readBasicAuthWithheld(res)
   if (withheld !== null) {
-    await serveLoginForTarget(expressReq, res, config, hostOverride, withheld === 'kept')
+    await serveLoginForTarget(expressReq, res, config, hostOverride, withheld)
     return
   }
   const routeRequest = extractRouteRequest(expressReq)
@@ -461,7 +462,7 @@ export function createRoutesV2(config: Config): Router {
     // No credentials on this request: env is ignored, and cleared (#586)
     // unless another site sent the request (#721)
     const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session, {
-      keepSessionEnv: !maySessionAuthChange(req)
+      keepSessionEnv: !mayRequestChangeSession(req)
     })
     await handleConnection(expressReq, res, { headerOverride })
   }))

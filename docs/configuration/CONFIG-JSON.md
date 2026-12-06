@@ -926,6 +926,8 @@ POST logins and server-configured credentials (`user.*`, pinned to
 
 > **Upgrading:** Basic Auth links to `/ssh/host/:host` now auto-connect only to an allowed target. With `ssh.basicAuthAllowedHosts` unset, that is `ssh.host`/`ssh.port` when `ssh.host` is set, or any host when only `ssh.allowedSubnets` is set. Any other target opens the login form with the host prefilled, and the browser's Basic Auth credentials are not used. To restore your deep links, list their targets in `ssh.basicAuthAllowedHosts` (`WEBSSH2_SSH_BASIC_AUTH_ALLOWED_HOSTS`), for example `["server1.example.com", "server2.example.com:2222"]`.
 
+> **Upgrading (cross-site links, [#721](https://github.com/billchurch/webssh2/issues/721)):** a Basic Auth link from another site (`Sec-Fetch-Site: cross-site` or `same-site`) to a target that isn't allowed no longer logs the user out: it opens the login form and the login stored for an allowed target stays. After a failed SSH login, such a link opens the login form instead of the browser's Basic Auth prompt (`401`). Links from the gateway's own pages, typed URLs and clients without `Sec-Fetch-Site` behave as before. No setting changes; see [ROUTES.md](../api/ROUTES.md#http-basic-auth-behavior).
+
 ### SSH Stream Backpressure and Output Limits
 
 **New in v2.4.0** - Prevent OOM crashes from high-volume SSH output streams.

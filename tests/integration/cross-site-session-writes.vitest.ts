@@ -29,10 +29,11 @@ import {
   TEST_SESSION_SECRET_VALID,
   TEST_NETWORK,
   TEST_SSH,
+  TEST_SSH_OTHER_HOST,
   TEST_USERNAME
 } from '../test-constants.js'
 
-const OTHER_HOST = 'other.example'
+const OTHER_HOST = TEST_SSH_OTHER_HOST
 const ALLOWED_PATH = `/ssh/host/${TEST_SSH.HOST}`
 const OTHER_PATH = `/ssh/host/${OTHER_HOST}`
 const SEC_FETCH_SITE = 'Sec-Fetch-Site'
@@ -68,9 +69,12 @@ afterEach(async () => {
   )
 })
 
-const startHarness = async (): Promise<Harness> => {
+const startHarness = async (sshHost?: string): Promise<Harness> => {
   const config = createDefaultConfig(TEST_SESSION_SECRET_VALID)
   config.ssh.basicAuthAllowedHosts = [TEST_SSH.HOST]
+  if (sshHost !== undefined) {
+    config.ssh.host = sshHost
+  }
   const store = new EphemeralSessionStore({ cleanupIntervalMs: 0 })
   const sessionMiddleware = createSessionMiddleware(config, store)
 
@@ -226,6 +230,22 @@ describe('a cross-site link to a target that is not allowed (#721)', () => {
     expect(h.services.ssh.connect).not.toHaveBeenCalledWith(
       expect.objectContaining({ host: OTHER_HOST })
     )
+  })
+
+  it('GET /ssh/host/ (ssh.host not allowed) leaves the session as it was', async () => {
+    const h = await startHarness(OTHER_HOST)
+    await logIn(h)
+    const setSpy = vi.spyOn(h.store, 'set')
+
+    const res = await h.agent
+      .get('/ssh/host/')
+      .set(SEC_FETCH_SITE, 'cross-site')
+      .auth(TEST_USERNAME, TEST_PASSWORD)
+      .expect(200)
+
+    expect(setSpy).not.toHaveBeenCalled()
+    expect((await storedSession(h.store))?.sshCredentials).toMatchObject({ host: TEST_SSH.HOST })
+    expect(injectedConfig(res.text)).toMatchObject({ autoConnect: false, socket: { storedLogin: false } })
   })
 
   it.each(['same-site', 'cross-site'])('Sec-Fetch-Site: %s leaves the session as it was', async (site) => {

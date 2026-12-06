@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { createNamespacedDebug } from './logger.js'
 import { HTTP, MESSAGES, DEFAULTS, TELNET_DEFAULTS } from './constants/index.js'
+import { SOCKET_AUTH_STORED_LOGIN } from './constants/socket-events.js'
 import {
   transformAssetPaths,
   transformHtml,
@@ -63,7 +64,7 @@ function buildSocketConfig(
   }
   if (declineStoredLogin) {
     // Sent back in the auth payload too: the socket then asks for credentials
-    socketFragment['storedLogin'] = false
+    Object.assign(socketFragment, { [SOCKET_AUTH_STORED_LOGIN]: false })
   }
   const transport = cfg.options.transport
   if (Array.isArray(transport) && transport.length > 0) {

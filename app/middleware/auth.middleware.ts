@@ -15,7 +15,7 @@ import { createNamespacedDebug } from '../logger.js'
 import { isBasicAuthTargetAllowed } from '../auth/basic-auth-target.js'
 import { parseGetRouteTarget } from '../routes/handlers/ssh-handler.js'
 import { storeLoginInSession } from './session-rotation.js'
-import { maySessionAuthChange } from './request-guards.middleware.js'
+import { mayRequestChangeSession } from './request-guards.middleware.js'
 import { applyAuthEvent, readAuthState } from '../auth/auth-session-adapter.js'
 import {
   reloadRequestSession,
@@ -153,7 +153,7 @@ async function storeAuthResult(
   // A browser resends cached Basic Auth on any navigation, a link on another
   // site included. Such a request gets its page, but it never clears the
   // session's login or its recorded failure (#721).
-  const mayChange = maySessionAuthChange(req)
+  const mayChange = mayRequestChangeSession(req)
 
   // After a failed SSH login, a cached Basic Auth header must not refill the
   // credentials: this request clears the failure instead, so the user can

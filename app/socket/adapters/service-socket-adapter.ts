@@ -15,7 +15,7 @@ import type {
 import type { Result } from '../../types/result.js'
 import type { AuthenticateMessage } from '../../validation/socket/types.js'
 import type { SshTargetDefaults } from '../../validation/ssh-target.js'
-import { SOCKET_EVENTS } from '../../constants/socket-events.js'
+import { SOCKET_AUTH_STORED_LOGIN, SOCKET_EVENTS } from '../../constants/socket-events.js'
 import { createNamespacedDebug, createAppStructuredLogger } from '../../logger.js'
 import {
   createAdapterSharedState,
@@ -77,7 +77,10 @@ export function pageDeclinesStoredLogin(auth: unknown): boolean {
   if (typeof auth !== 'object' || auth === null) {
     return false
   }
-  return Object.hasOwn(auth, 'storedLogin') && (auth as { storedLogin?: unknown }).storedLogin === false
+  return (
+    Object.hasOwn(auth, SOCKET_AUTH_STORED_LOGIN) &&
+    Reflect.get(auth, SOCKET_AUTH_STORED_LOGIN) === false
+  )
 }
 
 export class ServiceSocketAdapter {
