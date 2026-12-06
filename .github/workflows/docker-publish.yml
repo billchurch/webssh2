@@ -506,6 +506,8 @@ jobs:
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad ghcr index digest: $DIGEST"; exit 1; }
           echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
 
+      # Docker Hub and ghcr only: quay.io isn't mirrored yet at this point.
+      # release-notes-quay adds its block once mirror-quay has succeeded.
       - name: Update release notes with Docker images
         if: ${{ needs.prepare.outputs.has_release == 'true' }}
         env:
@@ -515,6 +517,7 @@ jobs:
           SEMVER_FULL: ${{ needs.prepare.outputs.semver_full }}
           SEMVER_MINOR: ${{ needs.prepare.outputs.semver_minor }}
           SEMVER_MAJOR: ${{ needs.prepare.outputs.semver_major }}
+          PUBLISH_LATEST: ${{ needs.prepare.outputs.publish_latest }}
         run: |
           set -euo pipefail
           IMAGE_DIGEST=$(docker buildx imagetools inspect \
@@ -523,10 +526,21 @@ jobs:
 
           CURRENT_BODY=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
           MARKER="<!-- docker-images:${SEMVER_FULL} -->"
-          if printf '%s' "$CURRENT_BODY" | grep -qF "$MARKER"; then
+          if grep -qF -- "$MARKER" <<<"$CURRENT_BODY"; then
             echo "::notice::Docker section already present for ${SEMVER_FULL}; skipping"
             exit 0
           fi
+
+          # The pull lines for one image. latest only when this run moved it
+          # (not for a backport, an older line or a prerelease).
+          pulls() {
+            if [ "$PUBLISH_LATEST" = "true" ]; then
+              printf 'docker pull %s:latest\n' "$1"
+            fi
+            printf 'docker pull %s:%s\n' "$1" "$SEMVER_FULL" "$1" "$SEMVER_MINOR" "$1" "$SEMVER_MAJOR"
+          }
+          HUB_PULLS=$(pulls billchurch/webssh2)
+          GHCR_PULLS=$(pulls ghcr.io/billchurch/webssh2)
 
           DOCKER_SECTION="
 
@@ -536,18 +550,12 @@ jobs:
 
           ### Docker Hub
           \`\`\`bash
-          docker pull billchurch/webssh2:latest
-          docker pull billchurch/webssh2:${SEMVER_FULL}
-          docker pull billchurch/webssh2:${SEMVER_MINOR}
-          docker pull billchurch/webssh2:${SEMVER_MAJOR}
+          ${HUB_PULLS}
           \`\`\`
 
           ### GitHub Container Registry
           \`\`\`bash
-          docker pull ghcr.io/billchurch/webssh2:latest
-          docker pull ghcr.io/billchurch/webssh2:${SEMVER_FULL}
-          docker pull ghcr.io/billchurch/webssh2:${SEMVER_MINOR}
-          docker pull ghcr.io/billchurch/webssh2:${SEMVER_MAJOR}
+          ${GHCR_PULLS}
           \`\`\`
 
           **Image Digest:** \`${IMAGE_DIGEST}\`
@@ -662,6 +670,11 @@ jobs:
       packages: read
       id-token: write
       attestations: write
+    # 'true' only when the copy, its verify and the signing all succeeded;
+    # empty when the job skipped (no QUAY_ROBOT) or failed. release-notes-quay
+    # reads it. No image name, so output scrubbing leaves it alone.
+    outputs:
+      mirrored: ${{ steps.done.outputs.mirrored }}
     env:
       # The quay repository. Also set in rebuild-release-tags.yml.
       QUAY_IMAGE: quay.io/webssh2/webssh2
@@ -738,9 +751,113 @@ jobs:
           image: ${{ env.QUAY_IMAGE }}
           digest: ${{ steps.mirror.outputs.digest }}
 
+      - name: Record that quay.io was mirrored
+        id: done
+        if: steps.creds.outputs.present == 'true'
+        run: echo "mirrored=true" >> "$GITHUB_OUTPUT"
+
       # The job is continue-on-error, so a quay failure leaves the run green
       # (rebuild-release-tags triggers only on a successful docker-publish).
       # Say so loudly.
       - name: Warn that the quay.io mirror failed
         if: failure()
         run: echo '::warning::The quay.io mirror failed; quay.io was not updated or not signed. Docker Hub and ghcr are unaffected. Re-run this job, or dispatch a new run.'
+
+  # Add quay.io to the release's notes, only once mirror-quay has really
+  # mirrored (merge writes the Docker section before mirror-quay runs, so it
+  # can't promise quay). A skipped or failed mirror adds nothing. It inserts
+  # a Quay.io block into merge's Docker section (after the GHCR block, plus a
+  # link under Links:), or appends the block when that section is missing.
+  # Its own marker keeps re-runs from adding it twice. contents: write edits
+  # the notes; no environment, as it uses no release secret. Image names are
+  # written here, not passed as outputs (output scrubbing).
+  release-notes-quay:
+    needs: [prepare, mirror-quay]
+    if: needs.prepare.outputs.has_release == 'true' && needs.mirror-quay.outputs.mirrored == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Non-fatal, like mirror-quay: a failed notes edit must not fail the run
+    # and so stop the base-image rebuild chain (ADR 0009). It warns instead.
+    continue-on-error: true
+    permissions:
+      contents: write
+    steps:
+      - name: Add quay.io to the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.effective_ref_name }}
+          SEMVER_FULL: ${{ needs.prepare.outputs.semver_full }}
+          SEMVER_MINOR: ${{ needs.prepare.outputs.semver_minor }}
+          SEMVER_MAJOR: ${{ needs.prepare.outputs.semver_major }}
+          PUBLISH_LATEST: ${{ needs.prepare.outputs.publish_latest }}
+        run: |
+          set -euo pipefail
+          CURRENT_BODY=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
+          QUAY_MARKER="<!-- quay-images:${SEMVER_FULL} -->"
+          if grep -qF -- "$QUAY_MARKER" <<<"$CURRENT_BODY"; then
+            echo "::notice::Quay.io block already present for ${SEMVER_FULL}; skipping"
+            exit 0
+          fi
+
+          # Same pull lines as merge's blocks: latest only when this run moved it.
+          PULLS=""
+          if [ "$PUBLISH_LATEST" = "true" ]; then
+            PULLS="docker pull quay.io/webssh2/webssh2:latest"$'\n'
+          fi
+          PULLS+=$(printf 'docker pull quay.io/webssh2/webssh2:%s\n' \
+            "$SEMVER_FULL" "$SEMVER_MINOR" "$SEMVER_MAJOR")
+          FENCE='```'
+          QUAY_LINK='- [Quay.io Repository](https://quay.io/repository/webssh2/webssh2)'
+          QUAY_BLOCK="### Quay.io
+          ${FENCE}bash
+          ${PULLS}
+          ${FENCE}
+          "
+          export QUAY_BLOCK QUAY_LINK QUAY_MARKER
+          export DOCKER_MARKER="<!-- docker-images:${SEMVER_FULL} -->"
+
+          # In merge's Docker section (the lines between its heading and its
+          # marker): the block goes before "**Image Digest:**", the link after
+          # the GHCR link, and the quay marker on the line after merge's
+          # marker (as in 6.4.2's hand-edited notes). The marker is written
+          # only once the block is in, so its presence means the insert
+          # worked. Anything else in the notes is left as it is.
+          NEW_BODY=$(printf '%s\n' "$CURRENT_BODY" | awk '
+            index($0, "## 🐳 Docker Images") == 1 { in_section = 1 }
+            in_section && !block_done && index($0, "**Image Digest:**") == 1 {
+              printf "%s\n", ENVIRON["QUAY_BLOCK"]; block_done = 1
+            }
+            { print }
+            in_section && !link_done && index($0, "- [GitHub Container Registry](") == 1 {
+              print ENVIRON["QUAY_LINK"]; link_done = 1
+            }
+            in_section && index($0, ENVIRON["DOCKER_MARKER"]) == 1 {
+              if (block_done) { print ENVIRON["QUAY_MARKER"] }
+              in_section = 0
+            }
+          ')
+          if ! grep -qF -- "$QUAY_MARKER" <<<"$NEW_BODY"; then
+            # Nowhere to insert: append the block on its own. Add the Docker
+            # Images heading only when the notes have no Docker section; a
+            # hand-edited section without "**Image Digest:**" keeps its own.
+            HEADING=""
+            if ! grep -qF -- "$DOCKER_MARKER" <<<"$CURRENT_BODY"; then
+              HEADING="## 🐳 Docker Images
+
+          "
+            fi
+            NEW_BODY="${CURRENT_BODY}
+
+          ${HEADING}${QUAY_BLOCK}
+          **Links:**
+          ${QUAY_LINK}
+
+          ${QUAY_MARKER}"
+          fi
+          printf '%s\n' "$NEW_BODY" > "${RUNNER_TEMP}/notes.md"
+          gh release edit "$RELEASE_TAG" --notes-file "${RUNNER_TEMP}/notes.md"
+
+      - name: Warn that the release notes were not updated
+        if: failure()
+        run: echo '::warning::quay.io was mirrored, but adding it to the release notes failed. Re-run release-notes-quay; its marker keeps a re-run from adding it twice.'

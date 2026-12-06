@@ -22,6 +22,10 @@ Images are published to GitHub Container Registry, Docker Hub and Quay.io; the e
 - `ghcr.io/billchurch/webssh2:sha-<short>` - A build of one commit (for example `sha-14ab49f`). A rebuild of the same commit (such as a manual dispatch) moves the tag, so pin the image digest when you need an image that never changes
 
 > All tags are also mirrored, with the same digests and signed by the same workflow, to Docker Hub as `billchurch/webssh2:<tag>` and to Quay.io as `quay.io/webssh2/webssh2:<tag>` (no anonymous pull rate limit; OpenShift users often prefer it).
+>
+> The Quay.io mirror is best-effort: it is skipped when it isn't configured and doesn't hold up a release when it fails, so a tag can be missing on Quay.io while it is on GHCR and Docker Hub. If one is missing, re-run the `mirror-quay` job of that release's `docker-publish` run, and pin by digest when you need an exact image.
+
+Each release's notes list its pull commands for every registry. The `latest` lines appear only when that release moved `latest`, and Quay.io is added once its mirror has succeeded.
 
 ### Image Details
 

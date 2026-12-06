@@ -16,7 +16,7 @@ WebSSH2 development is supported by [Tailwind Resource Group](https://tailwindrg
 
 ## Compatibility
 
-The browser client is built from the `client/` workspace in this repository, in the same commit as the server, and `npm run build` builds both. The Docker images (`ghcr.io/billchurch/webssh2`, `docker.io/billchurch/webssh2`) and the release tarball attached to each [GitHub release](https://github.com/billchurch/webssh2/releases) (`webssh2-server-vX.Y.Z`) always carry the matching client, so there is no separate client version to track.
+The browser client is built from the `client/` workspace in this repository, in the same commit as the server, and `npm run build` builds both. The Docker images (`ghcr.io/billchurch/webssh2`, `docker.io/billchurch/webssh2`, `quay.io/webssh2/webssh2`) and the release tarball attached to each [GitHub release](https://github.com/billchurch/webssh2/releases) (`webssh2-server-vX.Y.Z`) always carry the matching client, so there is no separate client version to track.
 
 Releases up to 6.1.0 shipped the client from the separate [`webssh2_client`](https://github.com/billchurch/webssh2_client) npm package (that repository is now archived and read-only):
 
@@ -109,6 +109,12 @@ The same tags are available on Docker Hub if you prefer the legacy namespace:
 docker run --rm -p 2222:2222 docker.io/billchurch/webssh2:X.Y.Z
 ```
 
+The same tags are available on Quay.io, which has no anonymous pull rate limit:
+
+```bash
+docker run --rm -p 2222:2222 quay.io/webssh2/webssh2:X.Y.Z
+```
+
 ## Configuration
 
 WebSSH2 prefers environment variables for configuration (following 12-factor app principles):
@@ -151,7 +157,8 @@ docker run --rm -it \
   ghcr.io/billchurch/webssh2:latest
 ```
 
-Need the Docker Hub mirror instead? Use `docker.io/billchurch/webssh2:latest`.
+Need a mirror instead? Use `docker.io/billchurch/webssh2:latest` (Docker Hub) or
+`quay.io/webssh2/webssh2:latest` (Quay.io).
 
 ## Documentation
 
