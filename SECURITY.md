@@ -2260,6 +2260,6 @@ integrity verification when `NPM_CONFIG_REGISTRY` is attacker-controlled.
 
 ---
 
-**Last updated:** 2026-10-20
+**Last updated:** 2026-12-05
 
-**Next review:** 2026-10-30
+**Next review:** 2027-01-05
