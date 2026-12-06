@@ -10,7 +10,6 @@ services:
       # README, "Client addresses"), so logs and per-client limits see the
       # browser's address, not nginx's. Never `true` or a hop count here.
       WEBSSH2_HTTP_TRUST_PROXY: 172.29.88.10
-      WEBSSH2_SSO_TRUSTED_PROXIES: 172.29.88.10
     expose:
       - '2222'
     restart: unless-stopped
