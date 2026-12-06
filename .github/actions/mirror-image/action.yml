@@ -1,0 +1,86 @@
+name: Mirror an image index by digest
+description: >-
+  Copies one multi-arch index, by digest, to another registry under the given
+  tags, then checks that every tag resolves to that same digest and that the
+  index lists linux/amd64 and linux/arm64. Refuses to copy when the source tag
+  no longer points at the digest (a newer publish moved it). The calling job
+  must be logged in to both registries.
+
+inputs:
+  source-image:
+    description: Source image name without tag, e.g. ghcr.io/billchurch/webssh2
+    required: true
+  source-tag:
+    description: A tag of the source image that must still point at source-digest
+    required: true
+  source-digest:
+    description: The index digest to copy (sha256:...)
+    required: true
+  target-image:
+    description: Target image name without tag, e.g. quay.io/billchurch/webssh2
+    required: true
+  tags:
+    description: Newline-separated tags to set on the target (bare tags or target-image:tag)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Copy and verify
+      shell: bash
+      env:
+        SOURCE_IMAGE: ${{ inputs.source-image }}
+        SOURCE_TAG: ${{ inputs.source-tag }}
+        SOURCE_DIGEST: ${{ inputs.source-digest }}
+        TARGET_IMAGE: ${{ inputs.target-image }}
+        TAGS_IN: ${{ inputs.tags }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error::bad source digest: '${SOURCE_DIGEST}'"
+          exit 1
+        fi
+
+        # A re-run after a newer publish would move the target back to an old
+        # image; refuse, and let a new publish run mirror the new one.
+        current=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${SOURCE_TAG}" \
+          --format '{{.Manifest.Digest}}')
+        if [ "$current" != "$SOURCE_DIGEST" ]; then
+          echo "::error::${SOURCE_IMAGE}:${SOURCE_TAG} is now ${current}, not ${SOURCE_DIGEST}; start a new publish run instead of re-running this one"
+          exit 1
+        fi
+
+        TAGS=()
+        while IFS= read -r t; do
+          [ -n "$t" ] || continue
+          t="${t#"${TARGET_IMAGE}:"}"
+          if [[ ! "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "::error::bad tag: '${t}'"
+            exit 1
+          fi
+          TAGS+=("$t")
+        done <<< "$TAGS_IN"
+        if [ "${#TAGS[@]}" -eq 0 ]; then
+          echo "::error::no tags to mirror"
+          exit 1
+        fi
+
+        TAG_ARGS=()
+        for t in "${TAGS[@]}"; do TAG_ARGS+=(--tag "${TARGET_IMAGE}:${t}"); done
+        docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCE_IMAGE}@${SOURCE_DIGEST}"
+
+        for t in "${TAGS[@]}"; do
+          got=$(docker buildx imagetools inspect "${TARGET_IMAGE}:${t}" --format '{{.Manifest.Digest}}')
+          if [ "$got" != "$SOURCE_DIGEST" ]; then
+            echo "::error::${TARGET_IMAGE}:${t} is ${got}, expected ${SOURCE_DIGEST}"
+            exit 1
+          fi
+        done
+
+        plats=$(docker buildx imagetools inspect "${TARGET_IMAGE}@${SOURCE_DIGEST}" \
+          --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')
+        case "$plats" in
+          *linux/amd64*) ;; *) echo "::error::${TARGET_IMAGE} missing amd64: $plats"; exit 1;; esac
+        case "$plats" in
+          *linux/arm64*) ;; *) echo "::error::${TARGET_IMAGE} missing arm64: $plats"; exit 1;; esac
+        echo "Mirrored ${SOURCE_DIGEST} as ${TAGS[*]}: $plats"
