@@ -4,7 +4,7 @@ This folder demonstrates how to front the published `ghcr.io/billchurch/webssh2`
 
 ## Contents
 
-- `docker-compose.yml` — three services on a private bridge network: `certgen` (a one-shot init that creates the TLS pairs that are missing), `webssh2`, and `nginx`, which starts once `certgen` has finished. `NGINX_CONF` picks the TLS profile.
+- `docker-compose.yml` — three services on a private bridge network (`172.29.88.0/24`): `certgen` (a one-shot init that creates the TLS pairs that are missing), `webssh2`, and `nginx`, which starts once `certgen` has finished and has the fixed address `172.29.88.10`. `NGINX_CONF` picks the TLS profile.
 - `nginx.conf` — profile 1, **post-quantum, browser compatible** (the default): the proxy's virtual host. It terminates TLS, enables HTTP/1.1 + WebSocket upgrades, and forwards requests to the WebSSH2 container listening on port `2222`.
 - `nginx-cnsa2.conf` — profile 2, **CNSA 2.0**, for managed clients only. The same proxy with the TLS settings of the CNSA 2.0 TLS 1.3 profile.
 - `gen-cert.sh` — writes three self-signed pairs for `localhost` (SAN entries for `localhost` and `127.0.0.1`, valid for 365 days) to `certs/`:
@@ -124,11 +124,36 @@ The profile names pure `MLKEM1024`, not the hybrid `SecP384r1MLKEM1024`, so the 
 
 ### HSTS
 
-Both files carry an HSTS header line, commented out. On `localhost` it would make the browser force HTTPS on every port of `localhost` for two years. For a real domain, uncomment it once HTTPS works there:
+Both files carry an HSTS header line, commented out. On `localhost` it would make the browser force HTTPS on every port of `localhost` for two years. **For a real domain, turn it on** once HTTPS works there:
 
 ```nginx
+proxy_hide_header Strict-Transport-Security;
 add_header Strict-Transport-Security "max-age=63072000" always;
 ```
+
+HSTS is part of WebSSH2's protection against session fixation, not just a hardening extra. `SECURITY.md` ("Planted session with credentials") counts on the gateway being reached only over HTTPS: a network attacker who can get the browser to load the gateway over plain HTTP can plant a session cookie there. HSTS is what keeps the browser off plain HTTP after its first visit.
+
+WebSSH2 sends its own HSTS header (one year, `includeSubDomains`) on requests it knows came over HTTPS, which it does once it trusts the proxy (see [Client addresses](#client-addresses-and-http_trust_proxy)). `proxy_hide_header` drops that header, so on `localhost` the browser gets no HSTS at all, and with the `add_header` line on it gets exactly one, the proxy's. Keep `proxy_hide_header` when you uncomment `add_header`, or browsers get two headers and use only the first. If you would rather rely on WebSSH2's header, remove both lines instead.
+
+## Client addresses and `HTTP_TRUST_PROXY`
+
+nginx connects to WebSSH2 itself, so without more configuration WebSSH2 sees nginx's address on every request and socket: the client address in its logs is the proxy's, and per-client limits (such as the `POST /ssh/csp-report` throttle) count every browser together. nginx passes the browser's address in `X-Forwarded-For` (and the scheme in `X-Forwarded-Proto`), but WebSSH2 ignores those headers unless it trusts the peer that sent them.
+
+`docker-compose.yml` therefore gives nginx a fixed address on the compose network and trusts exactly that address:
+
+```yaml
+WEBSSH2_HTTP_TRUST_PROXY: 172.29.88.10
+```
+
+With it, WebSSH2 logs the browser's address, keys its per-client limits on it, and treats requests that nginx forwarded as HTTPS as secure (a `Secure` session cookie, the strict CSP variant, an `https://` socket URL and HSTS, see above). To check, browse to `https://localhost/ssh`, try a login, and look at the `client_ip` field of the `session_init` and `auth_attempt` lines in `docker compose logs webssh2`: it shows your browser's address as nginx received it, not nginx's own `172.29.88.10`. (Through Docker's published port, that can be an address of Docker's own network rather than your machine's LAN address; a client elsewhere on your network shows its own.) WebSSH2 6.4.0 and later apply this setting to socket logs as well as HTTP requests.
+
+For your own deployment:
+
+- **Trust only the proxy's own address** (or addresses, or its network as a CIDR range). Don't use `true` or a hop count: anyone who can reach WebSSH2 without going through the proxy could then send their own `X-Forwarded-For` and `X-Forwarded-Proto`, choose the address WebSSH2 logs and rate-limits by, and make plain HTTP look like HTTPS. In this example only nginx publishes a port, so WebSSH2 can't be reached around it.
+- **If `172.29.88.0/24` clashes** with a network on your host, change the subnet, nginx's `ipv4_address` and both `WEBSSH2_*` addresses together. If you'd rather not pin an address, trusting the whole compose network (`WEBSSH2_HTTP_TRUST_PROXY: 172.29.88.0/24`) also works here, because only nginx and WebSSH2 are on it.
+- nginx must **overwrite** `X-Forwarded-Proto`, as `proxy_set_header X-Forwarded-Proto $scheme` does here.
+
+See [Running behind a reverse proxy](../../docs/configuration/CONFIG-JSON.md#running-behind-a-reverse-proxy-httptrustproxy) for every accepted value.
 
 ## Checking a deployment
 
@@ -162,14 +187,14 @@ In a browser, Chrome's DevTools **Security** panel shows the connection's key ex
 
 - **Certificates**: To use real certificates, put them in `certs/` under the names the profile's config uses (`fullchain.pem` and `privkey.pem` for profile 1); `certgen` keeps any pair it finds. To get fresh self-signed pairs, for example after the generated ones expire (after 365 days), delete the files and start the stack again. Never commit a private key.
 - **Origins**: Update `WEBSSH2_HTTP_ORIGINS` in `docker-compose.yml` so it matches the external scheme/host exactly (`https://your-domain.example`).
-- **Trusted proxies**: Adjust `WEBSSH2_SSO_TRUSTED_PROXIES` to include the IPs of any reverse proxies that will inject SSO headers.
+- **Trusted proxies**: `WEBSSH2_HTTP_TRUST_PROXY` lists the proxies WebSSH2 accepts `X-Forwarded-*` headers from (see [Client addresses](#client-addresses-and-http_trust_proxy)). `WEBSSH2_SSO_TRUSTED_PROXIES` lists the ones allowed to inject SSO headers; it is matched against the connecting address, here nginx's. Change both if nginx's address changes.
 - **Ports**: Change the `ports` mapping under the `nginx` service if you need to expose a different host port (e.g., `8443:443`), and add that port to `WEBSSH2_HTTP_ORIGINS` (`https://localhost:8443`).
 - **Nginx image version**: Both `certgen` and `nginx` use the same LinuxServer image, pinned as `tag@sha256:digest` so every run gets exactly the image that was tested (currently `1.30.8-r0-ls387`, with OpenSSL 3.5.9). To bump the nginx image:
   1. Pick a release from [linuxserver/docker-nginx releases](https://github.com/linuxserver/docker-nginx/releases) that is at least 7 days old (this repository's supply-chain quarantine).
   2. Get its multi-arch digest from the registry: `docker buildx imagetools inspect ghcr.io/linuxserver/nginx:<tag>` (the `Digest:` line of the index).
   3. Check its nginx and OpenSSL versions and group names (see [Versions](#versions)).
   4. Replace the `image:` line of **both** services with `ghcr.io/linuxserver/nginx:<tag>@sha256:<digest>`, then run `docker compose pull && docker compose up -d` and check `https://localhost/ssh` and the `s_client` checks above.
-- **WebSSH2 image version**: The `webssh2` service pins the latest WebSSH2 release by digest (currently `6.3.0`). WebSSH2's own releases don't wait out the 7-day quarantine, so move to each new [release](https://github.com/billchurch/webssh2/releases) when it ships: get the index digest with `docker buildx imagetools inspect ghcr.io/billchurch/webssh2:<version>` and replace the `image:` line with `ghcr.io/billchurch/webssh2:<version>@sha256:<digest>`.
+- **WebSSH2 image version**: The `webssh2` service pins the latest WebSSH2 release by digest (currently `6.4.1`). WebSSH2's own releases don't wait out the 7-day quarantine, so move to each new [release](https://github.com/billchurch/webssh2/releases) when it ships: get the index digest with `docker buildx imagetools inspect ghcr.io/billchurch/webssh2:<version>` and replace the `image:` line with `ghcr.io/billchurch/webssh2:<version>@sha256:<digest>`.
 
 ## Earlier versions of this example
 
