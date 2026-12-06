@@ -258,6 +258,23 @@ id when it is published. Versions are `webssh2-server` releases. The CVSS
 score is the one on each advisory: CVSS 4.0 where marked, CVSS v3.1
 otherwise.
 
+The assessment assumes the supported deployment: WebSSH2 behind a
+TLS-terminating reverse proxy (see
+[Security Best Practices](#security-best-practices)). It covers two
+profiles of that deployment:
+
+- **Profile A, TLS only:** the proxy (nginx, F5 BIG-IP LTM) terminates
+  HTTPS and forwards requests, with no authentication of its own. This is
+  the minimum WebSSH2 supports.
+- **Profile B, authentication at the proxy:** the proxy also logs users in
+  (nginx `auth_basic` or `auth_request`, BIG-IP APM, client certificates).
+  This is recommended but optional; WebSSH2 has no login of its own.
+
+The severities are the advisories' base scores. They describe WebSSH2
+itself and are not reduced for authentication at the proxy, because that is
+optional. Where a statement about proxy behaviour rests on an assumption
+rather than vendor documentation, it is marked "(assumed)".
+
 Attacker positions used below:
 
 - **Remote, no login**: anyone who can reach the gateway's HTTP port. WebSSH2
@@ -272,34 +289,37 @@ Attacker positions used below:
   domain (a sibling subdomain or another port of the same host name).
 - **Network position**: between the gateway and the SSH target.
 
-| Advisory | CVE | CVSS | Affected | Title | Impact class | Attacker | Preconditions | Behind a reverse proxy | Fixed in | Workaround if unpatched |
+| Advisory | CVE | CVSS | Affected | Title | Impact class | Attacker | Preconditions | Behind an HTTPS proxy: A (TLS only), B (auth at the proxy) | Fixed in | Workaround if unpatched |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [GHSA-8vgv-h45w-hjgp](https://github.com/billchurch/webssh2/security/advisories/GHSA-8vgv-h45w-hjgp) | CVE pending | 7.4 High (`AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:N/A:N`) | <= 6.2.0 | Cached Basic Auth credentials sent to any host in a link | Credential disclosure (CSRF) | Cross-site | Users log in with HTTP Basic Auth on `/ssh/host/…`, including a proxy that does its own Basic Auth and forwards `Authorization`; `ssh.allowedSubnets` empty or covering an address the attacker controls | Not mitigated. Mitigated only if the proxy refuses cross-site navigations to `/ssh/host/` or limits the host segment to an allowlist. Worse if the proxy does its own Basic Auth and forwards `Authorization`: the proxy password is sent too | 6.2.1 | Set `ssh.allowedSubnets`; use POST/SSO or the login form instead of Basic Auth |
-| [GHSA-c924-ph5p-5432](https://github.com/billchurch/webssh2/security/advisories/GHSA-c924-ph5p-5432) | CVE pending | 5.4 Medium (`AV:N/AC:H/PR:N/UI:N/S:C/C:L/I:L/A:N`) | <= 6.2.0 (telnet: 4.2.0 to 6.2.0) | `allowedSubnets` bypass by multi-address names or DNS rebinding | Access-control bypass (SSRF) | Remote, no login, controlling DNS for a name | `ssh.allowedSubnets`, or with telnet enabled `telnet.allowedSubnets`, set and relied on; targets by host name | Not mitigated: the target is chosen inside Socket.IO messages, and the bug is on the gateway's outbound side | 6.2.1 | Egress firewall on the gateway host |
-| [GHSA-4x2r-m9gv-7ggr](https://github.com/billchurch/webssh2/security/advisories/GHSA-4x2r-m9gv-7ggr) | CVE pending | 8.1 High (`AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H`) | <= 6.2.0 | SSO fills the configured password for any username | Authentication bypass / credential misuse (password spraying with the operator's password) | Remote, no login, able to POST to `/ssh`. The POST origin check runs only when `http.allowedPostOrigins` or `sso.csrfProtection` is set (off by default), and passes requests with no `Origin` and no `Sec-Fetch-Site` | `sso.enabled` with both `user.name` and `user.password` set | Partially: mitigated for outsiders only if the gateway is reachable solely through an access proxy that authenticates every request; its own users can still do it | 6.2.1 | Don't set `user.password` with SSO; make sure that password works only for `user.name` |
-| [GHSA-fcw4-p77w-vrqq](https://github.com/billchurch/webssh2/security/advisories/GHSA-fcw4-p77w-vrqq) | CVE pending | 6.8 Medium (`AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:N`) | 2.6.0 to 6.2.0 | SFTP `allowedPaths` confinement bypassed by tilde paths | Path traversal: file read and write outside the confinement | Logged-in user with an SFTP session | `ssh.sftp.enabled` (off by default) and an `ssh.sftp.allowedPaths` entry that starts with `~`; either SFTP backend (`sftp` or `shell`) | Not mitigated: SFTP requests travel inside Socket.IO messages | 6.2.1 | Use only absolute `allowedPaths` entries, or leave SFTP off |
-| [GHSA-847x-9r23-4cwh](https://github.com/billchurch/webssh2/security/advisories/GHSA-847x-9r23-4cwh) | CVE pending | 8.2 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:L/SI:L/SA:N`) | <= 6.3.0 | Replay types the configured SSH password into a visitor's shell | Credential disclosure | Anyone who gets the configured-credential shell (by design, every visitor) | `user.name` and `user.password` with `ssh.host`; `options.allowReplay` on (default `true` before 6.4.0) | Partially: authentication at the proxy narrows who can visit; every visitor who passes it can still read the password | 6.4.0 | `options.allowReplay=false`; prefer `user.privateKey` |
-| [GHSA-xcvr-r6r8-j8h3](https://github.com/billchurch/webssh2/security/advisories/GHSA-xcvr-r6r8-j8h3) | CVE pending | 8.7 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:A/VC:H/VI:H/VA:N/SC:H/SI:H/SA:N`) | <= 6.3.0 | WebSocket upgrades skip `http.origins` | Cross-site WebSocket hijacking: session takeover, and credential disclosure through replay | Same-site | Another site runs on the gateway's registrable domain. What the attacker gets depends on how the victim logged in: Basic Auth or POST/SSO gives a shell and, with replay on, the password; server-configured `user.*` gives the shell any visitor gets; a form login gives only a login prompt | Mitigated only if the proxy rejects foreign `Origin` on `/ssh/socket.io/` and `/telnet/socket.io/`. Authentication at the proxy does not help: the victim's browser sends the proxy's credentials too | 6.4.0 | Origin check at the proxy; a registrable domain of its own; `options.allowReplay=false` |
-| [GHSA-3fwm-jrhg-6v5r](https://github.com/billchurch/webssh2/security/advisories/GHSA-3fwm-jrhg-6v5r) | CVE pending | 6.9 Medium (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:A/VC:H/VI:N/VA:N/SC:H/SI:N/SA:N`) | 4.2.0 to 6.3.0 | Basic Auth credentials reach a telnet host | Credential disclosure (clear text, CSRF) | Cross-site, with a telnet listener inside `telnet.allowedSubnets` | `telnet.enabled` and Basic Auth logins. 4.2.0 to 6.2.0: nothing else. 6.2.1 to 6.3.0: only with `ssh.basicAuthAllowedHosts` and `ssh.host` unset and `ssh.allowedSubnets` set | Not mitigated. Mitigated only if the proxy blocks `/telnet/` or refuses cross-site navigations to it | 6.4.0 | Leave telnet off; don't combine Basic Auth with telnet; narrow `telnet.allowedSubnets`; on 6.2.1 to 6.3.0, set `ssh.basicAuthAllowedHosts` or `ssh.host` |
-| [GHSA-639q-mwr8-8627](https://github.com/billchurch/webssh2/security/advisories/GHSA-639q-mwr8-8627) | CVE pending | 8.3 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:H/SC:N/SI:L/SA:L`) | <= 6.3.0 | Each Socket.IO connection leaks a syslog connection | Denial of service (port and CPU exhaustion) | Remote, no login | `logging.syslog.enabled` | Partially: a per-client limit on new connections to `/ssh/socket.io/` slows one client; many clients still exhaust ports. Authentication at the proxy limits it to its users | 6.4.0 | Disable syslog forwarding; rate-limit new connections at the proxy |
-| [GHSA-v4mm-j7f7-xpff](https://github.com/billchurch/webssh2/security/advisories/GHSA-v4mm-j7f7-xpff) | CVE pending | 8.2 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`) | <= 6.3.0 | Unbounded per-socket and per-channel buffering | Denial of service (memory exhaustion, one crash) | Remote, no login (sessions, sockets, host-key prompt); logged-in user (output, input, exec, re-login, SFTP, telnet) | None for most routes; telnet, SFTP and the host-key client prompt add routes when enabled | Partially: authentication at the proxy removes the no-login routes for outsiders; connection limits slow but do not bound memory. Body-size limits don't help. Not mitigated for logged-in users | 6.4.0 | Memory limit plus restart policy; authentication in front; set `ssh.allowedSubnets`; leave telnet, SFTP and the host-key prompt off |
-| [GHSA-86h2-845q-xqfr](https://github.com/billchurch/webssh2/security/advisories/GHSA-86h2-845q-xqfr) | CVE pending | 6.8 Medium (`AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N`) | <= 6.3.0 | Session fixation, GET login CSRF, cross-site logout, DNS stall | Session fixation; login CSRF; cross-site logout (cookie wipe); denial of service | Same-site or plain-HTTP network attacker (fixation); cross-site (CSRF, logout); remote, no login (DNS) | Fixation: another site on the same host name or registrable domain, or plain HTTP. DNS stall: logins by host name | Partially: the proxy can refuse cross-site `GET /ssh/clear-credentials` and query strings carrying `password`. It does nothing for fixation or the DNS stall | 6.4.0 | Host name of its own; block those GETs at the proxy; local caching resolver with short timeouts |
-| [GHSA-j5fx-qf3p-6gvg](https://github.com/billchurch/webssh2/security/advisories/GHSA-j5fx-qf3p-6gvg) | CVE pending | 5.9 Medium (CVSS 4.0, `AV:N/AC:H/AT:P/PR:N/UI:A/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N`) | 4.1.0 to 6.4.0 | Pinned host key bypassed by another key type | Host-key verification bypass (MITM) | Network position | `ssh.hostKeyVerification.enabled` (off by default; with it off, any MITM works anyway) | Not mitigated: the proxy is on the browser side, the attack on the gateway-to-target side | 6.4.1 | `mode: server`, `unknownKeyAction: reject`, and seed every key type each host offers |
+| [GHSA-8vgv-h45w-hjgp](https://github.com/billchurch/webssh2/security/advisories/GHSA-8vgv-h45w-hjgp) | CVE pending | 7.4 High (`AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:N/A:N`) | <= 6.2.0 | Cached Basic Auth credentials sent to any host in a link | Credential disclosure (CSRF) | Cross-site | Users log in with HTTP Basic Auth on `/ssh/host/…`, including a proxy that does its own Basic Auth and forwards `Authorization`; `ssh.allowedSubnets` empty or covering an address the attacker controls | **A:** not mitigated: the proxy forwards the navigation and the browser's `Authorization` header. **B:** worse when the proxy passes `Authorization: Basic` upstream (nginx `auth_basic`; BIG-IP APM HTTP Basic SSO, assumed): every proxy user's proxy or directory password is sent. Cookie-based proxy auth adds no header and does not stop the link. Refusing cross-site navigations to `/ssh/host/` helps in both | 6.2.1 | Set `ssh.allowedSubnets`; use POST/SSO or the login form instead of Basic Auth |
+| [GHSA-c924-ph5p-5432](https://github.com/billchurch/webssh2/security/advisories/GHSA-c924-ph5p-5432) | CVE pending | 5.4 Medium (`AV:N/AC:H/PR:N/UI:N/S:C/C:L/I:L/A:N`) | <= 6.2.0 (telnet: 4.2.0 to 6.2.0) | `allowedSubnets` bypass by multi-address names or DNS rebinding | Access-control bypass (SSRF) | Remote, no login, controlling DNS for a name | `ssh.allowedSubnets`, or with telnet enabled `telnet.allowedSubnets`, set and relied on; targets by host name | **A:** not mitigated: the target is inside a Socket.IO message and the bypass is on the gateway's outbound connection. **B:** limited to users who can log in to the proxy | 6.2.1 | Egress firewall on the gateway host |
+| [GHSA-4x2r-m9gv-7ggr](https://github.com/billchurch/webssh2/security/advisories/GHSA-4x2r-m9gv-7ggr) | CVE pending | 8.1 High (`AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H`) | <= 6.2.0 | SSO fills the configured password for any username | Authentication bypass / credential misuse (password spraying with the operator's password) | Remote, no login, able to POST to `/ssh`. The POST origin check runs only when `http.allowedPostOrigins` or `sso.csrfProtection` is set (off by default), and passes requests with no `Origin` and no `Sec-Fetch-Site` | `sso.enabled` with both `user.name` and `user.password` set | **A:** not mitigated: curl through the proxy sends neither `Origin` nor `Sec-Fetch-Site`. **B:** SSO's usual deployment (BIG-IP APM): limited to proxy users, each of whom can still try the operator's password on other accounts; `sso.trustedProxies` changes nothing | 6.2.1 | Don't set `user.password` with SSO; make sure that password works only for `user.name` |
+| [GHSA-fcw4-p77w-vrqq](https://github.com/billchurch/webssh2/security/advisories/GHSA-fcw4-p77w-vrqq) | CVE pending | 6.8 Medium (`AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:H/A:N`) | 2.6.0 to 6.2.0 | SFTP `allowedPaths` confinement bypassed by tilde paths | Path traversal: file read and write outside the confinement | Logged-in user with an SFTP session | `ssh.sftp.enabled` (off by default) and an `ssh.sftp.allowedPaths` entry that starts with `~`; either SFTP backend (`sftp` or `shell`) | Not relevant: the escape happens over the gateway's SFTP session to the target | 6.2.1 | Use only absolute `allowedPaths` entries, or leave SFTP off |
+| [GHSA-847x-9r23-4cwh](https://github.com/billchurch/webssh2/security/advisories/GHSA-847x-9r23-4cwh) | CVE pending | 8.2 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:L/SI:L/SA:N`) | <= 6.3.0 | Replay types the configured SSH password into a visitor's shell | Credential disclosure | Anyone who gets the configured-credential shell (by design, every visitor) | `user.name` and `user.password` with `ssh.host`; `options.allowReplay` on (default `true` before 6.4.0) | **A:** not mitigated. **B:** limited to visitors who can log in to the proxy; each of them can still read the password | 6.4.0 | `options.allowReplay=false`; prefer `user.privateKey` |
+| [GHSA-xcvr-r6r8-j8h3](https://github.com/billchurch/webssh2/security/advisories/GHSA-xcvr-r6r8-j8h3) | CVE pending | 8.7 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:A/VC:H/VI:H/VA:N/SC:H/SI:H/SA:N`) | <= 6.3.0 | WebSocket upgrades skip `http.origins` | Cross-site WebSocket hijacking: session takeover, and credential disclosure through replay | Same-site | Another site runs on the gateway's registrable domain. What the attacker gets depends on how the victim logged in: Basic Auth or POST/SSO gives a shell and, with replay on, the password; server-configured `user.*` gives the shell any visitor gets; a form login gives only a login prompt | **A:** not mitigated: nginx and BIG-IP LTM do not check a WebSocket upgrade's `Origin` unless configured to (assumed); other applications routed by path under the gateway's host name are same-origin. **B:** not mitigated: the handshake carries the proxy session cookie, or cached proxy Basic credentials (assumed). Worse with APM forms SSO: every session holds the user's directory password, readable through replay. A rule returning `403` for a foreign `Origin` on `/ssh/socket.io/` and `/telnet/socket.io/` helps | 6.4.0 | Origin check at the proxy; a registrable domain of its own; `options.allowReplay=false` |
+| [GHSA-3fwm-jrhg-6v5r](https://github.com/billchurch/webssh2/security/advisories/GHSA-3fwm-jrhg-6v5r) | CVE pending | 6.9 Medium (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:A/VC:H/VI:N/VA:N/SC:H/SI:N/SA:N`) | 4.2.0 to 6.3.0 | Basic Auth credentials reach a telnet host | Credential disclosure (clear text, CSRF) | Cross-site, with a telnet listener inside `telnet.allowedSubnets` | `telnet.enabled` and Basic Auth logins. 4.2.0 to 6.2.0: nothing else. 6.2.1 to 6.3.0: only with `ssh.basicAuthAllowedHosts` and `ssh.host` unset and `ssh.allowedSubnets` set | **A:** not mitigated. **B:** worse when the proxy passes `Authorization: Basic` upstream (nginx `auth_basic`; APM HTTP Basic SSO, assumed): every proxy user's password is sent. Blocking `/telnet/`, or cross-site navigations to it, helps in both | 6.4.0 | Leave telnet off; don't combine Basic Auth with telnet; narrow `telnet.allowedSubnets`; on 6.2.1 to 6.3.0, set `ssh.basicAuthAllowedHosts` or `ssh.host` |
+| [GHSA-639q-mwr8-8627](https://github.com/billchurch/webssh2/security/advisories/GHSA-639q-mwr8-8627) | CVE pending | 8.3 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:H/SC:N/SI:L/SA:L`) | <= 6.3.0 | Each Socket.IO connection leaks a syslog connection | Denial of service (port and CPU exhaustion) | Remote, no login | `logging.syslog.enabled` | **A:** not mitigated: Socket.IO connections pass through one to one; a per-client limit on new connections slows one client, not many. **B:** limited to users who can log in to the proxy | 6.4.0 | Disable syslog forwarding; rate-limit new connections at the proxy |
+| [GHSA-v4mm-j7f7-xpff](https://github.com/billchurch/webssh2/security/advisories/GHSA-v4mm-j7f7-xpff) | CVE pending | 8.2 High (CVSS 4.0, `AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N`) | <= 6.3.0 | Unbounded per-socket and per-channel buffering | Denial of service (memory exhaustion, one crash) | Remote, no login (sessions, sockets, host-key prompt); logged-in user (output, input, exec, re-login, SFTP, telnet) | None for most routes; telnet, SFTP and the host-key client prompt add routes when enabled | **A:** not mitigated: the memory is held inside WebSSH2, so body-size limits and proxy buffering don't help. **B:** the no-login routes close to outsiders; the routes that need an SSH login stay open to proxy users | 6.4.0 | Memory limit plus restart policy; authentication in front; set `ssh.allowedSubnets`; leave telnet, SFTP and the host-key prompt off |
+| [GHSA-86h2-845q-xqfr](https://github.com/billchurch/webssh2/security/advisories/GHSA-86h2-845q-xqfr) | CVE pending | 6.8 Medium (`AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N`) | <= 6.3.0 | Session fixation, GET login CSRF, cross-site logout, DNS stall | Session fixation; login CSRF; cross-site logout (cookie wipe); denial of service | Same-site or plain-HTTP network attacker (fixation); cross-site (CSRF, logout); remote, no login (DNS) | Fixation: another site on the same host name or registrable domain, or plain HTTP. DNS stall: logins by host name | **A:** HTTPS with HSTS removes the plain-HTTP fixation attacker; sibling subdomains, other ports and co-hosted paths can still plant a cookie. The cross-site logout gets worse: `Clear-Site-Data` works only over HTTPS and also wipes the proxy's cookies (BIG-IP APM `MRHSession`). **B:** login CSRF and logout still run in the victim's authenticated browser (assumes APM returns the user to the requested URL after logon); the DNS stall is limited to proxy users. Refusing cross-site `GET /ssh/clear-credentials` and query strings carrying `password` helps in both | 6.4.0 | Host name of its own; block those GETs at the proxy; local caching resolver with short timeouts |
+| [GHSA-j5fx-qf3p-6gvg](https://github.com/billchurch/webssh2/security/advisories/GHSA-j5fx-qf3p-6gvg) | CVE pending | 5.9 Medium (CVSS 4.0, `AV:N/AC:H/AT:P/PR:N/UI:A/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N`) | 4.1.0 to 6.4.0 | Pinned host key bypassed by another key type | Host-key verification bypass (MITM) | Network position | `ssh.hostKeyVerification.enabled` (off by default; with it off, any MITM works anyway) | Not relevant: the attack is between the gateway and the target | 6.4.1 | `mode: server`, `unknownKeyAction: reject`, and seed every key type each host offers |
 
 Each entry below says what an attacker gains, from where, and under which
-settings. A reverse proxy in front of WebSSH2 terminates TLS and forwards
-requests. On its own it does not inspect Socket.IO messages, tell a
-cross-site request from a same-site one, or change how WebSSH2 handles
-credentials, so a plain pass-through proxy mitigates none of these. Where a
-specific proxy rule helps, the entry names it.
+settings, then what each proxy profile changes. A profile A proxy does not
+inspect Socket.IO messages, tell a cross-site request from a same-site one,
+or change how WebSSH2 handles credentials, so it mitigates none of these on
+its own. Where a specific proxy rule helps, the entry names it. Three things
+apply to every entry:
 
-Two proxy settings change the analysis for every entry:
-
-- **Authentication at the proxy** (SSO, client certificates, proxy Basic
-  Auth) turns "anyone who can reach the gateway" into "anyone who can log
-  in to the proxy". It does not help against bugs triggered by the
-  victim's own browser, because that browser already carries the proxy's
-  credentials.
+- **Authentication at the proxy** (profile B) turns "anyone who can reach
+  the gateway" into "anyone who can log in to the proxy". It does not help
+  against bugs triggered by the victim's own browser, because that browser
+  already carries the proxy's credentials.
+- **A proxy can make things worse.** A proxy that passes an
+  `Authorization: Basic` header to WebSSH2 hands it the user's proxy or
+  directory password (GHSA-8vgv-h45w-hjgp, GHSA-3fwm-jrhg-6v5r); BIG-IP APM
+  forms SSO stores a password in every session (GHSA-xcvr-r6r8-j8h3); and
+  `Clear-Site-Data` from the gateway also clears the proxy's own cookies
+  (GHSA-86h2-845q-xqfr).
 - **`http.trustProxy` unset.** Every client then has the proxy's address.
   Since 6.4.0, per-address limits (connections, sessions, DNS lookups, log
   rate limits) are skipped for loopback and private peers while
@@ -319,15 +339,24 @@ including one another site starts, so a link to
 `https://<gateway>/ssh/host/attacker.example` sent a Basic Auth user's SSH
 username and password to the attacker's SSH server. You were exposed if your
 users log in with Basic Auth and `ssh.allowedSubnets` was empty (the
-default) or covered an address the attacker controls. A pass-through proxy
-does not help; a proxy rule that refuses `Sec-Fetch-Site: cross-site`
-navigations to `/ssh/host/`, or allows only listed hosts in that path, does.
-If the proxy does its own Basic Auth and forwards the `Authorization`
-header (nginx does unless told not to), WebSSH2 reads that login as SSH
-credentials, so the proxy username and password were sent the same way
-(reproduced against 6.2.0). Since 6.2.1,
-Basic Auth connects only to `ssh.basicAuthAllowedHosts`, else `ssh.host`,
-else a host inside a non-empty `ssh.allowedSubnets`.
+default) or covered an address the attacker controls. Since 6.2.1, Basic
+Auth connects only to `ssh.basicAuthAllowedHosts`, else `ssh.host`, else a
+host inside a non-empty `ssh.allowedSubnets`.
+
+**Behind an HTTPS reverse proxy.** Profile A does not help: the proxy forwards the
+navigation and the browser's `Authorization` header unchanged. Profile B
+makes it worse when the proxy passes an `Authorization: Basic` header to
+WebSSH2: nginx `auth_basic` (nginx passes request headers upstream by
+default) or BIG-IP APM with HTTP Basic SSO (assumed: that APM inserts the
+header on every request, cross-site navigations included). WebSSH2 reads
+that header as SSH credentials, so every user who has logged in to the
+proxy is exposed, not only those who chose Basic Auth, and the password
+sent is their proxy or directory password (reproduced with a forwarded
+header against 6.2.0). Cookie-based proxy authentication (APM without Basic
+SSO, nginx `auth_request`) adds no header, and does not stop the link
+either, because the victim's browser carries the proxy session. In both
+profiles a proxy rule that refuses `Sec-Fetch-Site: cross-site` navigations
+to `/ssh/host/`, or allows only listed hosts in that path, prevents it.
 
 ### GHSA-c924-ph5p-5432: `allowedSubnets` bypass through host names
 
@@ -344,11 +373,13 @@ With telnet enabled, `telnet.allowedSubnets` was checked with the same
 function and then the name was connected to, so it could be bypassed the
 same way (telnet exists since 4.2.0); the same change fixed it.
 Only deployments that set `allowedSubnets` are affected; with it empty
-there was no restriction to bypass. A reverse proxy cannot help, because
-the target travels inside a Socket.IO message and the bypass happens on the
-gateway's outbound connection; an egress firewall on the gateway host does.
-Since 6.2.1 the name is resolved once and the gateway connects to the
-address it checked.
+there was no restriction to bypass. Since 6.2.1 the name is resolved once
+and the gateway connects to the address it checked.
+
+**Behind an HTTPS reverse proxy.** Profile A cannot help: the target travels inside a
+Socket.IO message and the bypass happens on the gateway's own outbound
+connection. Profile B limits it to users who can log in to the proxy. An
+egress firewall on the gateway host stops it in both.
 
 ### GHSA-4x2r-m9gv-7ggr: SSO fills the configured password for any username
 
@@ -365,10 +396,16 @@ that host, `root` included. The POST origin check (ADR 0001) does not stop
 this: it runs only when `http.allowedPostOrigins` is set or
 `sso.csrfProtection` is on (off by default), and even then it accepts a
 request with neither `Origin` nor `Sec-Fetch-Site`, such as one from curl or
-a script. A proxy limits the attack to its own users only if WebSSH2 can be
-reached solely through it and the proxy authenticates every request.
-Since 6.2.1 the password is filled in only when the POST names no username
-or exactly `user.name`.
+a script. Since 6.2.1 the password is filled in only when the POST names no
+username or exactly `user.name`.
+
+**Behind an HTTPS reverse proxy.** This is the deployment SSO is built for (BIG-IP APM,
+or a portal posting to WebSSH2). Profile A does not help: a request from
+curl through the proxy has neither `Origin` nor `Sec-Fetch-Site`. Profile B
+limits the attack to users who can log in to the proxy, provided WebSSH2 can
+be reached only through it; any of them can still try the operator's
+password on other accounts. Listing the proxy in `sso.trustedProxies` does
+not change this.
 
 ### GHSA-fcw4-p77w-vrqq: SFTP `allowedPaths` confinement bypassed by tilde paths
 
@@ -389,12 +426,15 @@ anywhere the SSH account may. You were exposed if SFTP is enabled
 starts with `~`. Absolute-only entries were not bypassed this way, and with
 `allowedPaths` unset there is no confinement to escape. It matters most
 where a shared or server-configured account offers SFTP to users meant to
-stay in one directory. A reverse proxy cannot help, because SFTP requests
-travel inside Socket.IO messages. Since 6.2.1 each path is resolved to the
+stay in one directory. Since 6.2.1 each path is resolved to the
 absolute path the operation will use (`~` and relative paths against the
 remote home directory, never above `/`) and must be an allowed directory or
 inside one; `~user` forms and backslashes are refused in that mode, and the
 shell backend puts `--` before paths so none is read as an option.
+
+**Behind an HTTPS reverse proxy.** Not relevant in either profile: the escape happens over
+the gateway's SFTP session to the target, and the advisory already assumes
+a logged-in user.
 
 ### GHSA-847x-9r23-4cwh: credential replay discloses the configured SSH password
 
@@ -407,9 +447,12 @@ defaulted to `true`, and the replay control typed the session's password
 into the visitor's own terminal, where `read -s x; echo "$x"` shows it. The
 same applied to the password SSO fills in for a POST without credentials.
 With the password, a visitor can log in to the target directly, outside the
-gateway's logs, and try it elsewhere. Authentication at the proxy only
-narrows who counts as a visitor. Since 6.4.0, replay is off by default and
-never sends server-configured passwords.
+gateway's logs, and try it elsewhere. Since 6.4.0, replay is off by default
+and never sends server-configured passwords.
+
+**Behind an HTTPS reverse proxy.** Profile A does not change what a visitor sees.
+Profile B narrows the visitors to users who can log in to the proxy, but
+every one of them can still read the password.
 
 ### GHSA-xcvr-r6r8-j8h3: Socket.IO WebSocket upgrades skip `http.origins`
 
@@ -439,12 +482,24 @@ on how the victim logged in:
 - **The login form:** only a login prompt; a typed login is not stored in
   the session.
 
-Authentication at the proxy does not help, because the browser sends the
-proxy's credentials with the WebSocket handshake too (this follows from the
-WebSocket and Fetch standards; not tested in a browser). A proxy rule that returns `403` on `/ssh/socket.io/` and
-`/telnet/socket.io/` when `Origin` is not the gateway's own origin does.
 Since 6.4.0 every handshake must carry the page's signed token or come from
 an origin listed in `http.origins`.
+
+**Behind an HTTPS reverse proxy.** Profile A does not help: neither nginx nor BIG-IP LTM
+checks the `Origin` of a WebSocket upgrade unless configured to (assumed: the
+vendor documentation does not say either way), and after the upgrade nginx
+only tunnels frames. A proxy that serves other applications under the
+gateway's host name (path-based routing) puts them on the same origin, which
+no origin check can separate. Profile B does not help either: the same-site
+page's WebSocket carries the victim's proxy session cookie (a same-site
+request sends even `SameSite=Strict` cookies) or cached proxy Basic Auth
+credentials (assumed: this follows from the WebSocket and Fetch standards,
+not tested in a browser). It makes things worse with BIG-IP APM forms-based
+SSO, which posts each user's own password to `POST /ssh/host/…`: every
+session then holds a password, and with replay on the hijacking page can
+read the user's directory password. In both profiles a proxy rule that
+returns `403` on `/ssh/socket.io/` and `/telnet/socket.io/` when `Origin` is
+not the gateway's own origin prevents it.
 
 ### GHSA-3fwm-jrhg-6v5r: Basic Auth credentials reach a telnet host
 
@@ -470,14 +525,21 @@ host the attacker controls inside `telnet.allowedSubnets`:
   connection is made. Setting `ssh.basicAuthAllowedHosts` or `ssh.host`
   closes it.
 
-Deployments with telnet disabled (the default) are not affected. A
-pass-through proxy does not help; a proxy that blocks `/telnet/`, or
-cross-site navigations to it, does. Since 6.4.0 telnet never logs in with
+Deployments with telnet disabled (the default) are not affected. Since
+6.4.0 telnet never logs in with
 credentials from a Basic Auth or `POST /ssh` (including SSO) login, or with
 server-configured `user.*` credentials; the user types telnet credentials.
 Before 6.4.0, POST/SSO and `user.*` credentials also reached telnet, but only
 for the target already stored with them (the posted host, or
 `ssh.host`/`ssh.port`), never one an attacker chose.
+
+**Behind an HTTPS reverse proxy.** Profile A does not help: the link is an ordinary
+navigation and the telnet socket an ordinary WebSocket. Profile B makes it
+worse in the same way as GHSA-8vgv-h45w-hjgp: a proxy that passes an
+`Authorization: Basic` header to WebSSH2 (nginx `auth_basic`, BIG-IP APM HTTP
+Basic SSO, assumed) makes every proxy user's password the one sent. In both
+profiles a proxy that blocks `/telnet/`, or refuses cross-site navigations
+to it (`Sec-Fetch-Site: cross-site`), prevents it.
 
 ### GHSA-639q-mwr8-8627: syslog connection leak per Socket.IO connection
 
@@ -490,10 +552,14 @@ dropping sockets in a loop needs no login and exhausted the gateway's
 ephemeral ports in about 25 seconds, after which it stayed at 100% CPU
 until restarted; the collector got the flood too. The per-socket log rate
 limit reset with every socket for the same reason. Deployments without
-syslog forwarding (the default) are not affected. A proxy limit on new
-connections per client to `/ssh/socket.io/` slows one client but not many;
-authentication at the proxy limits it to its own users. Since 6.4.0 the
-process holds one syslog connection and keeps rate limits across sockets.
+syslog forwarding (the default) are not affected. Since 6.4.0 the process
+holds one syslog connection and keeps rate limits across sockets.
+
+**Behind an HTTPS reverse proxy.** In profile A, Socket.IO connections pass through
+nginx and BIG-IP LTM one to one, so the proxy does not reduce the leak; a
+per-client limit on new connections to `/ssh/socket.io/` (nginx `limit_req`
+or `limit_conn`) slows one client but not many. Profile B limits it to users
+who can log in to the proxy.
 
 ### GHSA-v4mm-j7f7-xpff: unbounded per-socket and per-channel buffering
 
@@ -510,12 +576,17 @@ process about 30 seconds after the connection closed. The others need an SSH
 login, which with `ssh.allowedSubnets` empty can be to a server the
 attacker runs: a long-polling client that stops polling, a peer that stops
 reading input, many concurrent `exec`s, repeated `authenticate`, and, when
-enabled, telnet subnegotiation and SFTP downloads. The memory is held inside
-WebSSH2, so proxy body-size limits and proxy buffering don't help;
-authentication at the proxy removes the no-login routes for outsiders, and
-connection limits only slow an attacker. Since 6.4.0 per-socket,
-per-client and process-wide budgets apply, and `http.trustProxy` is needed
-for the per-client ones behind a proxy.
+enabled, telnet subnegotiation and SFTP downloads. Since 6.4.0
+per-socket, per-client and process-wide budgets apply, and `http.trustProxy`
+is needed for the per-client ones behind a proxy.
+
+**Behind an HTTPS reverse proxy.** In profile A the memory is held inside WebSSH2, so
+proxy buffering and body-size limits (nginx `client_max_body_size`) do not
+help, connection limits only slow an attacker, and a proxy does not stop a
+long-polling client from not polling. Profile B removes the routes that need
+no login (anonymous `POST /ssh` sessions, the host-key prompt) for anyone
+who cannot log in to the proxy; the routes that need an SSH login remain
+open to its users.
 
 ### GHSA-86h2-845q-xqfr: session fixation, GET login CSRF, cross-site logout and DNS stall
 
@@ -535,19 +606,30 @@ Up to 6.3.0:
   does not apply to GET.
 - **Cross-site logout.** Any page could load `/ssh/clear-credentials`,
   whose `Clear-Site-Data: "cookies"` wipes every cookie of the gateway's
-  registrable domain, other applications' included. Browsers honour that
-  header only over HTTPS, so a TLS-terminating proxy is what makes it
-  bite.
+  registrable domain, other applications' included.
 - **DNS stall.** Slow lookups were queued, so one client could block every
   login by host name for minutes. No login is needed.
 
-A proxy can refuse cross-site `GET /ssh/clear-credentials` and query
-strings with `password`, `privateKey` or `passphrase`. It cannot fix the
-fixation (give the gateway a host name of its own, over HTTPS) or the DNS
-stall. Since 6.4.0 the session is renewed at login, URL credentials get
+Since 6.4.0 the session is renewed at login, URL credentials get
 `400`, cross-site logout gets `403`, and lookups have per-client limits (see
 [Name resolution limits](#name-resolution-limits) and
 [Session cookie](#session-cookie)).
+
+**Behind an HTTPS reverse proxy.** In profile A, HTTPS with HSTS at the proxy stops the
+plain-HTTP network attacker from planting a session cookie, but pages on
+sibling subdomains, other ports, or other applications the proxy serves
+under the same host name still can; give the gateway a host name of its
+own. HTTPS makes the cross-site logout worse: browsers honour
+`Clear-Site-Data` only over HTTPS, so one image tag also deletes the proxy's
+own cookies on that domain (for example BIG-IP APM's `MRHSession`), logging
+the user out of every application behind it. Profile B does not stop the
+login CSRF or the logout, which run in the victim's authenticated browser
+(assumed for APM: that after a logon it returns the user to the requested
+URL, so the link still lands); it limits the DNS stall to users who can log
+in to the proxy. In both profiles a proxy can refuse cross-site
+`GET /ssh/clear-credentials` and query strings with `password`,
+`privateKey` or `passphrase`; it cannot fix the fixation or the DNS
+stall.
 
 ### GHSA-j5fx-qf3p-6gvg: pinned host key bypassed by another key type
 
@@ -562,8 +644,12 @@ target could turn a refused key into a prompt the user may accept, or into
 `unknownKeyAction`. In `hybrid` and `client` modes `unknownKeyAction:
 reject` did not apply to keys the browser had not stored. Only deployments
 that enabled host-key verification relied on it; with it off (the default)
-any key is accepted anyway. A reverse proxy sits on the browser side and
-cannot help. Since 6.4.1 keys are decided per host and port.
+any key is accepted anyway. Since 6.4.1 keys are decided per host and
+port.
+
+**Behind an HTTPS reverse proxy.** Not relevant in either profile: the proxy is on the
+browser side, the attack between the gateway and the target. Authentication
+at the proxy only narrows who can start connections.
 
 ## Running behind a reverse proxy (`http.trustProxy`)
 
