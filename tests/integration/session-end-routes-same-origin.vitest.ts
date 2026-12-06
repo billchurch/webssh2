@@ -56,8 +56,10 @@ interface SessionEndRoute {
   readonly status: number
 }
 
+const FOUND = 302
+
 const ROUTES: readonly SessionEndRoute[] = [
-  { path: '/ssh/reauth', status: 302 },
+  { path: '/ssh/reauth', status: FOUND },
   { path: '/ssh/force-reconnect', status: HTTP.UNAUTHORIZED }
 ]
 
@@ -92,6 +94,37 @@ describe.each(ROUTES)('GET $path', ({ path, status }) => {
 
     await agent.get(path).set(headers).expect(status)
 
+    expect(await hasLogin(agent)).toBe(false)
+  })
+})
+
+// Express also routes HEAD, upper case and a trailing slash to these
+// handlers; the guard must run for each
+describe('GET /ssh/reauth and /ssh/force-reconnect variants', () => {
+  const VARIANTS: ReadonlyArray<[string, (agent: ReturnType<typeof request.agent>) => request.Test]> = [
+    ['HEAD /ssh/reauth', (agent) => agent.head('/ssh/reauth')],
+    ['HEAD /ssh/force-reconnect', (agent) => agent.head('/ssh/force-reconnect')],
+    ['GET /ssh/REAUTH/', (agent) => agent.get('/ssh/REAUTH/')],
+    ['GET /ssh/Force-Reconnect/', (agent) => agent.get('/ssh/Force-Reconnect/')]
+  ]
+
+  it.each(VARIANTS)('refuses a cross-site %s and keeps the login', async (_label, send) => {
+    const agent = request.agent(buildApp())
+    await agent.get('/test/seed').expect(204)
+
+    await send(agent).set('Sec-Fetch-Site', 'cross-site').expect(HTTP.FORBIDDEN)
+
+    expect(await hasLogin(agent)).toBe(true)
+  })
+
+  it('reads padded, mixed-case Sec-Fetch-Site values', async () => {
+    const agent = request.agent(buildApp())
+    await agent.get('/test/seed').expect(204)
+
+    await agent.get('/ssh/reauth').set('Sec-Fetch-Site', ' Cross-Site ').expect(HTTP.FORBIDDEN)
+    expect(await hasLogin(agent)).toBe(true)
+
+    await agent.get('/ssh/reauth').set('Sec-Fetch-Site', ' Same-Origin ').expect(FOUND)
     expect(await hasLogin(agent)).toBe(false)
   })
 })

@@ -19,7 +19,11 @@
 //
 // Every current browser sends Sec-Fetch-Site to an HTTPS origin, and
 // browsers honour Clear-Site-Data only from HTTPS origins, so the
-// cross-site cookie wipe always reaches step 3.
+// cross-site cookie wipe always reaches step 3. The logout itself is
+// protected only where the browser sends Sec-Fetch-Site: on a plain-HTTP
+// host name (not localhost), or in a browser without Fetch Metadata, a
+// cross-site link reaches step 5 and ends the login. Cross-site
+// subresources (<img>) carry no session cookie there (SameSite=Lax).
 
 import type { Result } from '../types/result.js'
 import { ok, err } from '../utils/result.js'

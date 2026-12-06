@@ -146,7 +146,7 @@ const response = await fetch('/ssh', {
 - **Use Case:** When credentials are stuck or you need to force re-authentication
 - **Behavior:** Clears the session's auth state (the stored credentials, the auth method flags `usedBasicAuth` and `authMethod`, a recorded login failure `authFailed`, and the stored target `sshHost`/`sshPort`/`sshterm`) the session environment variables, and the markers that keep a logged-in session in the session store's established pool (`sshLoginVerified`, `sshLoginClient`), then redirects to `/ssh`. Env vars from one Basic Auth login don't carry over to the next user of the session, and the logged-out session counts as provisional again. Other session data is kept.
 - **Response:** 302 Redirect to `/ssh`
-- **Who may call it:** the same requests as `/ssh/clear-credentials`; another site's request gets `403 {"error":"Forbidden"}` and clears nothing.
+- **Who may call it:** the same requests as `/ssh/clear-credentials`; another site's request gets `403 {"error":"Forbidden"}` and clears nothing. A logout link or post-logout redirect from a portal or identity provider on another origin, including a sibling subdomain, is refused too; link users to a page of the gateway instead.
 
 ### `/ssh/clear-credentials` - Clear Credentials Only
 
@@ -156,6 +156,7 @@ const response = await fetch('/ssh', {
 - **Behavior:** Removes what `/ssh/reauth` removes: the session's auth state, its environment variables and its logged-in markers. The session itself is kept. A WebSocket connection made afterwards does not authenticate with the removed credentials. The response also sends `Clear-Site-Data: "cookies"`, so the browser drops its cached HTTP Basic credentials and the next `/ssh/host/` visit asks for a new login.
 - **Response:** 200 OK with header `Clear-Site-Data: "cookies"` and JSON body: `{ "message": "Credentials cleared." }`
 - **Who may call it:** a page of the gateway itself (`Sec-Fetch-Site: same-origin`), a URL the user opened directly (address bar or bookmark, `Sec-Fetch-Site: none`), or a client that sends neither `Sec-Fetch-Site` nor `Origin` (curl, scripts). A request another site makes the browser send (an `<img>`, a link, a form; `Sec-Fetch-Site: cross-site` or `same-site`), or one with an `Origin` but no `Sec-Fetch-Site`, gets `403 {"error":"Forbidden"}`, clears nothing and logs a `policy_block` event (`reason: same_origin_<step>`).
+- **Note:** the check relies on the browser's `Sec-Fetch-Site` header, which current browsers send over HTTPS and to `localhost`. On a plain-HTTP host name another site's link reaches this route, `/ssh/reauth` and `/ssh/force-reconnect` like a typed URL; serve the gateway over HTTPS.
 - **Note:** `Clear-Site-Data` applies to the whole origin. The browser also deletes every other cookie for this host, including the WebSSH2 session cookie. Browsers honor the header only over HTTPS or on `localhost`.
 
 ### `/ssh/force-reconnect` - Force Re-authentication
@@ -165,7 +166,7 @@ const response = await fetch('/ssh', {
 - **Purpose:** Clears credentials and returns 401 Unauthorized
 - **Behavior:** Drops the stored login; a recorded SSH login failure stays, so a cached Basic Auth header can't bring the credentials back. A request without a session stores none.
 - **Response:** 401 Unauthorized with body: `"Authentication required"`
-- **Who may call it:** the same requests as `/ssh/clear-credentials`; another site's request gets `403 {"error":"Forbidden"}` and clears nothing.
+- **Who may call it:** the same requests as `/ssh/clear-credentials`; another site's request gets `403 {"error":"Forbidden"}` and clears nothing. A logout link or post-logout redirect from a portal or identity provider on another origin, including a sibling subdomain, is refused too; link users to a page of the gateway instead.
 
 ## Query Parameters
 
