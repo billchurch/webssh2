@@ -1,13 +1,14 @@
 // app/security/same-origin-request.ts
-// Pure decision: may a state-changing GET (the logout route
-// /ssh/clear-credentials) run for this request?
+// Pure decision: may a state-changing GET (the logout routes
+// /ssh/clear-credentials, /ssh/force-reconnect and /ssh/reauth) run for
+// this request?
 //
-// The route deletes the session's credentials and answers with
-// `Clear-Site-Data: "cookies"`, which makes the browser delete every cookie
-// of the gateway's registrable domain. An <img> or a link on any site can
-// send a GET, so the route runs only for requests the browser marks as
-// coming from the gateway's own pages or from the user (address bar,
-// bookmark). Like ADR 0001, same-origin is read from Sec-Fetch-Site only.
+// Each route ends the session's login, and /ssh/clear-credentials also
+// answers with `Clear-Site-Data: "cookies"`, which makes the browser delete
+// every cookie of the gateway's registrable domain. An <img> or a link on
+// any site can send a GET, so the routes run only for requests the browser
+// marks as coming from the gateway's own pages or from the user (address
+// bar, bookmark). Like ADR 0001, same-origin is read from Sec-Fetch-Site only.
 //
 // | # | Request                                        | Result |
 // | 1 | Sec-Fetch-Site: same-origin                    | Accept |
@@ -18,7 +19,11 @@
 //
 // Every current browser sends Sec-Fetch-Site to an HTTPS origin, and
 // browsers honour Clear-Site-Data only from HTTPS origins, so the
-// cross-site cookie wipe always reaches step 3.
+// cross-site cookie wipe always reaches step 3. The logout itself is
+// protected only where the browser sends Sec-Fetch-Site: on a plain-HTTP
+// host name (not localhost), or in a browser without Fetch Metadata, a
+// cross-site link reaches step 5 and ends the login. Cross-site
+// subresources (<img>) carry no session cookie there (SameSite=Lax).
 
 import type { Result } from '../types/result.js'
 import { ok, err } from '../utils/result.js'
