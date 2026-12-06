@@ -92,17 +92,19 @@ Run the container exposing the default port:
 docker run --rm -p 2222:2222 ghcr.io/billchurch/webssh2:latest
 ```
 
-To pin to a specific release (example: `webssh2-server-v2.3.2`):
+To pin to a specific release, use its version as the tag: release
+`webssh2-server-vX.Y.Z` is `X.Y.Z` (see
+[Releases](https://github.com/billchurch/webssh2/releases) for the current one):
 
 ```bash
 docker run --rm -p 2222:2222 \
-  ghcr.io/billchurch/webssh2:2.3.2
+  ghcr.io/billchurch/webssh2:X.Y.Z
 ```
 
 The same tags are available on Docker Hub if you prefer the legacy namespace:
 
 ```bash
-docker run --rm -p 2222:2222 docker.io/billchurch/webssh2:2.3.2
+docker run --rm -p 2222:2222 docker.io/billchurch/webssh2:X.Y.Z
 ```
 
 ## Configuration

@@ -511,3 +511,48 @@ jobs:
         with:
           image: ghcr.io/billchurch/webssh2
           tag: ${{ steps.meta.outputs.version }}
+
+  # Sync the Docker Hub overview from docs/DOCKERHUB.md. Only when a release
+  # was published, or a dispatch moved `latest` for the newest release (the
+  # same guard as publish_latest), so Hub always describes the newest release.
+  # Uses its own token (DOCKERHUB_DESCRIPTION_TOKEN, `release` environment);
+  # DOCKER_TOKEN is not reused. Without that secret it warns and skips.
+  dockerhub-description:
+    needs: [prepare, merge]
+    if: |
+      (github.event_name == 'release' && github.event.action == 'published') ||
+      (github.event_name == 'workflow_dispatch' && needs.prepare.outputs.publish_latest == 'true')
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Check for the description token
+        id: token
+        env:
+          DESCRIPTION_TOKEN: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN }}
+        run: |
+          if [ -z "$DESCRIPTION_TOKEN" ]; then
+            echo '::warning::DOCKERHUB_DESCRIPTION_TOKEN is not set; skipping the Docker Hub description update'
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        if: steps.token.outputs.present == 'true'
+        with:
+          ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+          sparse-checkout: docs/DOCKERHUB.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Update the Docker Hub description
+        if: steps.token.outputs.present == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN }}
+          repository: billchurch/webssh2
+          readme-filepath: docs/DOCKERHUB.md
+          short-description: 'Browser-based SSH client: an xterm.js terminal proxied to SSH servers over WebSocket.'
