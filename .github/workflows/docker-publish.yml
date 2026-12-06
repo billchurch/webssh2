@@ -810,14 +810,16 @@ jobs:
           ${FENCE}bash
           ${PULLS}
           ${FENCE}
-          ${QUAY_MARKER}
           "
           export QUAY_BLOCK QUAY_LINK QUAY_MARKER
           export DOCKER_MARKER="<!-- docker-images:${SEMVER_FULL} -->"
 
           # In merge's Docker section (the lines between its heading and its
           # marker): the block goes before "**Image Digest:**", the link after
-          # the GHCR link. Anything else in the notes is left as it is.
+          # the GHCR link, and the quay marker on the line after merge's
+          # marker (as in 6.4.2's hand-edited notes). The marker is written
+          # only once the block is in, so its presence means the insert
+          # worked. Anything else in the notes is left as it is.
           NEW_BODY=$(printf '%s\n' "$CURRENT_BODY" | awk '
             index($0, "## 🐳 Docker Images") == 1 { in_section = 1 }
             in_section && !block_done && index($0, "**Image Digest:**") == 1 {
@@ -827,7 +829,10 @@ jobs:
             in_section && !link_done && index($0, "- [GitHub Container Registry](") == 1 {
               print ENVIRON["QUAY_LINK"]; link_done = 1
             }
-            index($0, ENVIRON["DOCKER_MARKER"]) == 1 { in_section = 0 }
+            in_section && index($0, ENVIRON["DOCKER_MARKER"]) == 1 {
+              if (block_done) { print ENVIRON["QUAY_MARKER"] }
+              in_section = 0
+            }
           ')
           if ! printf '%s' "$NEW_BODY" | grep -qF "$QUAY_MARKER"; then
             # No Docker section to insert into: append the block on its own.
@@ -835,7 +840,9 @@ jobs:
 
           ${QUAY_BLOCK}
           **Links:**
-          ${QUAY_LINK}"
+          ${QUAY_LINK}
+
+          ${QUAY_MARKER}"
           fi
           printf '%s\n' "$NEW_BODY" > "${RUNNER_TEMP}/notes.md"
           gh release edit "$RELEASE_TAG" --notes-file "${RUNNER_TEMP}/notes.md"
