@@ -1,12 +1,15 @@
 services:
   webssh2:
     # Pinned by digest like nginx below; bump the tag and digest together (see README).
-    image: ghcr.io/billchurch/webssh2:6.3.0@sha256:f49c007b99d728ba63a1bc4ea13a966fc6bd8c67328accca5d233a205002cafe
+    image: ghcr.io/billchurch/webssh2:6.4.1@sha256:aaf50dc753b53f14e42d923f74764e3e985031e3bafedcedd076e2cfa952dfb9
     container_name: webssh2
     environment:
       WEBSSH2_LISTEN_PORT: 2222
       WEBSSH2_HTTP_ORIGINS: https://localhost
-      WEBSSH2_SSO_TRUSTED_PROXIES: 127.0.0.1,172.20.0.18
+      # Trust X-Forwarded-* only from the nginx container's fixed address (see
+      # README, "Client addresses"), so logs and per-client limits see the
+      # browser's address, not nginx's. Never `true` or a hop count here.
+      WEBSSH2_HTTP_TRUST_PROXY: 172.29.88.10
     expose:
       - '2222'
     restart: unless-stopped
@@ -49,8 +52,15 @@ services:
       - '443:443'
     restart: unless-stopped
     networks:
-      - webssh
+      webssh:
+        # Fixed, so webssh2 can trust this one address (WEBSSH2_HTTP_TRUST_PROXY).
+        ipv4_address: 172.29.88.10
 
 networks:
   webssh:
     driver: bridge
+    ipam:
+      config:
+        # If this clashes with another network on your host, change it and the
+        # addresses above together.
+        - subnet: 172.29.88.0/24
