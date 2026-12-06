@@ -27,7 +27,7 @@ Auth prompt).
 | `latest` | The newest release |
 | `X`, `X.Y`, `X.Y.Z` | A release, by major, minor or patch (for example `6`, `6.4`, `6.4.2`). Re-published when the `node:22-alpine` base image is patched |
 | `main` | The tip of the `main` branch: for testing, changes often |
-| `sha-<short>` | One exact commit build; never moves |
+| `sha-<short>` | A build of one commit; a rebuild of that commit moves it. Pin a digest for an image that never changes |
 
 Pin a patch tag or, better, a digest in production. Images are signed with
 cosign and carry build provenance: see
@@ -47,6 +47,10 @@ docker run -d --name webssh2 -p 2222:2222 \
   -v webssh2-data:/data \
   billchurch/webssh2:latest
 ```
+
+`-p 2222:2222` listens on every interface. Behind a reverse proxy, let only
+the proxy reach the port: use `-p 127.0.0.1:2222:2222` when the proxy runs
+on the same host, or firewall it otherwise.
 
 Common settings:
 

@@ -19,7 +19,7 @@ Images are published to both GitHub Container Registry and Docker Hub; the examp
 - `ghcr.io/billchurch/webssh2:latest` - Multi-arch image promoted from the latest stable release
 - `ghcr.io/billchurch/webssh2:main` - Rolling build produced from the tip of the `main` branch
 - `ghcr.io/billchurch/webssh2:X.Y.Z`, `ghcr.io/billchurch/webssh2:X.Y`, `ghcr.io/billchurch/webssh2:X` - Semantic-version tags for release `webssh2-server-vX.Y.Z` (see [Releases](https://github.com/billchurch/webssh2/releases) for the current one). They are re-published when the `node:22-alpine` base image is patched, so they follow base patches ([ADR 0009](../adr/0009-base-image-pinned-release-tags-follow-patches.md))
-- `ghcr.io/billchurch/webssh2:sha-<short>` - Exact commit builds (for example `sha-14ab49f`); these tags never move
+- `ghcr.io/billchurch/webssh2:sha-<short>` - A build of one commit (for example `sha-14ab49f`). A rebuild of the same commit (such as a manual dispatch) moves the tag, so pin the image digest when you need an image that never changes
 
 > All tags are also mirrored to Docker Hub as `billchurch/webssh2:<tag>` when you prefer that registry.
 
@@ -30,7 +30,7 @@ Images are published to both GitHub Container Registry and Docker Hub; the examp
 | `latest` | Latest git release (`webssh2-server-vX.Y.Z`) | Promoted after automated release pipeline succeeds |
 | `main` | Current `main` branch | Best for testing upcoming changes; may change frequently |
 | `X.Y.Z` / `X.Y` / `X` | Release `webssh2-server-vX.Y.Z` | Choose exactness: patch (`X.Y.Z`), minor (`X.Y`), or major (`X`) |
-| `sha-<short>` | Specific commit (e.g. `sha-14ab49f`) | Ideal for reproducible rollbacks |
+| `sha-<short>` | Specific commit (e.g. `sha-14ab49f`) | Rollback to a commit; a rebuild moves it, so pin the digest for reproducibility |
 
 All tags reference the same multi-architecture manifest (`linux/amd64` and `linux/arm64`) and use the Node 22 Alpine runtime.
 
