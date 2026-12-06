@@ -527,16 +527,22 @@ jobs:
           echo "SIMULATE=true; would have pushed semver manifests:"
           echo "  billchurch/webssh2:${SEMVER_FULL} / ${SEMVER_MINOR} / ${SEMVER_MAJOR} (+ ghcr)"
 
-  # Mirror the rebuilt ghcr index to quay.io by digest, after rebuild-merge, so
-  # a quay failure never fails or delays the Docker Hub and ghcr publish. To
-  # retry, re-run this job, or dispatch a new run. A re-run refuses to copy
-  # when ghcr's tag has moved since rebuild-merge. QUAY_USERNAME / QUAY_TOKEN are secrets of the `release`
+  # Mirror the rebuilt ghcr index to quay.io by digest, after rebuild-merge.
+  # It is continue-on-error, so a quay failure never fails or delays the
+  # Docker Hub and ghcr publish, nor the run's conclusion; it ends with a
+  # ::warning:: instead. To retry, re-run this job, or dispatch a new run. A
+  # re-run refuses to copy when ghcr has moved any of the tags since
+  # rebuild-merge. QUAY_USERNAME / QUAY_TOKEN are secrets of the `release`
   # environment; without them it warns and skips.
   mirror-quay:
     runs-on: ubuntu-24.04
     needs: [guard, rebuild-merge]
     if: needs.guard.outputs.proceed == 'true' && github.event.inputs.simulate != 'true'
     environment: release
+    # Non-fatal: a quay failure must not fail the run, or the base-image
+    # rebuild chain (ADR 0009, which needs a successful docker-publish) would
+    # depend on quay. The last step warns when it fails.
+    continue-on-error: true
     # packages: read pulls from ghcr; id-token and attestations sign and
     # attest the quay copy (ADR 0014).
     permissions:
@@ -589,6 +595,7 @@ jobs:
 
       # The same tags rebuild-merge moved.
       - name: Copy the ghcr index to quay.io by digest
+        id: mirror
         if: steps.creds.outputs.present == 'true'
         uses: ./.github/actions/mirror-image
         with:
@@ -601,9 +608,18 @@ jobs:
             ${{ needs.rebuild-merge.outputs.semver_minor }}
             ${{ needs.rebuild-merge.outputs.semver_major }}
 
+      # By the digest just mirrored, not the tag: another publish may move
+      # the quay tag meanwhile.
       - name: Sign and attest (quay.io)
         if: steps.creds.outputs.present == 'true'
         uses: ./.github/actions/sign-image
         with:
           image: ${{ env.QUAY_IMAGE }}
-          tag: ${{ needs.rebuild-merge.outputs.semver_full }}
+          digest: ${{ steps.mirror.outputs.digest }}
+
+      # The job is continue-on-error, so a quay failure leaves the run green
+      # (rebuild-release-tags triggers only on a successful docker-publish).
+      # Say so loudly.
+      - name: Warn that the quay.io mirror failed
+        if: failure()
+        run: echo '::warning::The quay.io mirror failed; quay.io was not updated or not signed. Docker Hub and ghcr are unaffected. Re-run this job, or dispatch a new run.'

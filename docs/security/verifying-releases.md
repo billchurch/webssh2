@@ -12,7 +12,7 @@ What is signed:
 
 | Artifact | Signature | Provenance (SLSA v1) |
 | --- | --- | --- |
-| Images on Docker Hub and GHCR (multi-arch index digest) | cosign, stored in the registry | GitHub attestation, also pushed to the registry |
+| Images on Docker Hub, GHCR and Quay.io (multi-arch index digest) | cosign, stored in the registry | GitHub attestation, also pushed to the registry |
 | Release tarball `webssh2-X.Y.Z.tar.gz` | inside the attestation bundle | GitHub attestation, and the `webssh2-X.Y.Z.tar.gz.sigstore.json` release asset |
 
 Releases published before this was introduced are not signed; an image is
@@ -67,8 +67,10 @@ gh attestation verify "oci://${IMAGE}" \
   --cert-oidc-issuer "$ISSUER"
 ```
 
-`cosign verify` prints the verified digest; deploy
-`billchurch/webssh2@sha256:<digest>`. `gh attestation verify` reads the
+`cosign verify` prints the verified digest; deploy that digest from the
+registry you verified, for example `billchurch/webssh2@sha256:<digest>`
+(Docker Hub), `ghcr.io/billchurch/webssh2@sha256:<digest>` or
+`quay.io/billchurch/webssh2@sha256:<digest>`. `gh attestation verify` reads the
 attestation from GitHub; add `--bundle-from-oci` to read the copy stored in
 the registry instead.
 

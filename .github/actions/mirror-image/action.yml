@@ -2,9 +2,10 @@ name: Mirror an image index by digest
 description: >-
   Copies one multi-arch index, by digest, to another registry under the given
   tags, then checks that every tag resolves to that same digest and that the
-  index lists linux/amd64 and linux/arm64. Refuses to copy when the source tag
-  no longer points at the digest (a newer publish moved it). The calling job
-  must be logged in to both registries.
+  index lists linux/amd64 and linux/arm64. Refuses to copy when source-tag, or
+  any of the tags that also exists on the source, no longer points at the
+  digest (a newer publish moved it). The calling job must be logged in to
+  both registries.
 
 inputs:
   source-image:
@@ -23,10 +24,16 @@ inputs:
     description: Newline-separated tags to set on the target (bare tags or target-image:tag)
     required: true
 
+outputs:
+  digest:
+    description: The index digest now on the target (equals source-digest)
+    value: ${{ steps.mirror.outputs.digest }}
+
 runs:
   using: composite
   steps:
     - name: Copy and verify
+      id: mirror
       shell: bash
       env:
         SOURCE_IMAGE: ${{ inputs.source-image }}
@@ -38,15 +45,6 @@ runs:
         set -euo pipefail
         if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
           echo "::error::bad source digest: '${SOURCE_DIGEST}'"
-          exit 1
-        fi
-
-        # A re-run after a newer publish would move the target back to an old
-        # image; refuse, and let a new publish run mirror the new one.
-        current=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${SOURCE_TAG}" \
-          --format '{{.Manifest.Digest}}')
-        if [ "$current" != "$SOURCE_DIGEST" ]; then
-          echo "::error::${SOURCE_IMAGE}:${SOURCE_TAG} is now ${current}, not ${SOURCE_DIGEST}; dispatch a new publish run instead of re-running this one"
           exit 1
         fi
 
@@ -64,6 +62,32 @@ runs:
           echo "::error::no tags to mirror"
           exit 1
         fi
+
+        # A re-run after a newer publish would move the target's tags back to
+        # an old image. source-tag must still point at the digest, and so must
+        # every tag in the list that the source carries (latest, main, X, X.Y
+        # move on each publish while X.Y.Z stays). A tag the source lacks is
+        # skipped; any other lookup error refuses.
+        stale() {
+          echo "::error::${SOURCE_IMAGE}:$1 is now $2, not ${SOURCE_DIGEST}; a newer publish moved it, so dispatch a new publish run instead of re-running this one"
+          exit 1
+        }
+        current=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${SOURCE_TAG}" \
+          --format '{{.Manifest.Digest}}')
+        [ "$current" = "$SOURCE_DIGEST" ] || stale "$SOURCE_TAG" "$current"
+        err=$(mktemp)
+        for t in "${TAGS[@]}"; do
+          if ! out=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${t}" \
+            --format '{{.Manifest.Digest}}' 2>"$err"); then
+            if grep -qi 'not found' "$err"; then
+              echo "::notice::${SOURCE_IMAGE}:${t} does not exist; not checked"
+              continue
+            fi
+            echo "::error::cannot resolve ${SOURCE_IMAGE}:${t}: $(cat "$err")"
+            exit 1
+          fi
+          [ "$out" = "$SOURCE_DIGEST" ] || stale "$t" "$out"
+        done
 
         TAG_ARGS=()
         for t in "${TAGS[@]}"; do TAG_ARGS+=(--tag "${TARGET_IMAGE}:${t}"); done
@@ -83,4 +107,5 @@ runs:
           *linux/amd64*) ;; *) echo "::error::${TARGET_IMAGE} missing amd64: $plats"; exit 1;; esac
         case "$plats" in
           *linux/arm64*) ;; *) echo "::error::${TARGET_IMAGE} missing arm64: $plats"; exit 1;; esac
+        echo "digest=${SOURCE_DIGEST}" >> "$GITHUB_OUTPUT"
         echo "Mirrored ${SOURCE_DIGEST} as ${TAGS[*]}: $plats"
