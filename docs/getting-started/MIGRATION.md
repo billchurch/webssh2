@@ -1,5 +1,32 @@
 # WebSSH2 v2.0 Migration Guide
 
+## Upgrading to 6.4.2
+
+6.4.2 stops other sites from changing a user's WebSSH2 session through
+links and page loads. Pages of the gateway itself, typed URLs and bookmarks,
+and clients without browser headers (curl, scripts) work as before. Check
+these if a portal or identity provider on another origin links to WebSSH2:
+
+- **Cross-origin logout links are refused.** A link or post-logout redirect
+  from another origin, including a sibling subdomain, to `/ssh/reauth` or
+  `/ssh/force-reconnect` now gets `403 Forbidden` and doesn't log the user
+  out, as `/ssh/clear-credentials` has done since 6.4.0. Point such links
+  at a page of the gateway instead.
+- **A cross-site `/ssh/host/` link after a failed login shows the login
+  form** instead of answering `401`. The failed login stays recorded, so the
+  link doesn't auto-connect with the cached Basic Auth credentials. To make
+  the browser ask for new Basic Auth credentials, open the gateway URL
+  directly.
+- **A cross-site link no longer replaces a login the user already has.**
+  With server-configured `user.*` credentials, a link from another site
+  serves the login form instead of swapping the user's own login for the
+  configured one. A login made by POST or SSO is no longer replaced by
+  cached Basic Auth credentials. A deep link to an allowed target
+  (`ssh.basicAuthAllowedHosts` or `ssh.host`) still connects as before.
+
+Over plain HTTP, browsers don't send the headers this relies on, so these
+checks only apply over HTTPS. See [Routes](../api/ROUTES.md).
+
 ## Upgrading to 6.4.1
 
 - **Host keys are decided per host.** When a host already has a key stored
