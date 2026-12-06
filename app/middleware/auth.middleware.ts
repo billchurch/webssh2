@@ -7,6 +7,7 @@ import { HTTP } from '../constants/index.js'
 import type { Config } from '../types/config.js'
 import {
   basicAuthReceivedEvent,
+  isConfiguredSshTarget,
   processAuthentication,
   type AuthResult
 } from './auth-processor.js'
@@ -18,6 +19,7 @@ import { storeLoginInSession } from './session-rotation.js'
 import { mayRequestChangeSession } from './request-guards.middleware.js'
 import { applyAuthEvent, readAuthState } from '../auth/auth-session-adapter.js'
 import type { AuthState } from '../auth/auth-session.js'
+import type { SshTarget } from '../validation/ssh-target.js'
 import {
   reloadRequestSession,
   saveRequestSession,
@@ -68,20 +70,31 @@ const sessionWriteDeps: SocketSessionWriteDeps = {
  * allowed; the route answers it with 400.
  */
 function isRequestTargetAllowed(req: Request, config: Config): boolean {
+  const target = requestTarget(req, config)
+  return target !== null && isBasicAuthTargetAllowed(config, target.host, target.port)
+}
+
+/** The request's GET /ssh/host target (URL host or ssh.host, and ?port), or null when invalid */
+function requestTarget(req: Request, config: Config): SshTarget | null {
   const hostParam = req.params['host']
   const target = parseGetRouteTarget(
     req.query,
     typeof hostParam === 'string' ? hostParam : undefined,
     config
   )
-  return target.ok && isBasicAuthTargetAllowed(config, target.value.host, target.value.port)
+  return target.ok ? target.value : null
 }
 
 /**
- * Would storing this request's auth end what the session holds? True when
- * it would clear a recorded login failure, clear the stored login for a
- * target Basic Auth may not reach, or replace the user's own login (Basic
- * Auth or POST) with the server-configured user.* credentials.
+ * Would storing this request's auth change what the session holds in a way
+ * a link from another site must not (#721)? True when it would:
+ * - clear a recorded login failure;
+ * - store Basic Auth for a target it may not reach (which clears the login),
+ *   or replace a POST login with it: another site's link may retarget only
+ *   a Basic Auth login;
+ * - store the server-configured user.* credentials for a target other than
+ *   ssh.host/ssh.port (the route refuses it), or in place of the user's own
+ *   login.
  */
 function wouldEndSessionLogin(
   req: Request,
@@ -92,10 +105,20 @@ function wouldEndSessionLogin(
   if (state.failed) {
     return true
   }
-  if (authResult.source === 'basicAuth') {
-    return !isRequestTargetAllowed(req, config)
+  const target = requestTarget(req, config)
+  if (target === null) {
+    return true
   }
-  return state.login?.source === 'client'
+  if (authResult.source === 'basicAuth') {
+    return (
+      !isBasicAuthTargetAllowed(config, target.host, target.port) ||
+      state.login?.method === 'post'
+    )
+  }
+  return (
+    state.login?.source === 'client' ||
+    !isConfiguredSshTarget(config, target.host, target.port)
+  )
 }
 
 const sessionOf = (req: Request): SessionRecord | undefined =>

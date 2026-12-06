@@ -313,3 +313,91 @@ describe('a cross-site link with server-configured user.* credentials (#721)', (
     })
   })
 })
+
+describe('server-configured user.* credentials for another target (#721)', () => {
+  it('a cross-site link stores nothing and serves the login form', async () => {
+    const h = await startHarness(withConfigUser)
+    const setSpy = vi.spyOn(h.store, 'set')
+
+    const res = await h.agent.get(OTHER_PATH).set(SEC_FETCH_SITE, 'cross-site').expect(200)
+
+    // No session is stored or rotated, so no cookie is set
+    expect(setSpy).not.toHaveBeenCalled()
+    expect(await storedSession(h.store)).toBeUndefined()
+    expect(res.headers['set-cookie']).toBeUndefined()
+    expect(injectedConfig(res.text)).toMatchObject({
+      autoConnect: false,
+      socket: { storedLogin: false }
+    })
+  })
+
+  it('a same-origin request is still refused with 403', async () => {
+    const h = await startHarness(withConfigUser)
+    await h.agent.get(OTHER_PATH).set(SEC_FETCH_SITE, 'same-origin').expect(403)
+  })
+})
+
+/** A login made by POST /ssh, with a password other than the Basic Auth one */
+const postLogin = (h: Harness): request.Test =>
+  h.agent
+    .post('/ssh/')
+    .send({ username: TEST_USERNAME, password: TEST_PASSWORD_ALT, host: TEST_SSH.HOST })
+    .expect(200)
+
+describe('a cross-site Basic Auth link and a stored POST login (#721)', () => {
+  it('keeps the POST login, even for an allowed target', async () => {
+    const h = await startHarness()
+    await postLogin(h)
+    const setSpy = vi.spyOn(h.store, 'set')
+
+    const res = await h.agent
+      .get(ALLOWED_PATH)
+      .set(SEC_FETCH_SITE, 'cross-site')
+      .auth(TEST_USERNAME, TEST_PASSWORD)
+      .expect(200)
+
+    expect(setSpy).not.toHaveBeenCalled()
+    const stored = await storedSession(h.store)
+    expect(stored?.authMethod).toBe('POST')
+    expect(stored?.sshCredentials).toMatchObject({ password: TEST_PASSWORD_ALT })
+    expect(injectedConfig(res.text)).toMatchObject({
+      autoConnect: false,
+      socket: { storedLogin: false }
+    })
+  })
+
+  it('a same-origin link still replaces it with the Basic Auth login', async () => {
+    const h = await startHarness()
+    await postLogin(h)
+
+    await logIn(h)
+
+    const stored = await storedSession(h.store)
+    expect(stored?.usedBasicAuth).toBe(true)
+    expect(stored?.sshCredentials).toMatchObject({ password: TEST_PASSWORD })
+  })
+})
+
+describe('the header text of GET /ssh/ (#721)', () => {
+  const HEADER = { header: 'Session expired', headerBackground: 'red' }
+
+  it('is not taken from a cross-site link', async () => {
+    const h = await startHarness()
+    const res = await h.agent
+      .get('/ssh/')
+      .query(HEADER)
+      .set(SEC_FETCH_SITE, 'cross-site')
+      .expect(200)
+    expect(injectedConfig(res.text)['header']).toBeUndefined()
+  })
+
+  it('is still taken from a same-origin link', async () => {
+    const h = await startHarness()
+    const res = await h.agent
+      .get('/ssh/')
+      .query(HEADER)
+      .set(SEC_FETCH_SITE, 'same-origin')
+      .expect(200)
+    expect(injectedConfig(res.text)['header']).toMatchObject({ text: 'Session expired' })
+  })
+})

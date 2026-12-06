@@ -25,8 +25,12 @@ type ExpressRequest = Request & {
   sessionID: string
 }
 
-/** Env handling for a GET page route: kept when another site sent it (#721) */
-const getRouteEnvOptions = (req: Request): AuthParameterOptions => ({
+/**
+ * Env handling for a telnet page request: the session's env vars are kept
+ * when another site sent it (a link, or a cross-site form post), cleared
+ * otherwise (#586, #721)
+ */
+const envOptionsFor = (req: Request): AuthParameterOptions => ({
   keepSessionEnv: !mayRequestChangeSession(req)
 })
 
@@ -56,7 +60,7 @@ export function createTelnetRoutes(config: Config): Router {
     const { headerOverride } = processAuthParameters(
       expressReq.query,
       expressReq.session,
-      getRouteEnvOptions(req)
+      envOptionsFor(req)
     )
     await handleConnection(
       expressReq,
@@ -91,7 +95,7 @@ export function createTelnetRoutes(config: Config): Router {
     const { headerOverride } = processAuthParameters(
       expressReq.query,
       expressReq.session,
-      getRouteEnvOptions(req)
+      envOptionsFor(req)
     )
 
     const portParam = expressReq.query['port']
@@ -123,7 +127,11 @@ export function createTelnetRoutes(config: Config): Router {
     const body = expressReq.body as Record<string, unknown> | undefined
     const host = typeof body?.['host'] === 'string' ? body['host'] : undefined
 
-    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(
+      expressReq.query,
+      expressReq.session,
+      envOptionsFor(req)
+    )
     await handleConnection(
       expressReq,
       res,
@@ -145,7 +153,11 @@ export function createTelnetRoutes(config: Config): Router {
     const host = typeof hostParam === 'string' ? hostParam : undefined
     debug(`POST /host/${host ?? 'unknown'} - Telnet SSO form with host`)
 
-    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(
+      expressReq.query,
+      expressReq.session,
+      envOptionsFor(req)
+    )
     await handleConnection(
       expressReq,
       res,

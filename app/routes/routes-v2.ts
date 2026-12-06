@@ -463,10 +463,14 @@ export function createRoutesV2(config: Config): Router {
     debug('GET / - Root route accessed')
 
     // No credentials on this request: env is ignored, and cleared (#586)
-    // unless another site sent the request (#721)
-    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session, {
-      keepSessionEnv: !mayRequestChangeSession(req)
-    })
+    // unless another site sent the request. Such a request does not pick the
+    // header text either: the page may connect with the stored login (#721).
+    const fromOtherSite = !mayRequestChangeSession(req)
+    const { headerOverride } = processAuthParameters(
+      fromOtherSite ? {} : expressReq.query,
+      expressReq.session,
+      { keepSessionEnv: fromOtherSite }
+    )
     await handleConnection(expressReq, res, { headerOverride })
   }))
 

@@ -92,6 +92,19 @@ describe('a GET another site sent leaves env vars as they are (#721)', () => {
     expect(env).toEqual({ LANG: 'C' })
   })
 
+  it.each(['/telnet/', '/telnet/host/localhost'])('a cross-site POST %s', async (path) => {
+    const agent = request.agent(buildApp())
+    await storedEnv(seedWithCredentials(agent, 'LANG:C'))
+
+    const res = await agent
+      .post(path)
+      .set('Sec-Fetch-Site', 'cross-site')
+      .set('Origin', 'https://portal.example')
+      .send({ host: SSH_HOST })
+    expect(res.status).toBe(200)
+    expect((res.body as { envVars: unknown }).envVars).toEqual({ LANG: 'C' })
+  })
+
   it.each(['/ssh/', '/telnet/'])('%s from a gateway page still clears them', async (path) => {
     const agent = request.agent(buildApp())
     await storedEnv(seedWithCredentials(agent, 'LANG:C'))
