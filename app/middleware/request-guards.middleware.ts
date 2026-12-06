@@ -1,7 +1,8 @@
 // app/middleware/request-guards.middleware.ts
 // Express adapters for two request checks on GET routes:
 // - the URL credential check of the page routes (app/security/url-credentials.ts)
-// - the same-origin check of the logout route (app/security/same-origin-request.ts)
+// - the same-origin check of the logout routes, and of the page routes'
+//   session writes (app/security/same-origin-request.ts)
 
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import { HTTP } from '../constants/index.js'
@@ -114,4 +115,19 @@ export function createSameOriginGuard(
     })
     res.status(HTTP.FORBIDDEN).json({ error: HTTP.FORBIDDEN_MESSAGE })
   }
+}
+
+/**
+ * May this GET change the session (its login, recorded login failure or
+ * env vars)? The same rule as the
+ * logout routes (createSameOriginGuard): yes for the gateway's own pages, a
+ * URL the user opened, and clients that send no Fetch Metadata; no when
+ * the browser says another site sent it. The page routes still answer such
+ * a request; they only leave the session as it is (#721).
+ */
+export function mayRequestChangeSession(req: Request): boolean {
+  return evaluateSameOriginRequest({
+    secFetchSite: headerString(req.headers['sec-fetch-site']),
+    origin: headerString(req.headers.origin)
+  }).ok
 }

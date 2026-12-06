@@ -288,7 +288,10 @@ export class SocketService {
 
     const injectedSocket = readInjectedConfig()?.socket
     const transports = resolveTransports(injectedSocket?.transports)
-    const auth = resolveHandshakeAuth(injectedSocket?.token)
+    const auth = resolveHandshakeAuth(
+      injectedSocket?.token,
+      injectedSocket?.storedLogin
+    )
 
     const newSocket = io(socketUrl, {
       path: socketPath,

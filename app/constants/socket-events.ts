@@ -86,3 +86,10 @@ export const SOCKET_EVENTS = {
 } as const
 
 export type SocketEventType = typeof SOCKET_EVENTS[keyof typeof SOCKET_EVENTS]
+
+/**
+ * Key of the Socket.IO handshake `auth` payload by which a page declines
+ * the session's stored login (value `false`, #721). The gateway puts it in
+ * the page's `socket` config; the bundled client sends it back.
+ */
+export const SOCKET_AUTH_STORED_LOGIN = 'storedLogin'

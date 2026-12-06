@@ -39,4 +39,20 @@ describe('resolveHandshakeAuth', () => {
       assert.equal(resolveHandshakeAuth(value), undefined)
     }
   })
+
+  it('adds storedLogin: false when the page declined the stored login', () => {
+    assert.deepEqual(resolveHandshakeAuth(TOKEN, false), {
+      token: TOKEN,
+      storedLogin: false
+    })
+    assert.deepEqual(resolveHandshakeAuth(undefined, false), {
+      storedLogin: false
+    })
+  })
+
+  it('sends storedLogin only for the literal false', () => {
+    for (const value of [undefined, null, true, 'false', 0, {}]) {
+      assert.deepEqual(resolveHandshakeAuth(TOKEN, value), { token: TOKEN })
+    }
+  })
 })

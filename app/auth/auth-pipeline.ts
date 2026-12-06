@@ -9,6 +9,7 @@ import type { Config } from '../types/config.js'
 import type { ProtocolType } from '../services/interfaces.js'
 import type { CredentialSource } from '../middleware/auth-processor.js'
 import {
+  declinedAuth,
   resolveAuth,
   type AuthResolution,
   type SessionCredentialSource
@@ -32,12 +33,19 @@ export class UnifiedAuthPipeline {
   private readonly resolution: AuthResolution
   private manual: ManualAuthProvider | null = null
 
+  /**
+   * @param options.declineStoredLogin - the page asked this socket not to
+   *   use the session's stored login (#721)
+   */
   constructor(
     req: SessionRequest,
     config: Config,
-    protocol: ProtocolType = 'ssh'
+    protocol: ProtocolType = 'ssh',
+    options: { readonly declineStoredLogin?: boolean } = {}
   ) {
-    this.resolution = resolveAuth(readAuthState(req.session, config), config, protocol)
+    this.resolution = options.declineStoredLogin === true
+      ? declinedAuth()
+      : resolveAuth(readAuthState(req.session, config), config, protocol)
     if (this.resolution.method === 'manual') {
       debug('Using Manual Auth provider: %s', this.resolution.reason)
       if (this.resolution.withheld !== null) {

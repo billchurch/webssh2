@@ -15,7 +15,7 @@ import type {
 import type { Result } from '../../types/result.js'
 import type { AuthenticateMessage } from '../../validation/socket/types.js'
 import type { SshTargetDefaults } from '../../validation/ssh-target.js'
-import { SOCKET_EVENTS } from '../../constants/socket-events.js'
+import { SOCKET_AUTH_STORED_LOGIN, SOCKET_EVENTS } from '../../constants/socket-events.js'
 import { createNamespacedDebug, createAppStructuredLogger } from '../../logger.js'
 import {
   createAdapterSharedState,
@@ -66,6 +66,23 @@ type ClientDetails = {
   sourcePort: NullableNumber
 }
 
+/**
+ * The page asked, in the handshake's `auth` payload (`storedLogin: false`),
+ * that this socket not use the session's stored login. Only a page the
+ * gateway served after a cross-site request that left the session as it
+ * was asks this (#721). Declining can only take away a login, never add
+ * one, so the payload is trusted for it.
+ */
+export function pageDeclinesStoredLogin(auth: unknown): boolean {
+  if (typeof auth !== 'object' || auth === null) {
+    return false
+  }
+  return (
+    Object.hasOwn(auth, SOCKET_AUTH_STORED_LOGIN) &&
+    Reflect.get(auth, SOCKET_AUTH_STORED_LOGIN) === false
+  )
+}
+
 export class ServiceSocketAdapter {
   private readonly authPipeline: UnifiedAuthPipeline
   private readonly context: AdapterContext
@@ -82,9 +99,15 @@ export class ServiceSocketAdapter {
     private readonly services: Services,
     private readonly protocol: ProtocolType = 'ssh'
   ) {
-    this.authPipeline = new UnifiedAuthPipeline(socket.request, config, protocol)
+    // Read like extractClientDetails: a test double may have no handshake
+    const handshake = (socket as unknown as { handshake?: { auth?: unknown } }).handshake
+    const declineStoredLogin = pageDeclinesStoredLogin(handshake?.auth)
+    this.authPipeline = new UnifiedAuthPipeline(socket.request, config, protocol, {
+      declineStoredLogin
+    })
 
     const state = createAdapterSharedState()
+    state.storedLoginDeclined = declineStoredLogin
     const clientDetails = extractClientDetails(socket, config)
     state.clientIp = clientDetails.ip
     state.clientPort = clientDetails.port

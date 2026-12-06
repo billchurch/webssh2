@@ -120,3 +120,29 @@ real need appears.
   `policy_block` event with the route, `Origin`, `Sec-Fetch-Site` and
   the rule step. The posted body is never logged.
 - The bundled client needs no change.
+
+## Addendum: GET routes and the `Referer` header (#721)
+
+- **Date:** 2026-12-05
+- **Issues:** [#717](https://github.com/billchurch/webssh2/issues/717),
+  [#721](https://github.com/billchurch/webssh2/issues/721)
+
+The same rule now decides whether a GET may change the session's auth
+state (`app/security/same-origin-request.ts`): the logout routes refuse a
+cross-site request, and `GET /ssh/host/:host`, `GET /ssh/host/` and
+`GET /ssh/` serve their page to it but leave the session as it was. Like
+the POST rule, a request with neither `Sec-Fetch-Site` nor `Origin` is
+accepted.
+
+We considered rejecting such a request when its `Referer` names another
+site, and decided against it:
+
+- The attacker's page controls the header. `rel="noreferrer"` or
+  `Referrer-Policy: no-referrer` removes it, so a check on a cross-site
+  `Referer` stops no attacker who reads this file.
+- Rejecting a request with no `Referer` instead would break curl, scripts
+  and the gateway's own pages under a strict referrer policy, which is the
+  case the "neither header" step exists for.
+- The requests that reach this step without `Sec-Fetch-Site` are browsers
+  on a plain-HTTP host name. Serving the gateway over HTTPS gives them the
+  header and the protection; the docs say so.

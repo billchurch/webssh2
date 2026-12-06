@@ -108,7 +108,9 @@ export function buildTerminalDefaults(
   env: Record<string, string>
 } {
   const req = context.socket.request as { session?: { envVars?: Record<string, string> } }
-  const envVars = applyEnvAllowlist(req.session?.envVars ?? {}, context.config.ssh.envAllowlist)
+  // A page that declined the session's stored login takes none of its env (#721)
+  const sessionEnv = context.state.storedLoginDeclined ? undefined : req.session?.envVars
+  const envVars = applyEnvAllowlist(sessionEnv ?? {}, context.config.ssh.envAllowlist)
   const { initialTermSettings } = context.state
   // Operator default (config.ssh.term) sits between session settings and the
   // hard constant so clients that omit `term` still honour it (#572).

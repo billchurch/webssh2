@@ -7,6 +7,7 @@ import { HTTP } from '../constants/index.js'
 import type { Config } from '../types/config.js'
 import {
   basicAuthReceivedEvent,
+  isConfiguredSshTarget,
   processAuthentication,
   type AuthResult
 } from './auth-processor.js'
@@ -15,7 +16,10 @@ import { createNamespacedDebug } from '../logger.js'
 import { isBasicAuthTargetAllowed } from '../auth/basic-auth-target.js'
 import { parseGetRouteTarget } from '../routes/handlers/ssh-handler.js'
 import { storeLoginInSession } from './session-rotation.js'
+import { mayRequestChangeSession } from './request-guards.middleware.js'
 import { applyAuthEvent, readAuthState } from '../auth/auth-session-adapter.js'
+import type { AuthState } from '../auth/auth-session.js'
+import type { SshTarget } from '../validation/ssh-target.js'
 import {
   reloadRequestSession,
   saveRequestSession,
@@ -24,6 +28,27 @@ import {
 } from '../socket/adapters/socket-session-write.js'
 
 type SessionRecord = Record<string, unknown>
+
+/**
+ * How this request's Basic Auth was withheld, for the route: 'cleared' when
+ * the session's login was cleared (a same-origin or user request), 'kept'
+ * when the session was left as it was (a cross-site request, #721). Either
+ * way the route serves the login form for the target.
+ */
+export type BasicAuthWithheld = 'cleared' | 'kept'
+
+const markWithheld = (res: Response, how: BasicAuthWithheld): void => {
+  res.locals['webssh2BasicAuthWithheld'] = how
+}
+
+/**
+ * How the auth middleware withheld this request's Basic Auth, or null
+ * when it did not
+ */
+export function readBasicAuthWithheld(res: Response): BasicAuthWithheld | null {
+  const value: unknown = res.locals['webssh2BasicAuthWithheld']
+  return value === 'cleared' || value === 'kept' ? value : null
+}
 
 const debug = createNamespacedDebug('middleware:auth')
 
@@ -45,13 +70,55 @@ const sessionWriteDeps: SocketSessionWriteDeps = {
  * allowed; the route answers it with 400.
  */
 function isRequestTargetAllowed(req: Request, config: Config): boolean {
+  const target = requestTarget(req, config)
+  return target !== null && isBasicAuthTargetAllowed(config, target.host, target.port)
+}
+
+/** The request's GET /ssh/host target (URL host or ssh.host, and ?port), or null when invalid */
+function requestTarget(req: Request, config: Config): SshTarget | null {
   const hostParam = req.params['host']
   const target = parseGetRouteTarget(
     req.query,
     typeof hostParam === 'string' ? hostParam : undefined,
     config
   )
-  return target.ok && isBasicAuthTargetAllowed(config, target.value.host, target.value.port)
+  return target.ok ? target.value : null
+}
+
+/**
+ * Would storing this request's auth change what the session holds in a way
+ * a link from another site must not (#721)? True when it would:
+ * - clear a recorded login failure;
+ * - store Basic Auth for a target it may not reach (which clears the login),
+ *   or replace a POST login with it: another site's link may retarget only
+ *   a Basic Auth login;
+ * - store the server-configured user.* credentials for a target other than
+ *   ssh.host/ssh.port (the route refuses it), or in place of the user's own
+ *   login.
+ */
+function wouldEndSessionLogin(
+  req: Request,
+  config: Config,
+  state: AuthState,
+  authResult: AuthResult
+): boolean {
+  if (state.failed) {
+    return true
+  }
+  const target = requestTarget(req, config)
+  if (target === null) {
+    return true
+  }
+  if (authResult.source === 'basicAuth') {
+    return (
+      !isBasicAuthTargetAllowed(config, target.host, target.port) ||
+      state.login?.method === 'post'
+    )
+  }
+  return (
+    state.login?.source === 'client' ||
+    !isConfiguredSshTarget(config, target.host, target.port)
+  )
 }
 
 const sessionOf = (req: Request): SessionRecord | undefined =>
@@ -128,10 +195,20 @@ async function storeAuthResult(
     return true
   }
 
+  const state = readAuthState(session, config)
+  // A browser resends cached Basic Auth on any navigation, a link on another
+  // site included. Such a request gets the login form, and the session is
+  // left as it was (#721); the page's socket declines its stored login.
+  if (!mayRequestChangeSession(req) && wouldEndSessionLogin(req, config, state, authResult)) {
+    debug('Cross-site request: the session is left as it was, the login form is served')
+    markWithheld(res, 'kept')
+    return true
+  }
+
   // After a failed SSH login, a cached Basic Auth header must not refill the
   // credentials: this request clears the failure instead, so the user can
   // try again with new ones
-  if (readAuthState(session, config).failed) {
+  if (state.failed) {
     debug('Skipping credential repopulation due to recent auth failure')
     applyAuthEvent(session, basicAuthReceivedEvent(authResult, config), config)
     await saveRequestSession(request, sessionWriteDeps)
@@ -141,7 +218,7 @@ async function storeAuthResult(
   if (authResult.source === 'basicAuth' && !isRequestTargetAllowed(req, config)) {
     debug('Basic Auth credentials not stored: target is not in ssh.basicAuthAllowedHosts')
     // Tells the route to serve the login form for the target
-    res.locals['webssh2BasicAuthWithheld'] = true
+    markWithheld(res, 'cleared')
     applyAuthEvent(session, { type: 'cleared' }, config)
     await saveRequestSession(request, sessionWriteDeps)
     return true

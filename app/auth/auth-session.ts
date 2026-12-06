@@ -136,6 +136,8 @@ export type ManualAuthReason =
   | 'telnet'
   | 'configTargetNotPinned'
   | 'basicAuthTargetNotAllowed'
+  /** The page asked its socket not to use the stored login (#721) */
+  | 'declinedByPage'
   | 'unusableLogin'
 
 export type AuthResolution =
@@ -161,6 +163,17 @@ const withheldSource = (login: StoredLogin): SessionCredentialSource => {
     return 'config'
   }
   return login.method
+}
+
+/**
+ * A socket whose page declined the session's stored login asks the client
+ * for credentials, whatever the session holds. A page served after a
+ * cross-site request that left the session as it was does this, so the
+ * login stored for another target is never used for its target (#721).
+ * @pure
+ */
+export function declinedAuth(): AuthResolution {
+  return manual('declinedByPage')
 }
 
 /**
