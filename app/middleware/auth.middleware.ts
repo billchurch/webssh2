@@ -27,15 +27,25 @@ import {
 type SessionRecord = Record<string, unknown>
 
 /**
- * res.locals key: set when this request's Basic Auth was not stored, so the
- * route serves the login form for the target. Its value says whether the
- * session still holds a login the page must not use.
+ * How this request's Basic Auth was withheld, for the route: 'cleared' when
+ * the session's login was cleared (a same-origin or user request), 'kept'
+ * when the session was left as it was (a cross-site request, #721). Either
+ * way the route serves the login form for the target.
  */
-export const BASIC_AUTH_WITHHELD = 'webssh2BasicAuthWithheld'
-/** The session's login was cleared (a same-origin or user request) */
-export const WITHHELD_SESSION_CLEARED = 'cleared'
-/** The session was left as it was (a cross-site request, #721) */
-export const WITHHELD_SESSION_KEPT = 'kept'
+export type BasicAuthWithheld = 'cleared' | 'kept'
+
+const markWithheld = (res: Response, how: BasicAuthWithheld): void => {
+  res.locals['webssh2BasicAuthWithheld'] = how
+}
+
+/**
+ * How the auth middleware withheld this request's Basic Auth, or null
+ * when it did not
+ */
+export function readBasicAuthWithheld(res: Response): BasicAuthWithheld | null {
+  const value: unknown = res.locals['webssh2BasicAuthWithheld']
+  return value === 'cleared' || value === 'kept' ? value : null
+}
 
 const debug = createNamespacedDebug('middleware:auth')
 
@@ -152,7 +162,7 @@ async function storeAuthResult(
     debug('Skipping credential repopulation due to recent auth failure')
     if (!mayChange) {
       debug('Cross-site request: the failure stays recorded, the login form is served')
-      res.locals[BASIC_AUTH_WITHHELD] = WITHHELD_SESSION_KEPT
+      markWithheld(res, 'kept')
       return true
     }
     applyAuthEvent(session, basicAuthReceivedEvent(authResult, config), config)
@@ -166,11 +176,11 @@ async function storeAuthResult(
       // The stored login stays for its own target; this page's socket
       // declines it (the route serves the login form)
       debug('Cross-site request: the session login is kept, not used for this target')
-      res.locals[BASIC_AUTH_WITHHELD] = WITHHELD_SESSION_KEPT
+      markWithheld(res, 'kept')
       return true
     }
     // Tells the route to serve the login form for the target
-    res.locals[BASIC_AUTH_WITHHELD] = WITHHELD_SESSION_CLEARED
+    markWithheld(res, 'cleared')
     applyAuthEvent(session, { type: 'cleared' }, config)
     await saveRequestSession(request, sessionWriteDeps)
     return true

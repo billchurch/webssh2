@@ -131,24 +131,24 @@ describe('processAuthParameters keepSessionEnv', () => {
   })
 })
 
-describe('buildTempConfig with declineStoredLogin', () => {
-  const req = (): Request & { session: AuthSession } =>
-    ({
-      path: `/host/${TEST_SSH.HOST}`,
-      protocol: 'https',
-      get: ((key: string) => (key === 'host' ? TEST_SSH.HOST : undefined)) as Request['get'],
-      session: loggedInSession()
-    }) as unknown as Request & { session: AuthSession }
+const pageRequest = (): Request & { session: AuthSession } =>
+  ({
+    path: `/host/${TEST_SSH.HOST}`,
+    protocol: 'https',
+    get: ((key: string) => (key === 'host' ? TEST_SSH.HOST : undefined)) as Request['get'],
+    session: loggedInSession()
+  }) as unknown as Request & { session: AuthSession }
 
+describe('buildTempConfig with declineStoredLogin', () => {
   it('a normal page shows the stored target and connects on load', () => {
-    const temp = buildTempConfig(req(), config, {}) as Record<string, unknown>
+    const temp = buildTempConfig(pageRequest(), config, {}) as Record<string, unknown>
     expect(temp['autoConnect']).toBe(true)
     expect(temp['ssh']).toMatchObject({ host: TEST_SSH.HOST })
     expect((temp['socket'] as Record<string, unknown>)['storedLogin']).toBeUndefined()
   })
 
   it('a declining page shows no stored target, opens the form and tells its socket', () => {
-    const temp = buildTempConfig(req(), config, {
+    const temp = buildTempConfig(pageRequest(), config, {
       autoConnect: false,
       declineStoredLogin: true
     }) as Record<string, unknown>

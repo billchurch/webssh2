@@ -6,11 +6,7 @@ import basicAuth from 'basic-auth'
 import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug, logCspViolation } from '../logger.js'
 import { createAuthMiddleware, createPostOriginGuards } from '../middleware/index.js'
-import {
-  BASIC_AUTH_WITHHELD,
-  WITHHELD_SESSION_CLEARED,
-  WITHHELD_SESSION_KEPT
-} from '../middleware/auth.middleware.js'
+import { readBasicAuthWithheld } from '../middleware/auth.middleware.js'
 import { storeLoginInSession } from '../middleware/session-rotation.js'
 import {
   createSameOriginGuard,
@@ -201,9 +197,9 @@ async function handleSshGetRoute(
   const expressReq = req as unknown as ExpressRequest
   // Set by the auth middleware when it did not store this request's Basic
   // Auth credentials
-  const withheld: unknown = res.locals[BASIC_AUTH_WITHHELD]
-  if (withheld === WITHHELD_SESSION_CLEARED || withheld === WITHHELD_SESSION_KEPT) {
-    await serveLoginForTarget(expressReq, res, config, hostOverride, withheld === WITHHELD_SESSION_KEPT)
+  const withheld = readBasicAuthWithheld(res)
+  if (withheld !== null) {
+    await serveLoginForTarget(expressReq, res, config, hostOverride, withheld === 'kept')
     return
   }
   const routeRequest = extractRouteRequest(expressReq)

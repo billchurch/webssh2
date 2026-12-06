@@ -39,8 +39,6 @@ const SEC_FETCH_SITE = 'Sec-Fetch-Site'
 const SEEDED_ENV = 'LANG:C'
 const AUTH_ERROR = 'All configured authentication methods failed'
 
-type ConnectResult = Awaited<ReturnType<Services['ssh']['connect']>>
-
 interface Harness {
   readonly store: EphemeralSessionStore
   readonly services: Services
@@ -254,21 +252,21 @@ describe('a cross-site link to a target that is not allowed (#721)', () => {
   })
 })
 
-describe('a cross-site Basic Auth request after a failed SSH login (#721)', () => {
-  /** @returns the session cookie */
-  const recordFailure = async (h: Harness): Promise<string> => {
-    vi.mocked(h.services.ssh.connect).mockResolvedValueOnce({
-      ok: false,
-      error: new Error(AUTH_ERROR)
-    } as ConnectResult)
-    const first = await logIn(h)
-    connectSocket(h.url, sessionCookie(first))
-    await vi.waitFor(async () => {
-      expect((await storedSession(h.store))?.authFailed).toBe(true)
-    })
-    return sessionCookie(first)
-  }
+/** Log in, then fail the SSH login so the session records it; returns the session cookie */
+const recordFailure = async (h: Harness): Promise<string> => {
+  vi.mocked(h.services.ssh.connect).mockResolvedValueOnce({
+    ok: false,
+    error: new Error(AUTH_ERROR)
+  })
+  const first = await logIn(h)
+  connectSocket(h.url, sessionCookie(first))
+  await vi.waitFor(async () => {
+    expect((await storedSession(h.store))?.authFailed).toBe(true)
+  })
+  return sessionCookie(first)
+}
 
+describe('a cross-site Basic Auth request after a failed SSH login (#721)', () => {
   it('keeps the failure recorded and serves the login form', async () => {
     const h = await startHarness()
     const cookie = await recordFailure(h)
