@@ -35,3 +35,22 @@ rotate, and a stolen key signs anything); attestations alone (no cosign
 signature for policy tools that check only that, such as Kyverno or
 Connaisseur setups); cosign alone (no provenance naming the commit and
 workflow). Chosen: both, keyless.
+
+## Addendum: the Quay.io mirror
+
+- **Date:** 2026-12-06
+- **Issue:** [#727](https://github.com/billchurch/webssh2/issues/727)
+
+Both workflows also publish to `quay.io/billchurch/webssh2`, from a
+`mirror-quay` job that runs after `merge` / `rebuild-merge`. It copies the
+GHCR index by digest (`docker buildx imagetools create`), so the Quay.io
+digest equals the GHCR one, and then calls `.github/actions/sign-image` on
+the copy, as the other registries do: a cosign signature and a provenance
+attestation, both pushed to Quay.io and the attestation also stored on
+GitHub. Quay.io serves the OCI referrers API and accepts
+`actions/attest-build-provenance` bundles (other projects already push them
+there), so no fallback to GitHub-only attestation is needed. The job has its
+own `id-token: write` and `attestations: write`, reads GHCR with
+`packages: read`, and uses its own robot-account credentials
+(`QUAY_USERNAME` / `QUAY_TOKEN`); without them it skips. A Quay.io failure
+leaves the Docker Hub and GHCR publish, already finished, untouched.

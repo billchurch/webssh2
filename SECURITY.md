@@ -856,7 +856,7 @@ or a Kubernetes Deployment.
 
 ## Release signing and provenance
 
-Images on Docker Hub and GHCR are signed with cosign (keyless, GitHub OIDC)
+Images on Docker Hub, GHCR and Quay.io are signed with cosign (keyless, GitHub OIDC)
 and carry SLSA build provenance, and so does the release tarball, whose
 Sigstore bundle is a release asset. The `.sha256` asset only detects
 corruption. To check an image or tarball before you deploy it, see
@@ -1116,6 +1116,14 @@ Thank you to the people who reported vulnerabilities to us privately:
   fixed in 6.2.1.
 
 Thank you for helping keep WebSSH2 and its users secure!
+
+## Public image scan results on Quay.io
+
+Quay.io scans every image with Clair, and on a public repository anyone can
+read the results. Base-image findings this project has assessed and accepted
+(see the assessments below and `.trivyignore`) show there too, with no
+context. The assessments here are authoritative: a finding listed on Quay.io
+is not by itself evidence that WebSSH2 is exploitable.
 
 ## Solid-js and Seroval vulnerability assessment
 

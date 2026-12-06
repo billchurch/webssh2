@@ -51,7 +51,8 @@ Pin the digest you verified, not the tag: a tag can move (a base-image
 rebuild moves the release tags), a digest cannot.
 
 ```bash
-IMAGE=docker.io/billchurch/webssh2:X.Y.Z   # or ghcr.io/billchurch/webssh2:X.Y.Z
+IMAGE=docker.io/billchurch/webssh2:X.Y.Z
+# or ghcr.io/billchurch/webssh2:X.Y.Z, or quay.io/billchurch/webssh2:X.Y.Z
 
 # The cosign signature
 cosign verify \
@@ -70,6 +71,10 @@ gh attestation verify "oci://${IMAGE}" \
 `billchurch/webssh2@sha256:<digest>`. `gh attestation verify` reads the
 attestation from GitHub; add `--bundle-from-oci` to read the copy stored in
 the registry instead.
+
+The Quay.io copy has the same digest as the GHCR index it was copied from,
+is signed and attested by the same workflow, and verifies with the same
+`IMAGE_IDENTITY`.
 
 To accept only a release build, not a `main` build or a rebuild, use the
 exact identity of that release:
