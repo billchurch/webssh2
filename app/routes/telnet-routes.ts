@@ -6,10 +6,17 @@ import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug } from '../logger.js'
 import { HTTP, TELNET_DEFAULTS } from '../constants/index.js'
 import type { Config } from '../types/config.js'
-import { processAuthParameters, type AuthSession } from '../auth/auth-utils.js'
+import {
+  processAuthParameters,
+  type AuthParameterOptions,
+  type AuthSession
+} from '../auth/auth-utils.js'
 import { asyncRouteHandler, createErrorHandler } from './adapters/express-adapter.js'
 import { createPostOriginGuards } from '../middleware/csrf.middleware.js'
-import { createUrlCredentialGuard } from '../middleware/request-guards.middleware.js'
+import {
+  createUrlCredentialGuard,
+  mayRequestChangeSession
+} from '../middleware/request-guards.middleware.js'
 
 const debug = createNamespacedDebug('routes:telnet')
 
@@ -17,6 +24,11 @@ type ExpressRequest = Request & {
   session: AuthSession & Record<string, unknown>
   sessionID: string
 }
+
+/** Env handling for a GET page route: kept when another site sent it (#721) */
+const getRouteEnvOptions = (req: Request): AuthParameterOptions => ({
+  keepSessionEnv: !mayRequestChangeSession(req)
+})
 
 /**
  * Create telnet routes with protocol-specific configuration.
@@ -31,7 +43,8 @@ export function createTelnetRoutes(config: Config): Router {
   const urlCredentialGuard = createUrlCredentialGuard(config)
 
   // Telnet routes never put credentials into the session, so
-  // processAuthParameters ignores and clears any `env` parameter on them (#586)
+  // processAuthParameters ignores any `env` parameter on them, and clears
+  // the session's env vars unless another site sent the request (#586, #721)
 
   /**
    * Root route - full connection mode, protocol: telnet
@@ -40,7 +53,11 @@ export function createTelnetRoutes(config: Config): Router {
     const expressReq = req as unknown as ExpressRequest
     debug('GET / - Telnet root route accessed')
 
-    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(
+      expressReq.query,
+      expressReq.session,
+      getRouteEnvOptions(req)
+    )
     await handleConnection(
       expressReq,
       res,
@@ -71,7 +88,11 @@ export function createTelnetRoutes(config: Config): Router {
     const host = typeof hostParam === 'string' ? hostParam : undefined
     debug(`GET /host/${host ?? 'unknown'} - Telnet host-locked route`)
 
-    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
+    const { headerOverride } = processAuthParameters(
+      expressReq.query,
+      expressReq.session,
+      getRouteEnvOptions(req)
+    )
 
     const portParam = expressReq.query['port']
     const parsedPort = typeof portParam === 'string' && portParam !== ''

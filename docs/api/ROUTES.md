@@ -57,9 +57,14 @@ as it was:
   connects with that stored login, and its socket takes none of the
   session's env vars.
 - After a failed SSH login it serves the login form and keeps the failure
-  recorded, instead of clearing it and answering `401`.
+  recorded, instead of clearing it and answering `401`. The browser's cached
+  Basic Auth credentials stay as they were: to replace them (a changed
+  password), open the gateway URL directly, which answers `401` and prompts.
+- With server-configured `user.name`/`user.password`, it serves the login
+  form instead of replacing the user's own login with them.
+- The login form takes no header text from the link.
 - A link to an allowed target still connects there with the browser's Basic
-  Auth, as before.
+  Auth, as before, and clears env vars kept from an earlier page.
 
 A page of the gateway itself, a URL the user opened, and a client that sends
 no `Sec-Fetch-Site` keep the behaviour above: the stored login is cleared for
@@ -200,7 +205,7 @@ All routes support the following query parameters:
 | `headerBackground` | string  | green       | Header background color                               |
 | `env`              | string  | -           | Comma-separated env pairs (e.g., `FOO:bar,BAR:baz`)   |
 
-`env` is honored only on a request that also carries credentials (`/ssh/host/:host` with its own HTTP Basic Auth header, or `POST /ssh` with username and password in the body). Credentials filled in from `user.name`/`user.password` do not count. On `/ssh` without credentials and on `/telnet` routes it is ignored and clears env vars kept from an earlier login. A `GET /ssh` that another site sent (`Sec-Fetch-Site: cross-site` or `same-site`) ignores `env` and leaves the kept env vars as they are.
+`env` is honored only on a request that also carries credentials (`/ssh/host/:host` with its own HTTP Basic Auth header, or `POST /ssh` with username and password in the body). Credentials filled in from `user.name`/`user.password` do not count. On `/ssh` without credentials and on `/telnet` routes it is ignored and clears env vars kept from an earlier login. A `GET /ssh` or `GET /telnet` page that another site sent (`Sec-Fetch-Site: cross-site` or `same-site`) ignores `env` and leaves the kept env vars as they are.
 
 ### Example with Query Parameters
 

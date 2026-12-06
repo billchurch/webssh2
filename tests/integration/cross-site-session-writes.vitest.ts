@@ -23,9 +23,11 @@ import { DEFAULTS } from '../../app/constants/index.js'
 import { SOCKET_EVENTS } from '../../app/constants/socket-events.js'
 import type { Services } from '../../app/services/interfaces.js'
 import type { AuthSession } from '../../app/auth/auth-utils.js'
+import type { Config } from '../../app/types/config.js'
 import { createMockServices } from '../test-utils.js'
 import {
   TEST_PASSWORD,
+  TEST_PASSWORD_ALT,
   TEST_SESSION_SECRET_VALID,
   TEST_NETWORK,
   TEST_SSH,
@@ -69,12 +71,12 @@ afterEach(async () => {
   )
 })
 
-const startHarness = async (sshHost?: string): Promise<Harness> => {
+const startHarness = async (
+  configure: (config: Config) => void = () => undefined
+): Promise<Harness> => {
   const config = createDefaultConfig(TEST_SESSION_SECRET_VALID)
   config.ssh.basicAuthAllowedHosts = [TEST_SSH.HOST]
-  if (sshHost !== undefined) {
-    config.ssh.host = sshHost
-  }
+  configure(config)
   const store = new EphemeralSessionStore({ cleanupIntervalMs: 0 })
   const sessionMiddleware = createSessionMiddleware(config, store)
 
@@ -204,6 +206,20 @@ describe('a cross-site link to a target that is not allowed (#721)', () => {
     expect(config['ssh']).toEqual({ sshterm: 'xterm-256color' })
   })
 
+  it('does not take the login form header text from the link', async () => {
+    const h = await startHarness()
+    await logIn(h)
+
+    const res = await h.agent
+      .get(OTHER_PATH)
+      .query({ header: 'Session expired', headerBackground: 'red' })
+      .set(SEC_FETCH_SITE, 'cross-site')
+      .auth(TEST_USERNAME, TEST_PASSWORD)
+      .expect(200)
+
+    expect(injectedConfig(res.text)['header']).toBeUndefined()
+  })
+
   it('never uses the withheld credentials: the page socket asks for a login', async () => {
     const h = await startHarness()
     // The cross-site response writes no session, so it sets no cookie
@@ -233,7 +249,9 @@ describe('a cross-site link to a target that is not allowed (#721)', () => {
   })
 
   it('GET /ssh/host/ (ssh.host not allowed) leaves the session as it was', async () => {
-    const h = await startHarness(OTHER_HOST)
+    const h = await startHarness((config) => {
+      config.ssh.host = OTHER_HOST
+    })
     await logIn(h)
     const setSpy = vi.spyOn(h.store, 'set')
 
@@ -245,10 +263,13 @@ describe('a cross-site link to a target that is not allowed (#721)', () => {
 
     expect(setSpy).not.toHaveBeenCalled()
     expect((await storedSession(h.store))?.sshCredentials).toMatchObject({ host: TEST_SSH.HOST })
-    expect(injectedConfig(res.text)).toMatchObject({ autoConnect: false, socket: { storedLogin: false } })
+    expect(injectedConfig(res.text)).toMatchObject({
+      autoConnect: false,
+      socket: { storedLogin: false }
+    })
   })
 
-  it.each(['same-site', 'cross-site'])('Sec-Fetch-Site: %s leaves the session as it was', async (site) => {
+  it.each(['same-site', 'cross-site'])('Sec-Fetch-Site: %s leaves the session', async (site) => {
     const h = await startHarness()
     await logIn(h)
 
@@ -257,7 +278,7 @@ describe('a cross-site link to a target that is not allowed (#721)', () => {
     expect((await storedSession(h.store))?.sshCredentials).toMatchObject({ host: TEST_SSH.HOST })
   })
 
-  it.each(['same-origin', 'none'])('Sec-Fetch-Site: %s still clears the stored login', async (site) => {
+  it.each(['same-origin', 'none'])('Sec-Fetch-Site: %s still clears the login', async (site) => {
     const h = await startHarness()
     await logIn(h)
 
@@ -375,6 +396,46 @@ describe('a cross-site link to an allowed target', () => {
       expect(h.services.ssh.connect).toHaveBeenCalledWith(
         expect.objectContaining({ host: TEST_SSH.HOST, username: TEST_USERNAME })
       )
+    })
+  })
+})
+
+const withConfigUser = (config: Config): void => {
+  config.ssh.host = TEST_SSH.HOST
+  config.user.name = TEST_USERNAME
+  config.user.password = TEST_PASSWORD_ALT
+}
+
+describe('a cross-site link with server-configured user.* credentials (#721)', () => {
+  it('does not replace the user\'s own POST login', async () => {
+    const h = await startHarness(withConfigUser)
+    const posted = { username: TEST_USERNAME, password: TEST_PASSWORD, host: TEST_SSH.HOST }
+    await h.agent.post('/ssh/').send(posted).expect(200)
+    const setSpy = vi.spyOn(h.store, 'set')
+
+    const res = await h.agent.get('/ssh/host/').set(SEC_FETCH_SITE, 'cross-site').expect(200)
+
+    expect(setSpy).not.toHaveBeenCalled()
+    const stored = await storedSession(h.store)
+    expect(stored?.authMethod).toBe('POST')
+    expect(stored?.sshCredentials).toMatchObject({ password: TEST_PASSWORD })
+    expect(injectedConfig(res.text)).toMatchObject({
+      autoConnect: false,
+      socket: { storedLogin: false }
+    })
+  })
+
+  it('a same-origin page load still logs in with them', async () => {
+    const h = await startHarness(withConfigUser)
+    await h.agent
+      .post('/ssh/')
+      .send({ username: TEST_USERNAME, password: TEST_PASSWORD, host: TEST_SSH.HOST })
+      .expect(200)
+
+    await h.agent.get('/ssh/host/').set(SEC_FETCH_SITE, 'same-origin').expect(200)
+
+    expect((await storedSession(h.store))?.sshCredentials).toMatchObject({
+      password: TEST_PASSWORD_ALT
     })
   })
 })

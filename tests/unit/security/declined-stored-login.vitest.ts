@@ -88,9 +88,8 @@ describe('UnifiedAuthPipeline with a declined stored login', () => {
   })
 
   it('asks the client for credentials, withholding nothing it logs as a policy block', () => {
-    const pipeline = new UnifiedAuthPipeline({ session: loggedInSession() } as never, config, 'ssh', {
-      declineStoredLogin: true
-    })
+    const req = { session: loggedInSession() } as never
+    const pipeline = new UnifiedAuthPipeline(req, config, 'ssh', { declineStoredLogin: true })
     expect(pipeline.isAuthenticated()).toBe(false)
     expect(pipeline.getCredentials()).toBeNull()
     expect(pipeline.requiresAuthRequest()).toBe(true)

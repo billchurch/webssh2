@@ -172,10 +172,13 @@ async function serveLoginForTarget(
   }
 
   // No credentials kept: env is ignored, and cleared unless the session
-  // was left as it was (#586, #721)
-  const { headerOverride } = processAuthParameters(routeRequest.query, req.session, {
-    keepSessionEnv: sessionKept
-  })
+  // was left as it was (#586, #721). Another site's link does not pick the
+  // header text of the gateway's login form either.
+  const { headerOverride } = processAuthParameters(
+    sessionKept ? {} : routeRequest.query,
+    req.session,
+    { keepSessionEnv: sessionKept }
+  )
   await serveSshClient(req, res, connectionResult.value, {
     hostOverride,
     autoConnect: false,

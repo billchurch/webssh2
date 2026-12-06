@@ -81,6 +81,25 @@ function seedWithCredentials(agent: Agent, env: string): ReturnType<Agent['get']
     .auth(TEST_USERNAME, TEST_PASSWORD)
 }
 
+describe('a GET another site sent leaves env vars as they are (#721)', () => {
+  it.each(['/ssh/', '/telnet/', '/telnet/host/localhost'])('%s', async (path) => {
+    const agent = request.agent(buildApp())
+    expect(await storedEnv(seedWithCredentials(agent, 'LANG:C'))).toEqual({ LANG: 'C' })
+
+    const env = await storedEnv(
+      agent.get(path).query({ env: ATTACK_ENV }).set('Sec-Fetch-Site', 'cross-site')
+    )
+    expect(env).toEqual({ LANG: 'C' })
+  })
+
+  it.each(['/ssh/', '/telnet/'])('%s from a gateway page still clears them', async (path) => {
+    const agent = request.agent(buildApp())
+    await storedEnv(seedWithCredentials(agent, 'LANG:C'))
+
+    expect(await storedEnv(agent.get(path).set('Sec-Fetch-Site', 'same-origin'))).toBeNull()
+  })
+})
+
 describe('env vars require credentials on the same request (#586)', () => {
   describe('unauthenticated routes do not store env', () => {
     it.each([
