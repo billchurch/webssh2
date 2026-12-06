@@ -1,7 +1,10 @@
 // app/security/same-origin-request.ts
 // Pure decision: may a state-changing GET (the logout routes
 // /ssh/clear-credentials, /ssh/force-reconnect and /ssh/reauth) run for
-// this request?
+// this request? The page routes GET /ssh/host/:host, /ssh/host/ and /ssh/
+// use the same rule to decide whether they may clear the session's login,
+// its recorded failure or its env vars; they serve their page either way
+// (#721).
 //
 // Each route ends the session's login, and /ssh/clear-credentials also
 // answers with `Clear-Site-Data: "cookies"`, which makes the browser delete

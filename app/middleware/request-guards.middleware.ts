@@ -1,7 +1,8 @@
 // app/middleware/request-guards.middleware.ts
 // Express adapters for two request checks on GET routes:
 // - the URL credential check of the page routes (app/security/url-credentials.ts)
-// - the same-origin check of the logout route (app/security/same-origin-request.ts)
+// - the same-origin check of the logout routes, and of the page routes'
+//   session writes (app/security/same-origin-request.ts)
 
 import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import { HTTP } from '../constants/index.js'
