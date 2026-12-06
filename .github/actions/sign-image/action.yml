@@ -2,8 +2,9 @@ name: Sign and attest an image index
 description: >-
   Resolves the index digest a tag points at, attests its SLSA build
   provenance (pushed to the registry and GitHub) and signs it with cosign
-  keyless. The calling job needs id-token: write, attestations: write and
-  packages: write, and must be logged in to the registry (ADR 0014).
+  keyless. The calling job needs id-token: write and attestations: write
+  (and packages: write when the image is on ghcr.io), and must be logged in
+  to the registry (ADR 0014).
 
 inputs:
   image:

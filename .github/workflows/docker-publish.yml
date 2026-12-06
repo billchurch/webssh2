@@ -480,9 +480,12 @@ jobs:
             echo "Verified ${NAME}: $plats"
           done
 
-      # The index mirror-quay copies to quay.io.
+      # The index mirror-quay copies to quay.io. continue-on-error: this step
+      # must never fail the Docker Hub and ghcr publish; mirror-quay fails on
+      # an empty digest instead.
       - name: Record the ghcr index digest
         id: ghcr_digest
+        continue-on-error: true
         env:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -618,8 +621,9 @@ jobs:
 
   # Mirror the ghcr index to quay.io by digest (same digest, tags and
   # signatures). It runs after merge, so a quay failure never fails or delays
-  # the Docker Hub and ghcr publish: re-run this job alone. It refuses to copy
-  # when ghcr's tag has moved since merge; start a new publish run then.
+  # the Docker Hub and ghcr publish. To retry, re-run this job, or dispatch a
+  # new run of this workflow (which mirrors that run's index). A re-run
+  # refuses to copy when ghcr's tag has moved since merge.
   # QUAY_USERNAME / QUAY_TOKEN are secrets of the `release` environment (a
   # robot account with Write on the quay repository only); without them it
   # warns and skips. Tags are computed here, not passed from prepare: they
@@ -645,6 +649,7 @@ jobs:
           QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
           QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "$QUAY_USERNAME" ] || [ -z "$QUAY_TOKEN" ]; then
             echo '::warning::QUAY_USERNAME or QUAY_TOKEN is not set; skipping the quay.io mirror'
             echo "present=false" >> "$GITHUB_OUTPUT"

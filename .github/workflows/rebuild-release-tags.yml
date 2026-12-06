@@ -363,8 +363,9 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    # A bare digest holds no secret value, so it survives the cross-job
-    # output scrubbing that empties anything containing the owner.
+    # For mirror-quay. A bare digest and the semver strings hold no secret
+    # value, so they survive the cross-job output scrubbing that empties
+    # anything containing the owner.
     outputs:
       ghcr_digest: ${{ steps.ghcr_digest.outputs.digest }}
       semver_full: ${{ steps.semver.outputs.full }}
@@ -444,9 +445,12 @@ jobs:
             case "$plats" in *linux/arm64*) ;; *) echo "::error::${NAME} missing arm64"; exit 1;; esac
           done
 
-      # The index mirror-quay copies to quay.io.
+      # The index mirror-quay copies to quay.io. continue-on-error: this step
+      # must never fail the Docker Hub and ghcr publish; mirror-quay fails on
+      # an empty digest instead.
       - name: Record the ghcr index digest
         id: ghcr_digest
+        continue-on-error: true
         if: env.SIMULATE != 'true'
         env:
           SEMVER_FULL: ${{ steps.semver.outputs.full }}
@@ -524,9 +528,9 @@ jobs:
           echo "  billchurch/webssh2:${SEMVER_FULL} / ${SEMVER_MINOR} / ${SEMVER_MAJOR} (+ ghcr)"
 
   # Mirror the rebuilt ghcr index to quay.io by digest, after rebuild-merge, so
-  # a quay failure never fails or delays the Docker Hub and ghcr publish:
-  # re-run this job alone. It refuses to copy when ghcr's tag has moved since
-  # rebuild-merge. QUAY_USERNAME / QUAY_TOKEN are secrets of the `release`
+  # a quay failure never fails or delays the Docker Hub and ghcr publish. To
+  # retry, re-run this job, or dispatch a new run. A re-run refuses to copy
+  # when ghcr's tag has moved since rebuild-merge. QUAY_USERNAME / QUAY_TOKEN are secrets of the `release`
   # environment; without them it warns and skips.
   mirror-quay:
     runs-on: ubuntu-24.04
@@ -550,6 +554,7 @@ jobs:
           QUAY_USERNAME: ${{ secrets.QUAY_USERNAME }}
           QUAY_TOKEN: ${{ secrets.QUAY_TOKEN }}
         run: |
+          set -euo pipefail
           if [ -z "$QUAY_USERNAME" ] || [ -z "$QUAY_TOKEN" ]; then
             echo '::warning::QUAY_USERNAME or QUAY_TOKEN is not set; skipping the quay.io mirror'
             echo "present=false" >> "$GITHUB_OUTPUT"

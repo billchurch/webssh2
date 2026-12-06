@@ -46,7 +46,7 @@ runs:
         current=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${SOURCE_TAG}" \
           --format '{{.Manifest.Digest}}')
         if [ "$current" != "$SOURCE_DIGEST" ]; then
-          echo "::error::${SOURCE_IMAGE}:${SOURCE_TAG} is now ${current}, not ${SOURCE_DIGEST}; start a new publish run instead of re-running this one"
+          echo "::error::${SOURCE_IMAGE}:${SOURCE_TAG} is now ${current}, not ${SOURCE_DIGEST}; dispatch a new publish run instead of re-running this one"
           exit 1
         fi
 
