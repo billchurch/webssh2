@@ -27,7 +27,7 @@ runs:
       run: |
         set -euo pipefail
         if [[ ! "$QUAY_ROBOT" =~ ^[a-z0-9][a-z0-9._-]{1,254}\+[a-z][a-z0-9_]{1,254}$ ]]; then
-          echo "::error::bad quay robot name '${QUAY_ROBOT}' (expected org+name)"
+          echo "::error::the QUAY_ROBOT variable is not a quay robot name (expected org+name)"
           exit 1
         fi
         if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
@@ -36,20 +36,24 @@ runs:
         fi
 
         # Quay checks the token's aud against the binding's audiences, which
-        # default to ["quay"]; a binding without audiences checks none.
+        # default to ["quay"] (quay/quay endpoints/api/robot.py); a legacy
+        # binding without audiences checks none
+        # (util/security/federated_robot_auth.py).
         oidc=$(printf 'header = "Authorization: bearer %s"\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-          | curl -sSf --proto '=https' -K - "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=quay" \
+          | curl -q -sSf --proto '=https' --max-time 30 -K - "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=quay" \
           | jq -r '.value // empty') || true
-        if [ -z "$oidc" ]; then
+        # A JWT is base64url segments; anything else must not reach the curl
+        # config, the mask or GITHUB_OUTPUT.
+        if [[ ! "$oidc" =~ ^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]; then
           echo "::error::GitHub returned no OIDC token"
           exit 1
         fi
         echo "::add-mask::${oidc}"
 
         token=$(printf 'user = "%s:%s"\n' "$QUAY_ROBOT" "$oidc" \
-          | curl -sSf --proto '=https' -K - https://quay.io/oauth2/federation/robot/token \
+          | curl -q -sSf --proto '=https' --max-time 30 -K - https://quay.io/oauth2/federation/robot/token \
           | jq -r '.token // empty') || true
-        if [ -z "$token" ]; then
+        if [[ ! "$token" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; then
           echo "::error::quay.io returned no robot token for ${QUAY_ROBOT}; check the robot's federation (issuer https://token.actions.githubusercontent.com, subject of this job)"
           exit 1
         fi

@@ -641,6 +641,8 @@ jobs:
     # rebuild chain (ADR 0009, which needs a successful docker-publish) would
     # depend on quay. The last step warns when it fails.
     continue-on-error: true
+    # A hung registry call must not hold the run open.
+    timeout-minutes: 30
     # packages: read pulls from ghcr. id-token logs in to quay.io (OIDC
     # federation, no stored quay secret) and, with attestations, signs and
     # attests the quay copy (ADR 0014).
