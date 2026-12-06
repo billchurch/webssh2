@@ -115,3 +115,17 @@ export function createSameOriginGuard(
     res.status(HTTP.FORBIDDEN).json({ error: HTTP.FORBIDDEN_MESSAGE })
   }
 }
+
+/**
+ * May this GET change the session's auth state? The same rule as the
+ * logout routes (createSameOriginGuard): yes for the gateway's own pages, a
+ * URL the user opened, and clients that send no Fetch Metadata; no when
+ * the browser says another site sent it. The page routes still answer such
+ * a request; they only leave the session as it is (#721).
+ */
+export function maySessionAuthChange(req: Request): boolean {
+  return evaluateSameOriginRequest({
+    secFetchSite: headerString(req.headers['sec-fetch-site']),
+    origin: headerString(req.headers.origin)
+  }).ok
+}

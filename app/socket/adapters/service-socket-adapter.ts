@@ -66,6 +66,20 @@ type ClientDetails = {
   sourcePort: NullableNumber
 }
 
+/**
+ * The page asked, in the handshake's `auth` payload (`storedLogin: false`),
+ * that this socket not use the session's stored login. Only a page the
+ * gateway served after a cross-site request that left the session as it
+ * was asks this (#721). Declining can only take away a login, never add
+ * one, so the payload is trusted for it.
+ */
+export function pageDeclinesStoredLogin(auth: unknown): boolean {
+  if (typeof auth !== 'object' || auth === null) {
+    return false
+  }
+  return Object.hasOwn(auth, 'storedLogin') && (auth as { storedLogin?: unknown }).storedLogin === false
+}
+
 export class ServiceSocketAdapter {
   private readonly authPipeline: UnifiedAuthPipeline
   private readonly context: AdapterContext
@@ -82,7 +96,9 @@ export class ServiceSocketAdapter {
     private readonly services: Services,
     private readonly protocol: ProtocolType = 'ssh'
   ) {
-    this.authPipeline = new UnifiedAuthPipeline(socket.request, config, protocol)
+    this.authPipeline = new UnifiedAuthPipeline(socket.request, config, protocol, {
+      declineStoredLogin: pageDeclinesStoredLogin(socket.handshake.auth)
+    })
 
     const state = createAdapterSharedState()
     const clientDetails = extractClientDetails(socket, config)

@@ -72,6 +72,11 @@ export interface WebSocketConfig {
   allowedHosts?: string[]
   /** Per-session handshake token, sent back in the Socket.IO auth payload */
   token?: string
+  /**
+   * false when the page was served without the session's stored login;
+   * sent back in the auth payload so the socket asks for credentials
+   */
+  storedLogin?: false
 }
 
 export interface SSHConfigInput {

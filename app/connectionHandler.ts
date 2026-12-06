@@ -50,6 +50,7 @@ function buildSocketConfig(
   isTelnet: boolean,
   cfg: Config,
   socketToken: string | undefined,
+  declineStoredLogin = false,
 ): Record<string, unknown> {
   const socketPath = isTelnet ? TELNET_DEFAULTS.IO_PATH : DEFAULTS.IO_PATH
   const socketFragment: Record<string, unknown> = {
@@ -59,6 +60,10 @@ function buildSocketConfig(
   if (socketToken !== undefined) {
     // Sent back in the Socket.IO auth payload (app/security/socket-token.ts)
     socketFragment['token'] = socketToken
+  }
+  if (declineStoredLogin) {
+    // Sent back in the auth payload too: the socket then asks for credentials
+    socketFragment['storedLogin'] = false
   }
   const transport = cfg.options.transport
   if (Array.isArray(transport) && transport.length > 0) {
@@ -250,6 +255,11 @@ interface ConnectionOptions {
    * this page only and is never stored in the session (ADR 0007)
    */
   headerOverride?: HeaderOverride | undefined
+  /**
+   * true: the page neither shows the session's stored login nor connects
+   * with it; its socket asks the server not to use it (#721)
+   */
+  declineStoredLogin?: true
 }
 
 export function buildTempConfig(
@@ -259,11 +269,13 @@ export function buildTempConfig(
   socketToken?: string,
 ): Partial<Config> {
   const isTelnet = opts?.protocol === 'telnet'
+  const declineStoredLogin = opts?.declineStoredLogin === true
   const tempConfig: Record<string, unknown> = buildSocketConfig(
     req as Request,
     isTelnet,
     cfg,
     socketToken,
+    declineStoredLogin,
   )
   if (opts?.autoConnect === false) {
     tempConfig['autoConnect'] = false
@@ -273,7 +285,7 @@ export function buildTempConfig(
   Object.assign(tempConfig, buildTermConfig(cfg, isTelnet))
   // Session credentials are SSH-only: a telnet page never auto-connects
   // with them, nor takes the stored SSH target
-  if (!isTelnet) {
+  if (!isTelnet && !declineStoredLogin) {
     Object.assign(tempConfig, buildSshCredentials(req.session, req, cfg))
   }
   Object.assign(tempConfig, buildHeaderConfig(cfg, opts?.headerOverride))

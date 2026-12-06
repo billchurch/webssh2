@@ -6,10 +6,16 @@ import basicAuth from 'basic-auth'
 import handleConnection from '../connectionHandler.js'
 import { createNamespacedDebug, logCspViolation } from '../logger.js'
 import { createAuthMiddleware, createPostOriginGuards } from '../middleware/index.js'
+import {
+  BASIC_AUTH_WITHHELD,
+  WITHHELD_SESSION_CLEARED,
+  WITHHELD_SESSION_KEPT
+} from '../middleware/auth.middleware.js'
 import { storeLoginInSession } from '../middleware/session-rotation.js'
 import {
   createSameOriginGuard,
-  createUrlCredentialGuard
+  createUrlCredentialGuard,
+  maySessionAuthChange
 } from '../middleware/request-guards.middleware.js'
 import {
   processAuthParameters,
@@ -98,6 +104,8 @@ interface ServeClientOptions {
   readonly autoConnect?: false
   /** This request's header override (never stored, ADR 0007) */
   readonly headerOverride?: HeaderOverride | undefined
+  /** true: the page neither shows nor connects with the session's stored login */
+  readonly declineStoredLogin?: true
 }
 
 /**
@@ -110,7 +118,7 @@ async function serveSshClient(
   target: SshTarget,
   options: ServeClientOptions
 ): Promise<void> {
-  const { hostOverride, autoConnect, headerOverride } = options
+  const { hostOverride, autoConnect, headerOverride, declineStoredLogin } = options
   // 'host-locked' means the host/port are fixed from the URL and cannot be changed
   const isHostLocked = hostOverride !== undefined && hostOverride !== ''
   const connectionOptions = isHostLocked
@@ -127,23 +135,29 @@ async function serveSshClient(
         headerOverride
       }
 
-  await handleConnection(
-    req,
-    res,
-    autoConnect === undefined ? connectionOptions : { ...connectionOptions, autoConnect }
-  )
+  await handleConnection(req, res, {
+    ...connectionOptions,
+    ...(autoConnect === undefined ? {} : { autoConnect }),
+    ...(declineStoredLogin === undefined ? {} : { declineStoredLogin })
+  })
 }
 
 /**
  * Serve the page without credentials, so it opens the login form with the
  * host prefilled. Used when the auth middleware withheld the request's Basic
- * Auth credentials because the target is not allowed for them.
+ * Auth credentials: the target is not allowed for them, or (cross-site) a
+ * failed login is still recorded.
+ *
+ * After a cross-site request the session is left as it was, so it may still
+ * hold a login for another target: the page neither shows that login nor
+ * lets its socket connect with it (#721).
  */
 async function serveLoginForTarget(
   req: ExpressRequest,
   res: Response,
   config: Config,
-  hostOverride: string | undefined
+  hostOverride: string | undefined,
+  sessionKept: boolean
 ): Promise<void> {
   const routeRequest = extractRouteRequest(req)
   const connectionResult = parseGetRouteTarget(
@@ -160,12 +174,16 @@ async function serveLoginForTarget(
     return
   }
 
-  // No credentials kept: env is ignored and cleared (#586)
-  const { headerOverride } = processAuthParameters(routeRequest.query, req.session)
+  // No credentials kept: env is ignored, and cleared unless the session
+  // was left as it was (#586, #721)
+  const { headerOverride } = processAuthParameters(routeRequest.query, req.session, {
+    keepSessionEnv: sessionKept
+  })
   await serveSshClient(req, res, connectionResult.value, {
     hostOverride,
     autoConnect: false,
-    headerOverride
+    headerOverride,
+    ...(sessionKept ? { declineStoredLogin: true } : {})
   })
 }
 
@@ -182,9 +200,10 @@ async function handleSshGetRoute(
 ): Promise<void> {
   const expressReq = req as unknown as ExpressRequest
   // Set by the auth middleware when it did not store this request's Basic
-  // Auth credentials because the target is not allowed for them
-  if (res.locals['webssh2BasicAuthWithheld'] === true) {
-    await serveLoginForTarget(expressReq, res, config, hostOverride)
+  // Auth credentials
+  const withheld: unknown = res.locals[BASIC_AUTH_WITHHELD]
+  if (withheld === WITHHELD_SESSION_CLEARED || withheld === WITHHELD_SESSION_KEPT) {
+    await serveLoginForTarget(expressReq, res, config, hostOverride, withheld === WITHHELD_SESSION_KEPT)
     return
   }
   const routeRequest = extractRouteRequest(expressReq)
@@ -443,8 +462,11 @@ export function createRoutesV2(config: Config): Router {
     const expressReq = req as unknown as ExpressRequest
     debug('GET / - Root route accessed')
 
-    // No credentials on this request: env is ignored and cleared (#586)
-    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session)
+    // No credentials on this request: env is ignored, and cleared (#586)
+    // unless another site sent the request (#721)
+    const { headerOverride } = processAuthParameters(expressReq.query, expressReq.session, {
+      keepSessionEnv: !maySessionAuthChange(req)
+    })
     await handleConnection(expressReq, res, { headerOverride })
   }))
 
