@@ -838,12 +838,18 @@ jobs:
             }
           ')
           if ! grep -qF -- "$QUAY_MARKER" <<<"$NEW_BODY"; then
-            # No Docker section to insert into: append the block on its own.
+            # Nowhere to insert: append the block on its own. Add the Docker
+            # Images heading only when the notes have no Docker section; a
+            # hand-edited section without "**Image Digest:**" keeps its own.
+            HEADING=""
+            if ! grep -qF -- "$DOCKER_MARKER" <<<"$CURRENT_BODY"; then
+              HEADING="## 🐳 Docker Images
+
+          "
+            fi
             NEW_BODY="${CURRENT_BODY}
 
-          ## 🐳 Docker Images
-
-          ${QUAY_BLOCK}
+          ${HEADING}${QUAY_BLOCK}
           **Links:**
           ${QUAY_LINK}
 
