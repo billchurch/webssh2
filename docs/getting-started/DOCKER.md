@@ -27,7 +27,7 @@ Images are published to GitHub Container Registry, Docker Hub and Quay.io; the e
 
 | Tag | Source | Notes |
 |-----|--------|-------|
-| `latest` | Latest git release (`webssh2-server-vX.Y.Z`) | Promoted after automated release pipeline succeeds |
+| `latest` | Newest stable release (`webssh2-server-vX.Y.Z`) | Promoted after automated release pipeline succeeds; a backport or prerelease doesn't move it |
 | `main` | Current `main` branch | Best for testing upcoming changes; may change frequently |
 | `X.Y.Z` / `X.Y` / `X` | Release `webssh2-server-vX.Y.Z` | Choose exactness: patch (`X.Y.Z`), minor (`X.Y`), or major (`X`) |
 | `sha-<short>` | Specific commit (e.g. `sha-14ab49f`) | Rollback to a commit; a rebuild moves it, so pin the digest for reproducibility |

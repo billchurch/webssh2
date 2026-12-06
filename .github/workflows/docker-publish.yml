@@ -176,16 +176,37 @@ jobs:
           echo "tag=${newest}" >> "$GITHUB_OUTPUT"
           echo "Newest release: ${newest:-none}"
 
-      # A dispatch moves `latest` only when asked explicitly, and only for the
-      # newest published release: anything else fails before a build.
-      - name: Decide whether a dispatch may move latest
+      # `latest` moves only for the newest published release. A release event
+      # moves it when its tag is the release flagged Latest; a backport, an
+      # older line or a prerelease leaves it alone. A failed or empty lookup
+      # fails closed with a warning (the image still builds). A dispatch moves
+      # it only when asked explicitly, and only for the newest release:
+      # anything else fails before a build. Push events never move it.
+      - name: Decide whether to move latest
         id: latest
         env:
           PUBLISH_LATEST: ${{ inputs.publish_latest || 'false' }}
           EFFECTIVE_REF_NAME: ${{ steps.ctx.outputs.effective_ref_name }}
           NEWEST: ${{ steps.newest.outputs.tag }}
+          NEWEST_OUTCOME: ${{ steps.newest.outcome }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            publish=false
+            if [ -z "$NEWEST" ]; then
+              reason="no release is flagged Latest"
+              if [ "$NEWEST_OUTCOME" != "success" ]; then
+                reason="the newest-release lookup failed"
+              fi
+              echo "::warning::${reason}, so latest was not moved. If ${EFFECTIVE_REF_NAME} is the newest release, re-run docker-publish with workflow_dispatch: release_tag=${EFFECTIVE_REF_NAME}, publish_latest=true"
+            elif [ "$EFFECTIVE_REF_NAME" = "$NEWEST" ]; then
+              publish=true
+            else
+              echo "::notice::${EFFECTIVE_REF_NAME} is not the newest release (${NEWEST}); latest was not moved"
+            fi
+            echo "publish_latest=${publish}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] || [ "$PUBLISH_LATEST" != "true" ]; then
             echo "publish_latest=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -200,28 +221,20 @@ jobs:
           fi
           echo "publish_latest=true" >> "$GITHUB_OUTPUT"
 
-      # The Docker Hub overview follows the newest release only: a published
-      # release that is not the one flagged Latest (a backport, an older line,
-      # a prerelease) must not overwrite it with that tag's older text. A
-      # dispatch syncs only when it moved latest, which already required the
-      # newest release.
+      # The Docker Hub overview follows the newest release only, so it syncs
+      # exactly when `latest` moves: a release event for the release flagged
+      # Latest, or a dispatch that moved latest (which required the newest
+      # release). A backport, an older line or a prerelease must not overwrite
+      # it with that tag's older text.
       - name: Decide whether to sync the Docker Hub description
         id: hub_description
         env:
           PUBLISH_LATEST: ${{ steps.latest.outputs.publish_latest }}
-          EFFECTIVE_REF_NAME: ${{ steps.ctx.outputs.effective_ref_name }}
-          NEWEST: ${{ steps.newest.outputs.tag }}
         run: |
           set -euo pipefail
           sync=false
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$PUBLISH_LATEST" = "true" ]; then
+          if [ "$PUBLISH_LATEST" = "true" ]; then
             sync=true
-          elif [ "$GITHUB_EVENT_NAME" = "release" ]; then
-            if [ -n "$NEWEST" ] && [ "$EFFECTIVE_REF_NAME" = "$NEWEST" ]; then
-              sync=true
-            else
-              echo "::notice::${EFFECTIVE_REF_NAME} is not the newest release (${NEWEST:-none}); the Docker Hub description is left as it is"
-            fi
           fi
           echo "sync=${sync}" >> "$GITHUB_OUTPUT"
 
@@ -287,8 +300,7 @@ jobs:
             docker.io/billchurch/webssh2
             ghcr.io/billchurch/webssh2
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.action == 'published' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.publish_latest == 'true' }}
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.publish_latest == 'true' }}
             type=raw,value=main,enable=${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'release' && github.event.action == 'published') }}
             type=raw,value=${{ needs.prepare.outputs.semver_full }},priority=900,enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
@@ -445,8 +457,7 @@ jobs:
             docker.io/billchurch/webssh2
             ghcr.io/billchurch/webssh2
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.action == 'published' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.publish_latest == 'true' }}
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.publish_latest == 'true' }}
             type=raw,value=main,enable=${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'release' && github.event.action == 'published') }}
             type=raw,value=${{ needs.prepare.outputs.semver_full }},priority=900,enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
@@ -573,7 +584,7 @@ jobs:
 
   # Sync the Docker Hub overview from docs/DOCKERHUB.md, only for the newest
   # release: prepare's hub_description step sets sync_hub_description from
-  # the same isLatest lookup as the publish_latest guard. A published release
+  # the publish_latest decision, itself from the isLatest lookup. A published release
   # qualifies only if it is the one flagged Latest (not a backport, an older
   # line or a prerelease); a dispatch only if it moved `latest`.
   # Uses its own token (DOCKERHUB_DESCRIPTION_TOKEN, `release` environment);
@@ -699,8 +710,7 @@ jobs:
         with:
           images: ${{ env.QUAY_IMAGE }}
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && github.event.action == 'published' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && needs.prepare.outputs.publish_latest == 'true' }}
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.publish_latest == 'true' }}
             type=raw,value=main,enable=${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'release' && github.event.action == 'published') }}
             type=raw,value=${{ needs.prepare.outputs.semver_full }},priority=900,enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
