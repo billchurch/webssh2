@@ -96,11 +96,15 @@ export class ServiceSocketAdapter {
     private readonly services: Services,
     private readonly protocol: ProtocolType = 'ssh'
   ) {
+    // Read like extractClientDetails: a test double may have no handshake
+    const handshake = (socket as unknown as { handshake?: { auth?: unknown } }).handshake
+    const declineStoredLogin = pageDeclinesStoredLogin(handshake?.auth)
     this.authPipeline = new UnifiedAuthPipeline(socket.request, config, protocol, {
-      declineStoredLogin: pageDeclinesStoredLogin(socket.handshake.auth)
+      declineStoredLogin
     })
 
     const state = createAdapterSharedState()
+    state.storedLoginDeclined = declineStoredLogin
     const clientDetails = extractClientDetails(socket, config)
     state.clientIp = clientDetails.ip
     state.clientPort = clientDetails.port

@@ -34,6 +34,11 @@ export interface AdapterSharedState {
   /** What credential replay may send; bound to one connection */
   replayCredential: ReplayCredential | null
   originalAuthMethod: AuthMethod | null
+  /**
+   * The page declined the session's stored login, so this socket's logins
+   * take none of the session's env vars either (#721)
+   */
+  storedLoginDeclined: boolean
   initialTermSettings: { term?: string; rows?: number; cols?: number }
   clientIp: string | null
   clientPort: number | null
@@ -70,6 +75,7 @@ export function createAdapterSharedState(): AdapterSharedState {
     outputBudget: null,
     replayCredential: null,
     originalAuthMethod: null,
+    storedLoginDeclined: false,
     initialTermSettings: {},
     clientIp: null,
     clientPort: null,

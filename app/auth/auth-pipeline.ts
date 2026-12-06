@@ -32,11 +32,10 @@ type SessionRequest = IncomingMessage & { session?: unknown }
 export class UnifiedAuthPipeline {
   private readonly resolution: AuthResolution
   private manual: ManualAuthProvider | null = null
-  private readonly storedLoginDeclined: boolean
 
   /**
    * @param options.declineStoredLogin - the page asked this socket not to
-   *   use the session's stored login or env vars (#721)
+   *   use the session's stored login (#721)
    */
   constructor(
     req: SessionRequest,
@@ -44,8 +43,7 @@ export class UnifiedAuthPipeline {
     protocol: ProtocolType = 'ssh',
     options: { readonly declineStoredLogin?: boolean } = {}
   ) {
-    this.storedLoginDeclined = options.declineStoredLogin === true
-    this.resolution = this.storedLoginDeclined
+    this.resolution = options.declineStoredLogin === true
       ? declinedAuth()
       : resolveAuth(readAuthState(req.session, config), config, protocol)
     if (this.resolution.method === 'manual') {
@@ -56,14 +54,6 @@ export class UnifiedAuthPipeline {
     } else {
       debug('Using stored %s login', this.resolution.method)
     }
-  }
-
-  /**
-   * True when the session's env vars apply to this socket's logins: not on
-   * a socket whose page declined the session's stored login (#721)
-   */
-  usesSessionEnv(): boolean {
-    return !this.storedLoginDeclined
   }
 
   /**

@@ -109,7 +109,7 @@ export function buildTerminalDefaults(
 } {
   const req = context.socket.request as { session?: { envVars?: Record<string, string> } }
   // A page that declined the session's stored login takes none of its env (#721)
-  const sessionEnv = context.authPipeline.usesSessionEnv() ? req.session?.envVars : undefined
+  const sessionEnv = context.state.storedLoginDeclined ? undefined : req.session?.envVars
   const envVars = applyEnvAllowlist(sessionEnv ?? {}, context.config.ssh.envAllowlist)
   const { initialTermSettings } = context.state
   // Operator default (config.ssh.term) sits between session settings and the

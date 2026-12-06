@@ -51,7 +51,7 @@ const contextFor = (session: AuthSession, declineStoredLogin: boolean): AdapterC
     config,
     services: createMockServices() as Services,
     authPipeline: new UnifiedAuthPipeline(req as never, config, 'ssh', { declineStoredLogin }),
-    state: createAdapterSharedState(),
+    state: { ...createAdapterSharedState(), storedLoginDeclined: declineStoredLogin },
     protocol: 'ssh',
     debug: vi.fn(),
     logger: createStructuredLoggerStub()
@@ -85,7 +85,6 @@ describe('UnifiedAuthPipeline with a declined stored login', () => {
   it('uses the stored login when the page did not decline it', () => {
     const pipeline = new UnifiedAuthPipeline({ session: loggedInSession() } as never, config)
     expect(pipeline.isAuthenticated()).toBe(true)
-    expect(pipeline.usesSessionEnv()).toBe(true)
   })
 
   it('asks the client for credentials, withholding nothing it logs as a policy block', () => {
@@ -96,7 +95,6 @@ describe('UnifiedAuthPipeline with a declined stored login', () => {
     expect(pipeline.getCredentials()).toBeNull()
     expect(pipeline.requiresAuthRequest()).toBe(true)
     expect(pipeline.getWithheldCredentialSource()).toBeNull()
-    expect(pipeline.usesSessionEnv()).toBe(false)
   })
 })
 
