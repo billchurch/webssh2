@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.4.2](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.4.1...webssh2-server-v6.4.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **security:** cross-site page loads no longer log users out or clear a login failure ([#723](https://github.com/billchurch/webssh2/issues/723)) ([a1a0cad](https://github.com/billchurch/webssh2/commit/a1a0cad722d9f69ead8178b3f1f7fd64859b2133))
+* **security:** refuse cross-site GET /ssh/reauth and /ssh/force-reconnect ([#719](https://github.com/billchurch/webssh2/issues/719)) ([eb30b4f](https://github.com/billchurch/webssh2/commit/eb30b4fe826498bf988727cdf87397ad08fd6530))
+
 ## [6.4.1](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.4.0...webssh2-server-v6.4.1) (2026-12-05)
 
 
