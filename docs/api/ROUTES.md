@@ -146,6 +146,7 @@ const response = await fetch('/ssh', {
 - **Use Case:** When credentials are stuck or you need to force re-authentication
 - **Behavior:** Clears the session's auth state (the stored credentials, the auth method flags `usedBasicAuth` and `authMethod`, a recorded login failure `authFailed`, and the stored target `sshHost`/`sshPort`/`sshterm`) the session environment variables, and the markers that keep a logged-in session in the session store's established pool (`sshLoginVerified`, `sshLoginClient`), then redirects to `/ssh`. Env vars from one Basic Auth login don't carry over to the next user of the session, and the logged-out session counts as provisional again. Other session data is kept.
 - **Response:** 302 Redirect to `/ssh`
+- **Who may call it:** the same requests as `/ssh/clear-credentials`; another site's request gets `403 {"error":"Forbidden"}` and clears nothing.
 
 ### `/ssh/clear-credentials` - Clear Credentials Only
 
@@ -164,6 +165,7 @@ const response = await fetch('/ssh', {
 - **Purpose:** Clears credentials and returns 401 Unauthorized
 - **Behavior:** Drops the stored login; a recorded SSH login failure stays, so a cached Basic Auth header can't bring the credentials back. A request without a session stores none.
 - **Response:** 401 Unauthorized with body: `"Authentication required"`
+- **Who may call it:** the same requests as `/ssh/clear-credentials`; another site's request gets `403 {"error":"Forbidden"}` and clears nothing.
 
 ## Query Parameters
 

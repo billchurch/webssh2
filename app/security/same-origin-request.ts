@@ -1,13 +1,14 @@
 // app/security/same-origin-request.ts
-// Pure decision: may a state-changing GET (the logout route
-// /ssh/clear-credentials) run for this request?
+// Pure decision: may a state-changing GET (the logout routes
+// /ssh/clear-credentials, /ssh/force-reconnect and /ssh/reauth) run for
+// this request?
 //
-// The route deletes the session's credentials and answers with
-// `Clear-Site-Data: "cookies"`, which makes the browser delete every cookie
-// of the gateway's registrable domain. An <img> or a link on any site can
-// send a GET, so the route runs only for requests the browser marks as
-// coming from the gateway's own pages or from the user (address bar,
-// bookmark). Like ADR 0001, same-origin is read from Sec-Fetch-Site only.
+// Each route ends the session's login, and /ssh/clear-credentials also
+// answers with `Clear-Site-Data: "cookies"`, which makes the browser delete
+// every cookie of the gateway's registrable domain. An <img> or a link on
+// any site can send a GET, so the routes run only for requests the browser
+// marks as coming from the gateway's own pages or from the user (address
+// bar, bookmark). Like ADR 0001, same-origin is read from Sec-Fetch-Site only.
 //
 // | # | Request                                        | Result |
 // | 1 | Sec-Fetch-Site: same-origin                    | Accept |
