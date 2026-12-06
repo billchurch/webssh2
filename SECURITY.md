@@ -424,7 +424,8 @@ not change this.
 
 [Advisory](https://github.com/billchurch/webssh2/security/advisories/GHSA-fcw4-p77w-vrqq).
 CVE pending. **Path traversal: file read and write outside the configured
-directories** (CWE-22). Affects 2.6.0 to 6.2.0; fixed in 6.2.1.
+directories** (CWE-22). Affects 2.6.0 to 6.2.0; fixed in 6.2.1. Reported
+by [NotAFlightRisk](https://github.com/NotAFlightRisk); thank you.
 
 Up to 6.2.0, when any `ssh.sftp.allowedPaths` entry started with `~`, the
 path check accepted every requested path that started with `~/`, so
@@ -1104,6 +1105,15 @@ that origin must be on the list.
 - **Private Disclosure**: We request that you give us reasonable time to address the issue before public disclosure
 - **Coordinated Disclosure**: We will coordinate with you on the disclosure timeline
 - **Public Advisory**: Once a fix is released, we will publish a security advisory detailing the vulnerability, the fix, and assigning credit.
+
+## Acknowledgements
+
+Thank you to the people who reported vulnerabilities to us privately:
+
+- [NotAFlightRisk](https://github.com/NotAFlightRisk): SFTP `allowedPaths`
+  confinement bypassed by tilde paths
+  ([GHSA-fcw4-p77w-vrqq](https://github.com/billchurch/webssh2/security/advisories/GHSA-fcw4-p77w-vrqq)),
+  fixed in 6.2.1.
 
 Thank you for helping keep WebSSH2 and its users secure!
 
