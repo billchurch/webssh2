@@ -23,6 +23,8 @@ Images are published to GitHub Container Registry, Docker Hub and Quay.io; the e
 
 > All tags are also mirrored, with the same digests and signed by the same workflow, to Docker Hub as `billchurch/webssh2:<tag>` and to Quay.io as `quay.io/webssh2/webssh2:<tag>` (no anonymous pull rate limit; OpenShift users often prefer it).
 
+Each release's notes list its pull commands for every registry. The `latest` lines appear only when that release moved `latest`, and Quay.io is added once its mirror has succeeded.
+
 ### Image Details
 
 | Tag | Source | Notes |
