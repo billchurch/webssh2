@@ -18,8 +18,8 @@ Images are published to both GitHub Container Registry and Docker Hub; the examp
 
 - `ghcr.io/billchurch/webssh2:latest` - Multi-arch image promoted from the latest stable release
 - `ghcr.io/billchurch/webssh2:main` - Rolling build produced from the tip of the `main` branch
-- `ghcr.io/billchurch/webssh2:2.3.3`, `ghcr.io/billchurch/webssh2:2.3`, `ghcr.io/billchurch/webssh2:2` - Semantic-version tags for WebSSH2 2.3.3. They are re-published when the `node:22-alpine` base image is patched, so they follow base patches ([ADR 0009](../adr/0009-base-image-pinned-release-tags-follow-patches.md))
-- `ghcr.io/billchurch/webssh2:sha-<short>` - Exact commit builds (for example `sha-14ab49f`); these tags never move
+- `ghcr.io/billchurch/webssh2:X.Y.Z`, `ghcr.io/billchurch/webssh2:X.Y`, `ghcr.io/billchurch/webssh2:X` - Semantic-version tags for release `webssh2-server-vX.Y.Z` (see [Releases](https://github.com/billchurch/webssh2/releases) for the current one). They are re-published when the `node:22-alpine` base image is patched, so they follow base patches ([ADR 0009](../adr/0009-base-image-pinned-release-tags-follow-patches.md))
+- `ghcr.io/billchurch/webssh2:sha-<short>` - A build of one commit (for example `sha-14ab49f`). A rebuild of the same commit (such as a manual dispatch) moves the tag, so pin the image digest when you need an image that never changes
 
 > All tags are also mirrored to Docker Hub as `billchurch/webssh2:<tag>` when you prefer that registry.
 
@@ -27,10 +27,10 @@ Images are published to both GitHub Container Registry and Docker Hub; the examp
 
 | Tag | Source | Notes |
 |-----|--------|-------|
-| `latest` | Latest git release (e.g. `webssh2-server-v2.3.3`) | Promoted after automated release pipeline succeeds |
+| `latest` | Latest git release (`webssh2-server-vX.Y.Z`) | Promoted after automated release pipeline succeeds |
 | `main` | Current `main` branch | Best for testing upcoming changes; may change frequently |
-| `2.3.3` / `2.3` / `2` | Release `webssh2-server-v2.3.3` | Choose exactness: patch (`2.3.3`), minor (`2.3`), or major (`2`) |
-| `sha-<short>` | Specific commit (e.g. `sha-14ab49f`) | Ideal for reproducible rollbacks |
+| `X.Y.Z` / `X.Y` / `X` | Release `webssh2-server-vX.Y.Z` | Choose exactness: patch (`X.Y.Z`), minor (`X.Y`), or major (`X`) |
+| `sha-<short>` | Specific commit (e.g. `sha-14ab49f`) | Rollback to a commit; a rebuild moves it, so pin the digest for reproducibility |
 
 All tags reference the same multi-architecture manifest (`linux/amd64` and `linux/arm64`) and use the Node 22 Alpine runtime.
 
@@ -46,30 +46,15 @@ cd webssh2
 docker build -t my-webssh2 .
 ```
 
-### Multi-stage Build (Optimized)
+### How the image is built
 
-Create a custom `Dockerfile`:
-
-```dockerfile
-# Build stage
-FROM node:22-alpine AS builder
-WORKDIR /srv/webssh2
-COPY package*.json ./
-RUN npm ci --only=production
-
-# Runtime stage
-FROM node:22-alpine
-WORKDIR /srv/webssh2
-COPY --from=builder /srv/webssh2/node_modules ./node_modules
-COPY . .
-EXPOSE 2222
-CMD ["node", "index.js"]
-```
-
-Build:
-```bash
-docker build -f Dockerfile.custom -t my-webssh2:optimized .
-```
+The repo's [`Dockerfile`](../../Dockerfile) is already a multi-stage build:
+it installs dependencies, builds the browser client and the server, and copies
+only the compiled `dist/` and production dependencies into a `node:22-alpine`
+runtime that runs as the non-root `node` user under `tini`. Start from it if
+you need a custom image rather than writing one from scratch: a plain copy of
+the sources with `npm ci --omit=dev` won't run, because the server and client
+must be built first (`npm run build`).
 
 ## Configuration Methods
 
@@ -290,23 +275,22 @@ spec:
 
 ### Run as Non-Root User
 
-```dockerfile
-FROM node:22-alpine
-RUN addgroup -g 1001 -S webssh2 && \
-    adduser -u 1001 -S webssh2 -G webssh2
-USER webssh2
-WORKDIR /home/webssh2
-COPY --chown=webssh2:webssh2 . .
-RUN npm ci --only=production
-EXPOSE 2222
-CMD ["node", "index.js"]
+The published image already runs as the non-root `node` user (UID 1000). To
+run it under another UID, pass `--user`, and mount a `/data` that user can
+write to (a new named volume is owned by `node`, so use a host directory):
+
+```bash
+mkdir -p ./webssh2-data && sudo chown 1001:1001 ./webssh2-data
+docker run -d --user 1001:1001 -p 2222:2222 \
+  -v "$PWD/webssh2-data:/data" \
+  ghcr.io/billchurch/webssh2:latest
 ```
 
 ### Security Scanning
 
 ```bash
 # Scan image for vulnerabilities
-docker scan billchurch/webssh2
+docker scout cves billchurch/webssh2:latest
 
 # Use Trivy
 trivy image billchurch/webssh2

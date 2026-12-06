@@ -73,6 +73,7 @@ jobs:
       semver_major: ${{ steps.release_meta.outputs.semver_major }}
       effective_ref_name: ${{ steps.ctx.outputs.effective_ref_name }}
       publish_latest: ${{ steps.latest.outputs.publish_latest }}
+      sync_hub_description: ${{ steps.hub_description.outputs.sync }}
     steps:
       # A manual dispatch runs from main only, and its release_tag must name an
       # existing release tag. Checked before the checkout below uses it.
@@ -156,16 +157,33 @@ jobs:
             echo "has_release=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # "Newest" is the release GitHub flags as Latest (release-please sets it),
+      # never a draft or prerelease. Empty when none is flagged or the lookup
+      # fails, so the guards below fail closed; continue-on-error keeps a failed
+      # lookup from blocking a release's image build (it only skips the Hub
+      # description). Used by the latest guard and the Hub description.
+      - name: Find the newest release
+        id: newest
+        if: github.event_name != 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 \
+            --json tagName,isLatest,isDraft,isPrerelease \
+            --jq '.[] | select(.isLatest==true and .isDraft==false and .isPrerelease==false) | .tagName')
+          echo "tag=${newest}" >> "$GITHUB_OUTPUT"
+          echo "Newest release: ${newest:-none}"
+
       # A dispatch moves `latest` only when asked explicitly, and only for the
       # newest published release: anything else fails before a build.
-      # "Newest" is the release GitHub flags as Latest (release-please sets it);
-      # if none is flagged, the guard fails closed.
       - name: Decide whether a dispatch may move latest
         id: latest
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISH_LATEST: ${{ inputs.publish_latest || 'false' }}
           EFFECTIVE_REF_NAME: ${{ steps.ctx.outputs.effective_ref_name }}
+          NEWEST: ${{ steps.newest.outputs.tag }}
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] || [ "$PUBLISH_LATEST" != "true" ]; then
@@ -176,14 +194,36 @@ jobs:
             echo "::error::publish_latest=true needs release_tag set to the newest release (got '${EFFECTIVE_REF_NAME}')"
             exit 1
           fi
-          newest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 50 \
-            --json tagName,isLatest,isDraft,isPrerelease \
-            --jq '.[] | select(.isLatest==true and .isDraft==false and .isPrerelease==false) | .tagName')
-          if [ "$EFFECTIVE_REF_NAME" != "$newest" ]; then
-            echo "::error::publish_latest=true only for the newest release (${newest:-none}); got ${EFFECTIVE_REF_NAME}"
+          if [ -z "$NEWEST" ] || [ "$EFFECTIVE_REF_NAME" != "$NEWEST" ]; then
+            echo "::error::publish_latest=true only for the newest release (${NEWEST:-none}); got ${EFFECTIVE_REF_NAME}"
             exit 1
           fi
           echo "publish_latest=true" >> "$GITHUB_OUTPUT"
+
+      # The Docker Hub overview follows the newest release only: a published
+      # release that is not the one flagged Latest (a backport, an older line,
+      # a prerelease) must not overwrite it with that tag's older text. A
+      # dispatch syncs only when it moved latest, which already required the
+      # newest release.
+      - name: Decide whether to sync the Docker Hub description
+        id: hub_description
+        env:
+          PUBLISH_LATEST: ${{ steps.latest.outputs.publish_latest }}
+          EFFECTIVE_REF_NAME: ${{ steps.ctx.outputs.effective_ref_name }}
+          NEWEST: ${{ steps.newest.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sync=false
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$PUBLISH_LATEST" = "true" ]; then
+            sync=true
+          elif [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            if [ -n "$NEWEST" ] && [ "$EFFECTIVE_REF_NAME" = "$NEWEST" ]; then
+              sync=true
+            else
+              echo "::notice::${EFFECTIVE_REF_NAME} is not the newest release (${NEWEST:-none}); the Docker Hub description is left as it is"
+            fi
+          fi
+          echo "sync=${sync}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -511,3 +551,51 @@ jobs:
         with:
           image: ghcr.io/billchurch/webssh2
           tag: ${{ steps.meta.outputs.version }}
+
+  # Sync the Docker Hub overview from docs/DOCKERHUB.md, only for the newest
+  # release: prepare's hub_description step sets sync_hub_description from
+  # the same isLatest lookup as the publish_latest guard. A published release
+  # qualifies only if it is the one flagged Latest (not a backport, an older
+  # line or a prerelease); a dispatch only if it moved `latest`.
+  # Uses its own token (DOCKERHUB_DESCRIPTION_TOKEN, `release` environment);
+  # DOCKER_TOKEN is not reused. Without that secret it warns and skips.
+  dockerhub-description:
+    needs: [prepare, merge]
+    if: |
+      ((github.event_name == 'release' && github.event.action == 'published' && !github.event.release.prerelease) ||
+       github.event_name == 'workflow_dispatch') &&
+      needs.prepare.outputs.sync_hub_description == 'true'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Check for the description token
+        id: token
+        env:
+          DESCRIPTION_TOKEN: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN }}
+        run: |
+          if [ -z "$DESCRIPTION_TOKEN" ]; then
+            echo '::warning::DOCKERHUB_DESCRIPTION_TOKEN is not set; skipping the Docker Hub description update'
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        if: steps.token.outputs.present == 'true'
+        with:
+          ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+          sparse-checkout: docs/DOCKERHUB.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Update the Docker Hub description
+        if: steps.token.outputs.present == 'true'
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_DESCRIPTION_TOKEN }}
+          repository: billchurch/webssh2
+          readme-filepath: docs/DOCKERHUB.md
+          short-description: 'Browser-based SSH client: an xterm.js terminal proxied to SSH servers over WebSocket.'
