@@ -37,7 +37,10 @@ runs:
         DIGEST_IN: ${{ inputs.digest }}
       run: |
         set -euo pipefail
-        if [ -n "$DIGEST_IN" ]; then
+        if [ -n "$DIGEST_IN" ] && [ -n "$TAG" ]; then
+          echo "::error::sign-image takes a tag or a digest, not both"
+          exit 1
+        elif [ -n "$DIGEST_IN" ]; then
           DIGEST="$DIGEST_IN"
         elif [ -n "$TAG" ]; then
           DIGEST=$(docker buildx imagetools inspect "${IMAGE}:${TAG}" --format '{{.Manifest.Digest}}')
@@ -46,7 +49,7 @@ runs:
           exit 1
         fi
         if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-          echo "::error::bad index digest for ${IMAGE}:${TAG:-<digest input>}: ${DIGEST}"
+          echo "::error::bad index digest for ${IMAGE} (tag '${TAG}'): '${DIGEST}'"
           exit 1
         fi
         echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"

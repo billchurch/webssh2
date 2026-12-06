@@ -58,3 +58,17 @@ own `id-token: write` and `attestations: write`, reads GHCR with
 `packages: read`, and uses its own robot-account credentials
 (`QUAY_USERNAME` / `QUAY_TOKEN`); without them it skips. A Quay.io failure
 leaves the Docker Hub and GHCR publish, already finished, untouched.
+
+Three rules keep the mirror from weakening the rest:
+
+- **Non-fatal.** `mirror-quay` is `continue-on-error` and ends with a
+  `::warning::` when it fails. A failed run of `docker-publish` would stop
+  `rebuild-release-tags`, which triggers only on a successful one, so
+  otherwise base-image rebuilds (ADR 0009) would depend on Quay.io.
+- **Signed by digest.** The job signs and attests the digest it copied
+  (`sign-image`'s `digest` input), not whatever the Quay.io tag points at
+  by then.
+- **No rollback on re-run.** Before copying, every tag it would set that
+  GHCR also carries must still point at that digest on GHCR; otherwise it
+  refuses. A re-run of an old release's job can't move `latest`, `main`,
+  `X` or `X.Y` back.

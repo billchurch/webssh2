@@ -67,23 +67,31 @@ runs:
         # an old image. source-tag must still point at the digest, and so must
         # every tag in the list that the source carries (latest, main, X, X.Y
         # move on each publish while X.Y.Z stays). A tag the source lacks is
-        # skipped; any other lookup error refuses.
+        # skipped; any other lookup error refuses. This narrows, not closes, the
+        # window: a publish landing between this check and the copy below can
+        # still be overwritten, and its own mirror job then corrects quay.
         stale() {
           echo "::error::${SOURCE_IMAGE}:$1 is now $2, not ${SOURCE_DIGEST}; a newer publish moved it, so dispatch a new publish run instead of re-running this one"
           exit 1
         }
-        current=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${SOURCE_TAG}" \
-          --format '{{.Manifest.Digest}}')
-        [ "$current" = "$SOURCE_DIGEST" ] || stale "$SOURCE_TAG" "$current"
         err=$(mktemp)
+        trap 'rm -f "$err"' EXIT
+        if ! current=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${SOURCE_TAG}" \
+          --format '{{.Manifest.Digest}}' 2>"$err"); then
+          echo "::error::cannot resolve ${SOURCE_IMAGE}:${SOURCE_TAG}: $(head -n1 "$err")"
+          exit 1
+        fi
+        [ "$current" = "$SOURCE_DIGEST" ] || stale "$SOURCE_TAG" "$current"
         for t in "${TAGS[@]}"; do
+          [ "$t" != "$SOURCE_TAG" ] || continue
           if ! out=$(docker buildx imagetools inspect "${SOURCE_IMAGE}:${t}" \
             --format '{{.Manifest.Digest}}' 2>"$err"); then
-            if grep -qi 'not found' "$err"; then
+            # buildx: "ERROR: <image>:<tag>: not found"
+            if grep -q ': not found$' "$err"; then
               echo "::notice::${SOURCE_IMAGE}:${t} does not exist; not checked"
               continue
             fi
-            echo "::error::cannot resolve ${SOURCE_IMAGE}:${t}: $(cat "$err")"
+            echo "::error::cannot resolve ${SOURCE_IMAGE}:${t}: $(head -n1 "$err")"
             exit 1
           fi
           [ "$out" = "$SOURCE_DIGEST" ] || stale "$t" "$out"

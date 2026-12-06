@@ -539,9 +539,8 @@ jobs:
     needs: [guard, rebuild-merge]
     if: needs.guard.outputs.proceed == 'true' && github.event.inputs.simulate != 'true'
     environment: release
-    # Non-fatal: a quay failure must not fail the run, or the base-image
-    # rebuild chain (ADR 0009, which needs a successful docker-publish) would
-    # depend on quay. The last step warns when it fails.
+    # Non-fatal, as in docker-publish.yml: the Docker Hub and ghcr rebuild
+    # succeeded, so the run stays green and the last step warns instead.
     continue-on-error: true
     # packages: read pulls from ghcr; id-token and attestations sign and
     # attest the quay copy (ADR 0014).
@@ -617,8 +616,7 @@ jobs:
           image: ${{ env.QUAY_IMAGE }}
           digest: ${{ steps.mirror.outputs.digest }}
 
-      # The job is continue-on-error, so a quay failure leaves the run green
-      # (rebuild-release-tags triggers only on a successful docker-publish).
+      # The job is continue-on-error, so a quay failure leaves the run green.
       # Say so loudly.
       - name: Warn that the quay.io mirror failed
         if: failure()
