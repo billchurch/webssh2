@@ -419,7 +419,8 @@ export function createRoutesV2(config: Config): Router {
   const postOriginGuards = createPostOriginGuards(config)
   // Page routes refuse credentials in the query string (login CSRF by link)
   const urlCredentialGuard = createUrlCredentialGuard(config)
-  // The logout route runs only for the gateway's own pages or a typed URL
+  // The routes that end a login (/clear-credentials, /force-reconnect,
+  // /reauth) run only for the gateway's own pages or a typed URL
   const sameOriginGuard = createSameOriginGuard(config)
   
   /**
@@ -506,9 +507,10 @@ export function createRoutesV2(config: Config): Router {
   })
 
   /**
-   * Force reconnect route
+   * Force reconnect route. Same-origin or user-initiated requests only, so
+   * another site can't end the user's login with an <img> or a link.
    */
-  router.get('/force-reconnect', asyncRouteHandler(async (req: Request, res: Response) => {
+  router.get('/force-reconnect', sameOriginGuard, asyncRouteHandler(async (req: Request, res: Response) => {
     // Drops the stored login; a recorded failure stays, so a cached Basic
     // Auth header still can't refill it. Reloaded first, so a failure a
     // socket recorded during this request is kept.
@@ -527,9 +529,10 @@ export function createRoutesV2(config: Config): Router {
   }))
 
   /**
-   * Re-authentication route
+   * Re-authentication route. Same-origin or user-initiated requests only, so
+   * another site can't end the user's login with an <img> or a link.
    */
-  router.get('/reauth', (req: Request, res: Response) => {
+  router.get('/reauth', sameOriginGuard, (req: Request, res: Response) => {
     const expressReq = req as unknown as ExpressRequest
     debug('GET /reauth - Clearing session and forcing re-authentication')
     
