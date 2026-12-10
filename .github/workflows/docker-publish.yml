@@ -39,6 +39,8 @@ on:
       - 'tsconfig.build.json'
       - 'LICENSE'
       - 'README.md'
+      # The scan policy: an ignore-only change rebuilds and rescans main.
+      - '.trivyignore.yaml'
       - '.github/workflows/docker-publish.yml'
 
 concurrency:
