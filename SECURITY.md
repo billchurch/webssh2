@@ -872,7 +872,7 @@ hour.
 
 Quay.io scans every image with Clair, and on a public repository anyone can
 read the results. Base-image findings this project has assessed and accepted
-(see the assessments below and `.trivyignore`) show there too, with no
+(see the assessments below and `.trivyignore.yaml`) show there too, with no
 context. The assessments here are authoritative: a finding listed on Quay.io
 is not by itself evidence that WebSSH2 is exploitable.
 
@@ -1960,7 +1960,7 @@ upgrade line can be trimmed then.
 
 All are HIGH. Two (CVE-2026-140230 and CVE-2026-140231) are not yet in
 Trivy's DB, so their severity is the advisory's. Resolution: **suppressed**
-in `.trivyignore`, because no npm release vendors a fixed `tar` yet.
+in `.trivyignore.yaml`, because no npm release vendors a fixed `tar` yet.
 
 **No fixed npm release:** `tar` 8.0.0 was published 2026-11-28. The newest
 npm releases, 11.21.3 and 12.2.3 (`latest`), both from 2026-11-18, vendor
@@ -2002,7 +2002,49 @@ and 12.2.3 were still the newest releases and both still declare
 **Re-evaluate on each npm release:** once an npm release that vendors
 `tar` >= 8.0.2 clears the quarantine (or sooner, under the CVE exception),
 bump the Dockerfile npm pin and remove the 22 `tar` entries from
-`.trivyignore`.
+`.trivyignore.yaml`.
+
+**Scoped and expiring (2026-12-10,
+[#738](https://github.com/billchurch/webssh2/issues/738)):** the 22 entries
+moved from bare ids in `.trivyignore` to `.trivyignore.yaml`, the YAML ignore
+format of Trivy v0.70.0, which the pinned `aquasecurity/trivy-action` v0.36.0
+installs and accepts as its single `trivyignores` file. Each entry lists
+`paths: ['usr/local/lib/node_modules/npm/**']`, which Trivy matches against the
+package's path in the image, so it hides the CVE only in npm's own tree: a
+vulnerable `tar` anywhere else in the image (an application dependency, a
+vendored copy, a base-image layer) still fails both image scans. Each entry
+also has `expired_at: 2027-01-10`. After that date Trivy ignores the entry, the
+scans fail again, and the suppression has to be re-assessed here and given a
+new date (or removed). `.trivyignore` is gone: trivy-action does not accept a
+YAML and a plain ignore file together, so every future suppression goes in
+`.trivyignore.yaml` with a path scope and an expiry. `npm audit` in
+`build-lint-test` still covers `tar` in the lockfile.
+
+Which ignore file each scan reads:
+
+| Scan | Ignore file |
+| --- | --- |
+| `docker-image-scan` (PR gate, `ci.yml`) | `.trivyignore.yaml` from the PR's tree |
+| `docker-publish` build (release, push to main, manual dispatch) | main's `.trivyignore.yaml`, checked out into `scan-policy/`, so a dispatch that rebuilds an older release tag (whose tree has only `.trivyignore`) is scanned against the current policy |
+| `rebuild-release-tags` | main's `.trivyignore.yaml`, sparse-checked out, as before |
+| `build-lint-test` filesystem scan | none: it passes no `trivyignores`, and Trivy's default `.trivyignore` no longer exists. It scans the lockfile, which has no `tar`, and only uploads SARIF (no exit code), so nothing it reported changes |
+
+**When the entries expire (2027-01-10):** all 22 expire together, so from that
+day `docker-image-scan` fails on every PR that touches the image, and the
+release and rebuild scans fail closed, so no image publishes. The expected
+response is one PR that changes only `.trivyignore.yaml` and this section:
+
+1. Check whether an npm release vendoring `tar` >= 8.0.2 has cleared the
+   quarantine. If one has, bump `NPM_VERSION`/`NPM_SHA256` in the Dockerfile
+   and delete the entries (and this section's suppression).
+2. If not, re-check the exposure above against the current image (still only
+   npm's own copy, still no untrusted tarballs), add a dated note here, and
+   move `expired_at` forward by at most a month or two.
+
+That PR changes `.trivyignore.yaml`, so its own `docker-image-scan` runs and
+shows whether the new policy passes. Do the review before the date to avoid
+the outage. Never drop the `paths` scope or the `expired_at` to clear a
+failure.
 
 ---
 

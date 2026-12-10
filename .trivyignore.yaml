@@ -1,0 +1,124 @@
+# Trivy ignore rules for the image scans (docker-image-scan in ci.yml and the
+# release scan in docker-publish.yml). Every entry MUST link to a SECURITY.md
+# assessment, be scoped with `paths` to where the finding is accepted, and
+# carry an `expired_at` so it comes up for review: once it passes, Trivy drops
+# the entry and the scan fails again until someone re-assesses it.
+# trivy-action takes one YAML ignore file and no plain .trivyignore with it.
+
+vulnerabilities:
+  # tar 7.5.22 vendored by the bundled npm CLI (npm@11.21.2 in the Dockerfile
+  # runtime stage). No npm release vendors a fixed tar (>= 8.0.2) yet. Not
+  # exploitable: npm extracts no untrusted tarballs in the image. See
+  # SECURITY.md, "Base-image and bundled-npm tar findings (2026-12-02)".
+  # Remove all of these when the npm pin moves to a release with tar >= 8.0.2.
+  # Scoped to npm's own tree, so a vulnerable tar anywhere else still fails.
+  - id: CVE-2026-140230
+    statement: "tar getDirs quadratic memory (not yet in Trivy's DB)"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140118
+    statement: "tar deep linkpath drives quadratic getDirs: uncatchable OOM"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140119
+    statement: "tar deep symlink linkpath reaches quadratic getDirs: heap exhaustion"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140229
+    statement: "tar memory allocation bypassing maxDecompressionRatio"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140231
+    statement: "tar decompression without backpressure (not yet in Trivy's DB)"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140234
+    statement: "tar NUL-byte name truncation"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140235
+    statement: "tar PAX newline-split parsing"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140236
+    statement: "tar PAX/GNU size framing differential"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140238
+    statement: "tar PAX newline injection"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140239
+    statement: "tar global PAX linkpath injection"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140240
+    statement: "tar path-reservation DoS (fixed in 8.0.2)"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140241
+    statement: "tar zstd magic uncaught exception"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140242
+    statement: "tar non-finite PAX size (fixed in 7.5.24)"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140244
+    statement: "tar symlink containment bypass (nested + ..)"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140245
+    statement: "tar symlink containment bypass (path ending /.)"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140246
+    statement: "tar symlink escape via backslash"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140247
+    statement: "tar lexical symlink check"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140248
+    statement: "tar nested symlink target escape"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140249
+    statement: "tar symlink chain escape"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140250
+    statement: "tar chained symlinks escape"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140251
+    statement: "tar async extraction deadlock"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10
+  - id: CVE-2026-140252
+    statement: "tar UnpackSync never completes"
+    paths:
+      - 'usr/local/lib/node_modules/npm/**'
+    expired_at: 2027-01-10

@@ -232,16 +232,16 @@ jobs:
       RELEASE_SHA: ${{ needs.guard.outputs.release_sha }}
       SIMULATE: ${{ github.event.inputs.simulate || 'false' }}
     steps:
-      # Pull only .trivyignore from main into the workspace root so the
+      # Pull only .trivyignore.yaml from main into the workspace root so the
       # Trivy step below can suppress documented bundled-npm CVEs. The
       # release tag's own source tree (older releases) may not include
       # this file; the scan policy must track current main, not the
       # release's frozen state.
-      - name: Checkout main .trivyignore for scan suppression
+      - name: Checkout main .trivyignore.yaml for scan suppression
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           sparse-checkout: |
-            .trivyignore
+            .trivyignore.yaml
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -312,7 +312,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           cache: true
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
           # Keep --severity CRITICAL,HIGH applied to BOTH SARIF generation
           # and exit-code evaluation. Without this, trivy-action unsets
           # TRIVY_SEVERITY in sarif mode, silently disabling the gate.

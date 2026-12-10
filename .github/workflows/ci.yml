@@ -110,17 +110,29 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
 
+      # Every path the Dockerfile COPYs must be listed here, or a PR that
+      # changes only that path skips the scan. Keep it in step with the
+      # Dockerfile's COPY lines; the rest is the scan's own definition.
       - id: filter
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
         with:
           filters: |
             image:
               - 'Dockerfile'
-              - 'package-lock.json'
-              - 'package.json'
-              - 'client/**'
               - '.dockerignore'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'client/**'
+              - 'scripts/**'
+              - 'tsconfig*.json'
+              - 'types/**'
+              - 'app/**'
+              - 'index.ts'
+              - 'LICENSE'
+              - 'README.md'
               - '.trivyignore'
+              - '.trivyignore.yaml'
+              - '.github/workflows/ci.yml'
               - '.github/workflows/docker-publish.yml'
 
       - name: Note when nothing image-relevant changed
@@ -185,4 +197,4 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           cache: true
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
