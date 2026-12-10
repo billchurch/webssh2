@@ -8,6 +8,12 @@
 # Remove all of these when the npm pin moves to a release with tar >= 8.0.2.
 # tar getDirs quadratic memory (not yet in Trivy's DB)
 CVE-2026-140230
+# tar deep linkpath drives quadratic getDirs: uncatchable OOM
+CVE-2026-140118
+# tar deep symlink linkpath reaches quadratic getDirs: heap exhaustion
+CVE-2026-140119
+# tar memory allocation bypassing maxDecompressionRatio
+CVE-2026-140229
 # tar decompression without backpressure (not yet in Trivy's DB)
 CVE-2026-140231
 # tar NUL-byte name truncation
