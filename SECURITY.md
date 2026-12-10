@@ -1864,7 +1864,9 @@ differs only in patch bumps of `@npmcli/arborist`, `@npmcli/config` and some
 
 The same bump also fixes every earlier bundled-npm suppression
 (CVE-2026-102276, CVE-2026-102278, CVE-2026-19534, CVE-2026-109869), so
-`.trivyignore` now has no active entries.
+`.trivyignore` now has no active entries. (Superseded: since 2026-12-02 it
+holds the bundled-npm `tar` entries; see
+[Base-image and bundled-npm tar findings](#base-image-and-bundled-npm-tar-findings-2026-12-02).)
 
 **Application dependencies:** since the browser client became the `client/`
 workspace ([#620](https://github.com/billchurch/webssh2/pull/620), first
@@ -1938,9 +1940,13 @@ upgrade line can be trimmed then.
 | CVE-2026-140252 | GHSA-25mm-r35j-6hgm | 8.0.0 | `UnpackSync` never completes after a failing entry |
 | CVE-2026-140230 | GHSA-xm6h-2993-3ch9 | 8.0.0 | Quadratic memory in `PathReservations.getDirs()` (not yet in Trivy's DB) |
 | CVE-2026-140231 | GHSA-9hmx-4f52-v64x | 8.0.0 | Decompression buffered without backpressure (not yet in Trivy's DB) |
+| CVE-2026-140118 | GHSA-343g-5v7x-x325 | 8.0.0 | Deep `linkpath` drives quadratic `getDirs()`: uncatchable out-of-memory abort (added 2026-12-10) |
+| CVE-2026-140119 | GHSA-5qxq-cgm8-6j7r | 8.0.0 | Deep symlink `linkpath` reaches quadratic `getDirs()`: heap exhaustion (added 2026-12-10) |
+| CVE-2026-140229 | GHSA-9239-v992-p74f | 8.0.0 | Inflated output allocated before `maxDecompressionRatio` is checked (added 2026-12-10) |
 
-All are HIGH. Resolution: **suppressed** in `.trivyignore`, because no npm
-release vendors a fixed `tar` yet.
+All are HIGH. Two (CVE-2026-140230 and CVE-2026-140231) are not yet in
+Trivy's DB, so their severity is the advisory's. Resolution: **suppressed**
+in `.trivyignore`, because no npm release vendors a fixed `tar` yet.
 
 **No fixed npm release:** `tar` 8.0.0 was published 2026-11-28. The newest
 npm releases, 11.21.3 and 12.2.3 (`latest`), both from 2026-11-18, vendor
@@ -1961,9 +1967,27 @@ extracts untrusted tarballs. The two DoS findings not yet in Trivy's database
 (CVE-2026-140230, CVE-2026-140231) share this exposure and are suppressed with
 the rest, so a Trivy DB update does not break the gate again.
 
+**Added 2026-12-10
+([#736](https://github.com/billchurch/webssh2/issues/736)):** a Trivy DB
+update brought three more HIGH findings in the same `tar` 7.5.22 copy, first
+failing `docker-image-scan` on
+[#735](https://github.com/billchurch/webssh2/pull/735)
+([run 48542782930](https://github.com/billchurch/webssh2/actions/runs/48542782930)).
+CVE-2026-140118 and CVE-2026-140119 are denial-of-service bugs in the async
+extractor: a deep `linkpath` in a link entry bypasses the `maxDepth` check and
+reaches the quadratic `PathReservations.getDirs()`. CVE-2026-140229 is a
+denial of service where zlib, zstd or brotli output is allocated before the
+`maxDecompressionRatio` check runs, and where data after the end-of-archive
+marker is buffered without limit. All three are fixed only in `tar` 8.0.0, and
+each needs node-tar to list or extract an attacker-supplied archive, so the
+exposure above applies unchanged: nothing in the image hands npm's `tar` an
+untrusted archive. They are suppressed with the rest. On 2026-12-10 npm 11.21.3
+and 12.2.3 were still the newest releases and both still declare
+`tar@^7.5.22`.
+
 **Re-evaluate on each npm release:** once an npm release that vendors
 `tar` >= 8.0.2 clears the quarantine (or sooner, under the CVE exception),
-bump the Dockerfile npm pin and remove the 19 `tar` entries from
+bump the Dockerfile npm pin and remove the 22 `tar` entries from
 `.trivyignore`.
 
 ---
@@ -2273,6 +2297,6 @@ integrity verification when `NPM_CONFIG_REGISTRY` is attacker-controlled.
 
 ---
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-10
 
 **Next review:** 2027-01-05
