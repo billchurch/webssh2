@@ -120,6 +120,7 @@ jobs:
               - 'package.json'
               - 'client/**'
               - '.dockerignore'
+              - '.trivyignore'
               - '.github/workflows/docker-publish.yml'
 
       - name: Note when nothing image-relevant changed
