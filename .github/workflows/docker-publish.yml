@@ -346,7 +346,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           cache: true
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
           # Keep --severity CRITICAL,HIGH applied to BOTH SARIF generation and
           # exit-code evaluation; without this trivy-action unsets TRIVY_SEVERITY
           # in sarif mode and silently disables the gate.

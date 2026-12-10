@@ -872,7 +872,7 @@ hour.
 
 Quay.io scans every image with Clair, and on a public repository anyone can
 read the results. Base-image findings this project has assessed and accepted
-(see the assessments below and `.trivyignore`) show there too, with no
+(see the assessments below and `.trivyignore.yaml`) show there too, with no
 context. The assessments here are authoritative: a finding listed on Quay.io
 is not by itself evidence that WebSSH2 is exploitable.
 
@@ -1946,7 +1946,7 @@ upgrade line can be trimmed then.
 
 All are HIGH. Two (CVE-2026-140230 and CVE-2026-140231) are not yet in
 Trivy's DB, so their severity is the advisory's. Resolution: **suppressed**
-in `.trivyignore`, because no npm release vendors a fixed `tar` yet.
+in `.trivyignore.yaml`, because no npm release vendors a fixed `tar` yet.
 
 **No fixed npm release:** `tar` 8.0.0 was published 2026-11-28. The newest
 npm releases, 11.21.3 and 12.2.3 (`latest`), both from 2026-11-18, vendor
@@ -1988,7 +1988,23 @@ and 12.2.3 were still the newest releases and both still declare
 **Re-evaluate on each npm release:** once an npm release that vendors
 `tar` >= 8.0.2 clears the quarantine (or sooner, under the CVE exception),
 bump the Dockerfile npm pin and remove the 22 `tar` entries from
-`.trivyignore`.
+`.trivyignore.yaml`.
+
+**Scoped and expiring (2026-12-10,
+[#738](https://github.com/billchurch/webssh2/issues/738)):** the 22 entries
+moved from bare ids in `.trivyignore` to `.trivyignore.yaml`, the YAML ignore
+format of Trivy v0.70.0, which the pinned `aquasecurity/trivy-action` v0.36.0
+installs and accepts as its single `trivyignores` file. Each entry lists
+`paths: ['usr/local/lib/node_modules/npm/**']`, which Trivy matches against the
+package's path in the image, so it hides the CVE only in npm's own tree: a
+vulnerable `tar` anywhere else in the image (an application dependency, a
+vendored copy, a base-image layer) still fails both image scans. Each entry
+also has `expired_at: 2027-01-10`. After that date Trivy ignores the entry, the
+scans fail again, and the suppression has to be re-assessed here and given a
+new date (or removed). `.trivyignore` is gone: trivy-action does not accept a
+YAML and a plain ignore file together, so every future suppression goes in
+`.trivyignore.yaml` with a path scope and an expiry. `npm audit` in
+`build-lint-test` still covers `tar` in the lockfile.
 
 ---
 
