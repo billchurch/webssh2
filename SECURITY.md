@@ -1864,7 +1864,9 @@ differs only in patch bumps of `@npmcli/arborist`, `@npmcli/config` and some
 
 The same bump also fixes every earlier bundled-npm suppression
 (CVE-2026-102276, CVE-2026-102278, CVE-2026-19534, CVE-2026-109869), so
-`.trivyignore` now has no active entries.
+`.trivyignore` now has no active entries. (Superseded: since 2026-12-02 it
+holds the bundled-npm `tar` entries; see
+[Base-image and bundled-npm tar findings](#base-image-and-bundled-npm-tar-findings-2026-12-02).)
 
 **Application dependencies:** since the browser client became the `client/`
 workspace ([#620](https://github.com/billchurch/webssh2/pull/620), first
@@ -1942,8 +1944,9 @@ upgrade line can be trimmed then.
 | CVE-2026-140119 | GHSA-5qxq-cgm8-6j7r | 8.0.0 | Deep symlink `linkpath` reaches quadratic `getDirs()`: heap exhaustion (added 2026-12-10) |
 | CVE-2026-140229 | GHSA-9239-v992-p74f | 8.0.0 | Inflated output allocated before `maxDecompressionRatio` is checked (added 2026-12-10) |
 
-All are HIGH. Resolution: **suppressed** in `.trivyignore`, because no npm
-release vendors a fixed `tar` yet.
+All are HIGH. Two (CVE-2026-140230 and CVE-2026-140231) are not yet in
+Trivy's DB, so their severity is the advisory's. Resolution: **suppressed**
+in `.trivyignore`, because no npm release vendors a fixed `tar` yet.
 
 **No fixed npm release:** `tar` 8.0.0 was published 2026-11-28. The newest
 npm releases, 11.21.3 and 12.2.3 (`latest`), both from 2026-11-18, vendor
@@ -2294,6 +2297,6 @@ integrity verification when `NPM_CONFIG_REGISTRY` is attacker-controlled.
 
 ---
 
-**Last updated:** 2026-12-05
+**Last updated:** 2026-12-10
 
 **Next review:** 2027-01-05
