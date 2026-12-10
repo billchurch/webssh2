@@ -2020,6 +2020,32 @@ YAML and a plain ignore file together, so every future suppression goes in
 `.trivyignore.yaml` with a path scope and an expiry. `npm audit` in
 `build-lint-test` still covers `tar` in the lockfile.
 
+Which ignore file each scan reads:
+
+| Scan | Ignore file |
+| --- | --- |
+| `docker-image-scan` (PR gate, `ci.yml`) | `.trivyignore.yaml` from the PR's tree |
+| `docker-publish` build (release, push to main, manual dispatch) | main's `.trivyignore.yaml`, checked out into `scan-policy/`, so a dispatch that rebuilds an older release tag (whose tree has only `.trivyignore`) is scanned against the current policy |
+| `rebuild-release-tags` | main's `.trivyignore.yaml`, sparse-checked out, as before |
+| `build-lint-test` filesystem scan | none: it passes no `trivyignores`, and Trivy's default `.trivyignore` no longer exists. It scans the lockfile, which has no `tar`, and only uploads SARIF (no exit code), so nothing it reported changes |
+
+**When the entries expire (2027-01-10):** all 22 expire together, so from that
+day `docker-image-scan` fails on every PR that touches the image, and the
+release and rebuild scans fail closed, so no image publishes. The expected
+response is one PR that changes only `.trivyignore.yaml` and this section:
+
+1. Check whether an npm release vendoring `tar` >= 8.0.2 has cleared the
+   quarantine. If one has, bump `NPM_VERSION`/`NPM_SHA256` in the Dockerfile
+   and delete the entries (and this section's suppression).
+2. If not, re-check the exposure above against the current image (still only
+   npm's own copy, still no untrusted tarballs), add a dated note here, and
+   move `expired_at` forward by at most a month or two.
+
+That PR changes `.trivyignore.yaml`, so its own `docker-image-scan` runs and
+shows whether the new policy passes. Do the review before the date to avoid
+the outage. Never drop the `paths` scope or the `expired_at` to clear a
+failure.
+
 ---
 
 ## Withdrawn demo TLS key in the nginx example (2026-12-03)

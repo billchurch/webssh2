@@ -265,6 +265,20 @@ jobs:
           fetch-tags: true
           ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
 
+      # The scan policy tracks main, not the tree being built: a dispatch
+      # that rebuilds an older release_tag checks out a tree that may predate
+      # .trivyignore.yaml (or carry stale entries). After the checkout above,
+      # whose clean would remove it.
+      - name: Checkout main .trivyignore.yaml for scan suppression
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          ref: main
+          path: scan-policy
+          sparse-checkout: |
+            .trivyignore.yaml
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Check required secrets
         env:
           DOCKERHUB_USER: ${{ secrets.DOCKER_USERNAME }}
@@ -346,7 +360,7 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           cache: true
-          trivyignores: .trivyignore.yaml
+          trivyignores: scan-policy/.trivyignore.yaml
           # Keep --severity CRITICAL,HIGH applied to BOTH SARIF generation and
           # exit-code evaluation; without this trivy-action unsets TRIVY_SEVERITY
           # in sarif mode and silently disables the gate.
