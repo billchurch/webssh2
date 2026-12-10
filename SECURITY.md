@@ -1653,6 +1653,20 @@ and no untrusted ignore patterns.
 
 ---
 
+## minimatch matcher-cache proto key (GHSA-3924-r96c-gp9w, 2026-12-10)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | An options object with a `__proto__` key bypasses the cache-key weighting of minimatch's shared matcher cache |
+| Affected component | `minimatch` >= 11.0.6, <= 11.0.9 (LOW); we pinned 11.0.8 through `overrides` |
+| Our exposure | Dev toolchain only: `eslint`, `@eslint/config-array`, `@typescript-eslint/typescript-estree`, `eslint-plugin-sonarjs` and the client workspace's `glob` → `minimatch` (one hoisted copy). Not in the production install or the Docker image |
+| Vulnerable | No in practice: the patterns and options come from the repo's own lint config and ignore lists, never from untrusted input, and the shipped server never loads minimatch |
+| Remediation | The `overrides` pin moves to exactly `minimatch@11.0.10` (published 2026-11-30, past the seven-day quarantine); `npm ls minimatch --all` shows only 11.0.10. 11.0.11 and 11.0.12 were not taken: both were under seven days old |
+| Verification | 11.0.10 is published by `isaacs` (sole maintainer, as for 11.0.8) through GitHub Actions with npm provenance attestations. The 11.0.8..11.0.10 source diff copies options into a null-prototype object and fixes numeric-range expansion inside `!()`, `*()` and `+()` extglobs; its runtime dependencies are unchanged and it has no install scripts |
+| Assessed | 2026-12-10 |
+
+---
+
 ## Bundled-npm findings in the runtime image (Trivy, 2026-08-18)
 
 Trivy's image scan (`docker-image-scan` CI job) began flagging two HIGH CVEs
