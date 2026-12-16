@@ -50,9 +50,10 @@ const NOT_A_HOST = /[\s/\\@?#]/
  * Unspecified addresses. Browsers send requests for http://0.0.0.0 to this
  * machine, and such a destination isn't potentially trustworthy, so a
  * foreign page's no-cors GET there carries no Origin and no Sec-Fetch-*.
- * The dev server is never reached at these names legitimately: refuse them.
+ * The dev server is never reached at these names legitimately: refuse them,
+ * the IPv4-mapped form (`[::ffff:0:0]`, as the URL parser writes it) too.
  */
-const UNSPECIFIED_ADDRESSES = new Set(['0.0.0.0', '::'])
+const UNSPECIFIED_ADDRESSES = new Set(['0.0.0.0', '::', '::ffff:0:0'])
 
 /** Characters a bare origin never contains (userinfo, query, fragment). */
 const NOT_AN_ORIGIN = /[\s\\@?#]/
@@ -103,38 +104,76 @@ export function hostnameOf(hostHeader) {
 }
 
 /**
- * Whether an allowedHosts entry is narrow enough to keep: an IP literal,
- * an exact name (`localhost`, `mybox`, `dev.lan`), or a `.`-prefixed
- * suffix with at least two labels, never with a port. An exact name
- * matches only itself, and a rebinding page can't make the browser
- * resolve a name it doesn't own. `.` alone, `.com`, `*`, `true`, entries
- * with a `:` and names with an empty label (a trailing dot) would let a
- * rebinding page through, so they are ignored, wherever the list came
- * from. This catches only the obvious cases: a public suffix such as
- * `.co.uk` or `.github.io` passes and is just as unsafe, so never list
- * one.
+ * Why an allowedHosts entry is unsafe, or null when it is safe to keep.
+ *
+ * Safe: an IP literal, an exact name (`localhost`, `mybox`, `dev.lan`),
+ * or a `.`-prefixed suffix with at least three labels (`.dev.example.com`).
+ * An exact name matches only itself, and a rebinding page can't make the
+ * browser resolve a name it doesn't own. A suffix matches every name
+ * below it, so it must sit below a registrable domain: two labels could be
+ * a public suffix (`.co.uk`, `.github.io`) under which anyone can register
+ * a name. That rule fails closed: `.example.test` needs a third label
+ * (`.dev.example.test`), or list exact names instead.
+ *
+ * Unsafe: `true` in any letter case (whoever wrote it meant "any host"),
+ * wildcards, entries with a port or other non-host characters, and names
+ * with an empty label, such as a trailing dot.
  */
-export function isSafeAllowedHost(entry) {
+export function allowedHostProblem(entry) {
   if (typeof entry !== 'string') {
-    return false
+    return 'not a host name'
   }
   // An IP literal adds nothing: Vite and the guard accept IP addresses
   // anyway (the guard refuses the unspecified ones before this list).
   if (isIP(entry) !== 0) {
-    return true
+    return null
   }
-  // `true` would be a literal name to Vite, but whoever wrote it meant
-  // "any host": refuse it rather than let it look accepted.
-  if (NOT_A_HOST.test(entry) || entry.includes(':') || entry === 'true') {
-    return false
+  if (entry.toLowerCase() === 'true') {
+    return '"true" means any host'
+  }
+  if (entry.includes('*')) {
+    return 'wildcards match any host'
+  }
+  if (NOT_A_HOST.test(entry) || entry.includes(':')) {
+    return 'not a bare host name (no port, path or spaces)'
   }
   const suffix = entry.startsWith('.')
   const labels = (suffix ? entry.slice(1) : entry).split('.')
-  return (
-    !entry.includes('*') &&
-    (!suffix || labels.length >= 2) &&
-    labels.every((label) => label !== '')
-  )
+  if (entry.endsWith('.')) {
+    return 'trailing dot: list the name without it'
+  }
+  if (labels.some((label) => label === '')) {
+    return 'empty label'
+  }
+  if (suffix && labels.length < 3) {
+    return 'a suffix needs at least three labels, so it cannot be a public suffix such as .co.uk'
+  }
+  return null
+}
+
+/** Whether an allowedHosts entry is safe to keep (see allowedHostProblem). */
+export function isSafeAllowedHost(entry) {
+  return allowedHostProblem(entry) === null
+}
+
+/**
+ * The entries of a resolved `server.allowedHosts` that make Vite's own Host
+ * check unsafe, each with the reason: all of it when it is `true`, else
+ * each entry allowedHostProblem objects to. Vite appends
+ * `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to the list unchecked, so the
+ * dev server refuses to start when this is not empty.
+ */
+export function unsafeAllowedHosts(allowedHosts) {
+  if (allowedHosts === true) {
+    return ['true ("any host")']
+  }
+  if (!Array.isArray(allowedHosts)) {
+    return [String(allowedHosts)]
+  }
+  return allowedHosts.flatMap((entry) => {
+    const problem = allowedHostProblem(entry)
+    return problem === null ? [] : [`${String(entry)} (${problem})`]
+  })
 }
 
 /**
@@ -252,23 +291,6 @@ export function createDevProxyBypass(getAllowedHosts = () => []) {
     const hosts = Array.isArray(allowedHosts) ? allowedHosts : []
     return isDevProxyRequestAllowed(request, hosts) ? undefined : false
   }
-}
-
-/**
- * The entries of a resolved `server.allowedHosts` that make Vite's own Host
- * check unsafe: all of it when it is `true`, else each entry that fails
- * isSafeAllowedHost. Vite appends `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`
- * to the list unchecked, so the dev server refuses to start when this is
- * not empty.
- */
-export function unsafeAllowedHosts(allowedHosts) {
-  if (allowedHosts === true) {
-    return ['true']
-  }
-  if (!Array.isArray(allowedHosts)) {
-    return [String(allowedHosts)]
-  }
-  return allowedHosts.filter((entry) => !isSafeAllowedHost(entry))
 }
 
 /**

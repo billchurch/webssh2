@@ -161,6 +161,29 @@ describe('dev server allowedHosts', () => {
     assert.ok(config.server.allowedHosts.includes('dev.lan'))
   })
 
+  it('does not stop vite build on the dev-server host check', async () => {
+    const saved = process.env[VAR]
+    process.env[VAR] = '.'
+    try {
+      const config = await resolveConfig(
+        { configFile, logLevel: 'silent' },
+        'build',
+        'production'
+      )
+      assert.strictEqual(config.command, 'build')
+    } finally {
+      if (saved === undefined) {
+        delete process.env[VAR]
+      } else {
+        process.env[VAR] = saved
+      }
+    }
+  })
+
+  it('names the reason for each refused entry', async () => {
+    await assert.rejects(resolveWith('dev.lan.'), /dev\.lan\. \(trailing dot/)
+  })
+
   it('keeps the port fixed', async () => {
     const config = await resolveConfig(
       { configFile, logLevel: 'silent' },

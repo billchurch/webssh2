@@ -67,13 +67,18 @@ function resolvedAllowedHosts() {
     plugin: {
       name: 'webssh2-allowed-hosts',
       configResolved(config) {
-        const unsafe = unsafeAllowedHosts(config.server.allowedHosts)
+        // Only a running server (dev or preview, both `serve`) answers
+        // Host headers; `vite build` must never stop on this.
+        const unsafe =
+          config.command === 'serve'
+            ? unsafeAllowedHosts(config.server.allowedHosts)
+            : []
         if (unsafe.length > 0) {
           throw new Error(
             [
               'Refusing to start: server.allowedHosts would let any site',
               'that rebinds its DNS name read the dev server',
-              `(${unsafe.join(', ')}). Check --host,`,
+              `(${unsafe.join('; ')}). Check --host,`,
               'WEBSSH2_DEV_ALLOWED_HOSTS and',
               '__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS.'
             ].join(' ')

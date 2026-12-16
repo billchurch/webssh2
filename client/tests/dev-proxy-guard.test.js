@@ -94,19 +94,22 @@ describe('isAllowedHostname', () => {
     assert.strictEqual(isAllowedHostname('0.0.0.0', ['0.0.0.0']), false)
     assert.strictEqual(isAllowedHostname(null), false)
     assert.strictEqual(isAllowedHostname('dev.lan', ['dev.lan']), true)
-    assert.strictEqual(isAllowedHostname('a.dev.lan', ['.dev.lan']), true)
-    assert.strictEqual(isAllowedHostname('dev.lan', ['.dev.lan']), true)
-    assert.strictEqual(isAllowedHostname('xdev.lan', ['.dev.lan']), false)
+    const suffix = ['.dev.example.lan']
+    assert.strictEqual(isAllowedHostname('a.dev.example.lan', suffix), true)
+    assert.strictEqual(isAllowedHostname('dev.example.lan', suffix), true)
+    assert.strictEqual(isAllowedHostname('xdev.example.lan', suffix), false)
+    // A two-label suffix could be a public suffix: ignored.
+    assert.strictEqual(isAllowedHostname('evil.co.uk', ['.co.uk']), false)
   })
 })
 
 describe('isSafeAllowedHost', () => {
-  it('keeps exact names, suffixes with two labels, and IP literals', () => {
+  it('keeps exact names, suffixes with three labels, and IP literals', () => {
     for (const entry of [
       'localhost',
       'mybox',
       'dev.lan',
-      '.dev.lan',
+      '.dev.example.lan',
       'a.b.example',
       '::1',
       '127.0.0.1'
@@ -124,6 +127,11 @@ describe('isSafeAllowedHost', () => {
       '..lan',
       '*',
       '*.example.com',
+      '.dev.lan',
+      '.co.uk',
+      '.github.io',
+      'TRUE',
+      'True',
       'true',
       '',
       'a b.lan',
@@ -144,11 +152,12 @@ describe('unsafeAllowedHosts', () => {
   })
 
   it('returns the unsafe entries, or all of a non-list', () => {
-    assert.deepStrictEqual(unsafeAllowedHosts(['dev.lan', '.', '.com']), [
-      '.',
-      '.com'
-    ])
-    assert.deepStrictEqual(unsafeAllowedHosts(true), ['true'])
+    const unsafe = unsafeAllowedHosts(['dev.lan', '.', '.co.uk', 'dev.lan.'])
+    assert.strictEqual(unsafe.length, 3)
+    assert.match(unsafe[0], /^\. \(/)
+    assert.match(unsafe[1], /^\.co\.uk \(.*three labels/)
+    assert.match(unsafe[2], /^dev\.lan\. \(trailing dot/)
+    assert.deepStrictEqual(unsafeAllowedHosts(true), ['true ("any host")'])
   })
 })
 
@@ -316,6 +325,8 @@ describe('isDevProxyRequestAllowed: other sites', () => {
 
   it('refuses the unspecified address as Host', () => {
     assert.strictEqual(allowed(http({ host: '0.0.0.0:3000' })), false)
+    const mapped = { host: '[::ffff:0:0]:3000' }
+    assert.strictEqual(allowed(http(mapped)), false)
     const v6 = { host: '[::]:3000', origin: 'http://[::]:3000' }
     assert.strictEqual(allowed(ws(v6)), false)
   })
@@ -393,10 +404,10 @@ describe('createDevProxyBypass', () => {
 
 describe('parseAllowedHosts', () => {
   it('splits, trims and lower-cases a comma-separated list', () => {
-    assert.deepStrictEqual(parseAllowedHosts(' Dev.lan, .example.com ,'), [
-      'dev.lan',
-      '.example.com'
-    ])
+    assert.deepStrictEqual(
+      parseAllowedHosts(' Dev.lan, .dev.example.com ,.example.com'),
+      ['dev.lan', '.dev.example.com']
+    )
   })
 
   it('never turns the host check off', () => {
