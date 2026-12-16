@@ -14,7 +14,8 @@ import {
   isSafeAllowedHost,
   isDevProxyRequestAllowed,
   parseAllowedHosts,
-  singleHeader
+  singleHeader,
+  unsafeAllowedHosts
 } from '../client/src/dev-proxy-guard.mjs'
 
 const DEV_HOST = 'localhost:3000'
@@ -38,8 +39,14 @@ describe('hostnameOf', () => {
     assert.strictEqual(hostnameOf('[::1]'), '::1')
   })
 
-  it('refuses hosts that are not in canonical form, as Vite does', () => {
-    for (const host of ['127.1:3000', '0x7f.0.0.1:3000', '[0:0::1]:3000']) {
+  it('refuses hosts that are not in canonical form', () => {
+    for (const host of [
+      '127.1:3000',
+      '0x7f.0.0.1:3000',
+      '[0:0::1]:3000',
+      'localhost:',
+      '[::1]:'
+    ]) {
       assert.strictEqual(hostnameOf(host), null, host)
     }
   })
@@ -82,6 +89,9 @@ describe('isAllowedHostname', () => {
     assert.strictEqual(isAllowedHostname('evil.example'), false)
     assert.strictEqual(isAllowedHostname('localhost.evil.example'), false)
     assert.strictEqual(isAllowedHostname('localhost.'), false)
+    assert.strictEqual(isAllowedHostname('0.0.0.0'), false)
+    assert.strictEqual(isAllowedHostname('::'), false)
+    assert.strictEqual(isAllowedHostname('0.0.0.0', ['0.0.0.0']), false)
     assert.strictEqual(isAllowedHostname(null), false)
     assert.strictEqual(isAllowedHostname('dev.lan', ['dev.lan']), true)
     assert.strictEqual(isAllowedHostname('a.dev.lan', ['.dev.lan']), true)
@@ -91,8 +101,14 @@ describe('isAllowedHostname', () => {
 })
 
 describe('isSafeAllowedHost', () => {
-  it('keeps names and suffixes with at least two labels', () => {
-    for (const entry of ['dev.lan', '.dev.lan', 'a.b.example']) {
+  it('keeps names and suffixes with at least two labels, and IP literals', () => {
+    for (const entry of [
+      'dev.lan',
+      '.dev.lan',
+      'a.b.example',
+      '::1',
+      '127.0.0.1'
+    ]) {
       assert.strictEqual(isSafeAllowedHost(entry), true, entry)
     }
   })
@@ -109,10 +125,28 @@ describe('isSafeAllowedHost', () => {
       'true',
       '',
       'a b.lan',
+      'dev.lan:3000',
       true
     ]) {
       assert.strictEqual(isSafeAllowedHost(entry), false, String(entry))
     }
+  })
+})
+
+describe('unsafeAllowedHosts', () => {
+  it('returns nothing for a safe list', () => {
+    assert.deepStrictEqual(
+      unsafeAllowedHosts(['dev.lan', '127.0.0.1', '::1']),
+      []
+    )
+  })
+
+  it('returns the unsafe entries, or all of a non-list', () => {
+    assert.deepStrictEqual(unsafeAllowedHosts(['dev.lan', '.', '.com']), [
+      '.',
+      '.com'
+    ])
+    assert.deepStrictEqual(unsafeAllowedHosts(true), ['true'])
   })
 })
 
@@ -210,7 +244,12 @@ describe('isDevProxyRequestAllowed: other sites', () => {
       'http://localhost:3000/x',
       'http://user@localhost:3000',
       'http://localhost:3000?x',
-      'http://localhost:3000, https://evil.example'
+      'http://localhost:3000, https://evil.example',
+      'http://localhost:3000?',
+      'http://localhost:3000#',
+      'http://@localhost:3000',
+      'http:\\\\localhost:3000',
+      'http://localhost:3000\\'
     ]) {
       const headers = { host: DEV_HOST, origin }
       assert.strictEqual(allowed(ws(headers)), false, origin)
@@ -271,6 +310,12 @@ describe('isDevProxyRequestAllowed: other sites', () => {
     assert.strictEqual(allowed(ws(headers), ['.']), false)
     const com = { host: 'evil.com:3000', origin: 'http://evil.com:3000' }
     assert.strictEqual(allowed(ws(com), ['.com']), false)
+  })
+
+  it('refuses the unspecified address as Host', () => {
+    assert.strictEqual(allowed(http({ host: '0.0.0.0:3000' })), false)
+    const v6 = { host: '[::]:3000', origin: 'http://[::]:3000' }
+    assert.strictEqual(allowed(ws(v6)), false)
   })
 
   it('refuses a request without a Host header', () => {
@@ -360,7 +405,10 @@ describe('parseAllowedHosts', () => {
   })
 
   it('drops entries that are not host names', () => {
-    assert.deepStrictEqual(parseAllowedHosts('a b,x/y,u@h,ok.lan'), ['ok.lan'])
+    assert.deepStrictEqual(
+      parseAllowedHosts('a b,x/y,u@h,dev.lan:3000,ok.lan'),
+      ['ok.lan']
+    )
   })
 
   it('returns an empty list when unset', () => {

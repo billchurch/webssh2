@@ -47,6 +47,17 @@ import { isIP } from 'node:net'
 const NOT_A_HOST = /[\s/\\@?#]/
 
 /**
+ * Unspecified addresses. Browsers send requests for http://0.0.0.0 to this
+ * machine, and such a destination isn't potentially trustworthy, so a
+ * foreign page's no-cors GET there carries no Origin and no Sec-Fetch-*.
+ * The dev server is never reached at these names legitimately: refuse them.
+ */
+const UNSPECIFIED_ADDRESSES = new Set(['0.0.0.0', '::'])
+
+/** Characters a bare origin never contains (userinfo, query, fragment). */
+const NOT_AN_ORIGIN = /[\s\\@?#]/
+
+/**
  * A header's only value, or undefined when it is absent; null for an array
  * of other than one value, which the caller refuses. Node's HTTP/1.1 parser
  * joins a repeated Origin or Sec-Fetch-Site with ", " (which then fails the
@@ -86,20 +97,30 @@ export function hostnameOf(hostHeader) {
   if (url === null) {
     return null
   }
-  const raw = hostHeader.toLowerCase().replace(/:\d*$/, '')
+  // A port, if present, has digits: a bare trailing colon is not canonical.
+  const raw = hostHeader.toLowerCase().replace(/:\d+$/, '')
   return url.hostname === raw ? url.hostname.replace(/^\[(.*)\]$/, '$1') : null
 }
 
 /**
  * Whether an allowedHosts entry is narrow enough to keep: a name with at
- * least two labels, or a `.`-prefixed suffix with at least two. `.` alone,
- * `.com`, `*`, `true` and names with a trailing dot would let a rebinding
- * page through, so they are ignored, wherever the list came from. This
+ * least two labels, or a `.`-prefixed suffix with at least two, and no
+ * port. `.` alone, `.com`, `*`, `true`, entries with a `:` and names with a
+ * trailing dot would let a rebinding page through, so they are ignored,
+ * wherever the list came from. This
  * catches only the obvious cases: a public suffix such as `.co.uk` or
  * `.github.io` passes and is just as unsafe, so never list one.
  */
 export function isSafeAllowedHost(entry) {
-  if (typeof entry !== 'string' || NOT_A_HOST.test(entry)) {
+  if (typeof entry !== 'string') {
+    return false
+  }
+  // An IP literal adds nothing: Vite and the guard accept IP addresses
+  // anyway (the guard refuses the unspecified ones before this list).
+  if (isIP(entry) !== 0) {
+    return true
+  }
+  if (NOT_A_HOST.test(entry) || entry.includes(':')) {
     return false
   }
   const name = entry.startsWith('.') ? entry.slice(1) : entry
@@ -124,6 +145,9 @@ export function isAllowedHostname(hostname, allowedHosts = []) {
   if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
     return true
   }
+  if (UNSPECIFIED_ADDRESSES.has(hostname)) {
+    return false
+  }
   if (isIP(hostname) !== 0) {
     return true
   }
@@ -138,7 +162,9 @@ export function isAllowedHostname(hostname, allowedHosts = []) {
 
 /** The canonical origin of an Origin header that is a bare http(s) origin, or null. */
 function canonicalOrigin(origin) {
-  if (origin.endsWith('/')) {
+  // The URL parser drops an empty `?`, `#` or `@` and turns `\` into `/`,
+  // so refuse them before parsing.
+  if (origin.endsWith('/') || NOT_AN_ORIGIN.test(origin)) {
     return null
   }
   let url
@@ -221,6 +247,23 @@ export function createDevProxyBypass(getAllowedHosts = () => []) {
     const hosts = Array.isArray(allowedHosts) ? allowedHosts : []
     return isDevProxyRequestAllowed(request, hosts) ? undefined : false
   }
+}
+
+/**
+ * The entries of a resolved `server.allowedHosts` that make Vite's own Host
+ * check unsafe: all of it when it is `true`, else each entry that fails
+ * isSafeAllowedHost. Vite appends `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`
+ * to the list unchecked, so the dev server refuses to start when this is
+ * not empty.
+ */
+export function unsafeAllowedHosts(allowedHosts) {
+  if (allowedHosts === true) {
+    return ['true']
+  }
+  if (!Array.isArray(allowedHosts)) {
+    return [String(allowedHosts)]
+  }
+  return allowedHosts.filter((entry) => !isSafeAllowedHost(entry))
 }
 
 /**

@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url'
 import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import { resolveBuildInfo, runGit } from './build-info.mjs'
-import { createDevProxyBypass, parseAllowedHosts } from './dev-proxy-guard.mjs'
+import {
+  createDevProxyBypass,
+  parseAllowedHosts,
+  unsafeAllowedHosts
+} from './dev-proxy-guard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -23,21 +27,23 @@ const fsAllow = [
   path.resolve(__dirname, '../../node_modules/.vite')
 ]
 
-// Never served, even inside fsAllow. Setting `fs.deny` replaces Vite's
-// defaults, so the first six entries repeat them (Vite 8.3.8). Patterns
-// without a slash match at any depth.
+// Never served, even inside fsAllow; Vite matches these ignoring case.
+// Setting `fs.deny` replaces Vite's defaults (8.3.8: `.env`, `.env.*`,
+// `*.{crt,pem,key,p12,pfx,cer,der}`, `.npmrc`, `.yarnrc.yml`,
+// `**/.git/**`), so this list covers each of them: `.env*` covers the
+// first two. Patterns without a slash match at any depth.
 const fsDeny = [
-  '.env',
-  '.env.*',
-  '*.{crt,pem,key,p12,pfx,cer,der}',
-  '.npmrc',
-  '.yarnrc.yml',
-  '**/.git/**',
+  '.env*',
   '*.env',
-  '.envrc',
+  '*.{crt,pem,key,p12,pfx,cer,der}',
   '*.{ppk,jks,keystore,asc,gpg}',
   'id_*',
-  'config.json'
+  '.npmrc',
+  '.yarnrc.yml',
+  '.netrc',
+  'credentials.*',
+  'config.json',
+  '**/.git/**'
 ]
 
 // Extra Host names the dev server answers to, besides localhost and IP
@@ -56,6 +62,12 @@ function resolvedAllowedHosts() {
     plugin: {
       name: 'webssh2-allowed-hosts',
       configResolved(config) {
+        const unsafe = unsafeAllowedHosts(config.server.allowedHosts)
+        if (unsafe.length > 0) {
+          throw new Error(
+            `Refusing to start: server.allowedHosts would let any site that rebinds its DNS name read the dev server (${unsafe.join(', ')}). Check WEBSSH2_DEV_ALLOWED_HOSTS and __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS.`
+          )
+        }
         resolved.hosts = config.server.allowedHosts
       }
     },
@@ -229,6 +241,9 @@ export default defineConfig(({ mode }) => {
 
     server: {
       port: 3000,
+      // The docs, the dev origin in WEBSSH2_HTTP_ORIGINS and the SSH tunnel
+      // all assume 3000: fail rather than move to another port.
+      strictPort: true,
       open: false,
       // Loopback only. A dev server reachable from the network lets anyone
       // there read the files below and, with vulnerable Vite versions, run

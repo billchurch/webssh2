@@ -25,8 +25,8 @@ node client/scripts/audit-gate.mjs
 starts the Vite dev server on `127.0.0.1:3000` only; open
 `http://localhost:3000`. Run the WebSSH2 server beside it with
 `WEBSSH2_LISTEN_IP=127.0.0.1` (it listens on every interface otherwise)
-and `WEBSSH2_HTTP_ORIGINS=http://localhost:3000` (without it the server
-refuses the dev page's socket); see
+and `WEBSSH2_HTTP_ORIGINS=http://localhost:3000,http://127.0.0.1:3000`
+(without it the server refuses the dev page's socket); see
 [Development Setup](../docs/development/SETUP.md#starting-the-server).
 
 To use the dev server from another machine, prefer an SSH tunnel
@@ -35,11 +35,11 @@ loopback. If you must listen on the network, opt in for that run on one
 address of a network you trust:
 `npm run dev --workspace client -- --host 192.0.2.10`, and add that
 origin to `WEBSSH2_HTTP_ORIGINS`. To reach it by another host name, list
-the name in `WEBSSH2_DEV_ALLOWED_HOSTS` (read by the dev server only). `--host` exposes three things to
-anyone who can reach that address: the files the dev server serves (the
-client workspace, `node_modules` and the caches there), any Vite dev-server
-vulnerability, and the `/ssh/socket.io` proxy to your local WebSSH2
-server. The proxy's guard is no defence against other programs, and only
+the name in `WEBSSH2_DEV_ALLOWED_HOSTS` (read by the dev server only).
+`--host` exposes three things to anyone who can reach that address: the
+files the dev server serves (the client workspace, `node_modules` and the
+caches there), any Vite dev-server vulnerability, and the
+`/ssh/socket.io` proxy to your local WebSSH2 server. The proxy's guard is no defence against other programs, and only
 a partial one against other web pages: on a plain-http address their
 no-cors GETs still reach the server's long-polling, though they can't read
 the replies.
