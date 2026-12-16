@@ -57,9 +57,10 @@ This starts the Vite dev server on port `3000` with hot module replacement:
 - It proxies `/ssh/socket.io` (WebSocket included) to `http://127.0.0.1:2222`
   (`server.proxy` in `client/client/src/vite.config.js`). Vite does not
   check the Host header of proxied WebSocket upgrades, so the proxy has its
-  own guard (`client/client/src/dev-proxy-guard.mjs`): it admits only
-  requests from the dev page itself, so other sites open in your browser,
-  DNS-rebinding pages included, can't reach the WebSSH2 server through it.
+  own guard (`client/client/src/dev-proxy-guard.mjs`): it refuses a Host
+  Vite would not accept and any request a browser marks as coming from
+  another site, so other sites open in your browser, DNS-rebinding pages
+  included, can't reach the WebSSH2 server through it.
 - It serves files from the `client/` workspace and the repository's
   `node_modules` only (`server.fs.allow`), not the rest of the repository
   (`config.json`, `.env*`, keys). Never set `server.allowedHosts: true`: it

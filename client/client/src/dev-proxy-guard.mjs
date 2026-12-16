@@ -98,7 +98,8 @@ function isSameOrigin(origin, hostHeader) {
 }
 
 /**
- * Whether a request to the dev proxy comes from the dev page itself.
+ * Whether a request to the dev proxy may pass: an accepted Host and no sign
+ * that another site sent it.
  * `headers` are Node's lower-cased request headers.
  */
 export function isDevProxyRequestAllowed(headers, allowedHosts = []) {

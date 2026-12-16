@@ -213,7 +213,7 @@ export default defineConfig(({ mode }) => {
           ws: true,
           changeOrigin: true,
           // Vite skips its Host check for proxied WebSocket upgrades; this
-          // admits only the dev page's own requests (dev-proxy-guard.mjs).
+          // refuses other sites' requests (dev-proxy-guard.mjs).
           bypass: createDevProxyBypass(allowedHosts)
         }
       }
