@@ -103,13 +103,16 @@ export function hostnameOf(hostHeader) {
 }
 
 /**
- * Whether an allowedHosts entry is narrow enough to keep: a name with at
- * least two labels, or a `.`-prefixed suffix with at least two, and no
- * port. `.` alone, `.com`, `*`, `true`, entries with a `:` and names with a
- * trailing dot would let a rebinding page through, so they are ignored,
- * wherever the list came from. This
- * catches only the obvious cases: a public suffix such as `.co.uk` or
- * `.github.io` passes and is just as unsafe, so never list one.
+ * Whether an allowedHosts entry is narrow enough to keep: an IP literal,
+ * an exact name (`localhost`, `mybox`, `dev.lan`), or a `.`-prefixed
+ * suffix with at least two labels, never with a port. An exact name
+ * matches only itself, and a rebinding page can't make the browser
+ * resolve a name it doesn't own. `.` alone, `.com`, `*`, `true`, entries
+ * with a `:` and names with an empty label (a trailing dot) would let a
+ * rebinding page through, so they are ignored, wherever the list came
+ * from. This catches only the obvious cases: a public suffix such as
+ * `.co.uk` or `.github.io` passes and is just as unsafe, so never list
+ * one.
  */
 export function isSafeAllowedHost(entry) {
   if (typeof entry !== 'string') {
@@ -120,14 +123,16 @@ export function isSafeAllowedHost(entry) {
   if (isIP(entry) !== 0) {
     return true
   }
-  if (NOT_A_HOST.test(entry) || entry.includes(':')) {
+  // `true` would be a literal name to Vite, but whoever wrote it meant
+  // "any host": refuse it rather than let it look accepted.
+  if (NOT_A_HOST.test(entry) || entry.includes(':') || entry === 'true') {
     return false
   }
-  const name = entry.startsWith('.') ? entry.slice(1) : entry
-  const labels = name.split('.')
+  const suffix = entry.startsWith('.')
+  const labels = (suffix ? entry.slice(1) : entry).split('.')
   return (
-    !name.includes('*') &&
-    labels.length >= 2 &&
+    !entry.includes('*') &&
+    (!suffix || labels.length >= 2) &&
     labels.every((label) => label !== '')
   )
 }

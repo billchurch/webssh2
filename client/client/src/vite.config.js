@@ -41,7 +41,12 @@ const fsDeny = [
   '.npmrc',
   '.yarnrc.yml',
   '.netrc',
+  '_netrc',
+  '.pgpass',
+  '.git-credentials',
+  'credentials',
   'credentials.*',
+  '*.p8',
   'config.json',
   '**/.git/**'
 ]
@@ -65,7 +70,13 @@ function resolvedAllowedHosts() {
         const unsafe = unsafeAllowedHosts(config.server.allowedHosts)
         if (unsafe.length > 0) {
           throw new Error(
-            `Refusing to start: server.allowedHosts would let any site that rebinds its DNS name read the dev server (${unsafe.join(', ')}). Check WEBSSH2_DEV_ALLOWED_HOSTS and __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS.`
+            [
+              'Refusing to start: server.allowedHosts would let any site',
+              'that rebinds its DNS name read the dev server',
+              `(${unsafe.join(', ')}). Check --host,`,
+              'WEBSSH2_DEV_ALLOWED_HOSTS and',
+              '__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS.'
+            ].join(' ')
           )
         }
         resolved.hosts = config.server.allowedHosts

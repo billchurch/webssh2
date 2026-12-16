@@ -34,6 +34,12 @@ const DENIED = [
   'local.env'
 ]
 const SERVED = ['notes.txt']
+// Inside the dev server's root, for requests by root-relative URL.
+const rootFixtureDir = path.resolve(
+  here,
+  `../client/src/.dev-server-config-test-${process.pid}`
+)
+const ROOT_DENIED = ['CONFIG.JSON', '.ENV']
 
 describe('dev server fs.deny', () => {
   let server
@@ -43,6 +49,10 @@ describe('dev server fs.deny', () => {
     fs.mkdirSync(fixtureDir, { recursive: true })
     for (const name of [...DENIED, ...SERVED]) {
       fs.writeFileSync(path.join(fixtureDir, name), 'fixture\n')
+    }
+    fs.mkdirSync(rootFixtureDir, { recursive: true })
+    for (const name of [...ROOT_DENIED, ...SERVED]) {
+      fs.writeFileSync(path.join(rootFixtureDir, name), 'fixture\n')
     }
     server = await createServer({
       configFile,
@@ -59,6 +69,7 @@ describe('dev server fs.deny', () => {
   after(async () => {
     await server?.close()
     fs.rmSync(fixtureDir, { recursive: true, force: true })
+    fs.rmSync(rootFixtureDir, { recursive: true, force: true })
   })
 
   const statusOf = async (name, query = '') => {
@@ -80,6 +91,24 @@ describe('dev server fs.deny', () => {
       assert.strictEqual(await statusOf(name), 200)
     })
   }
+
+  const rootStatusOf = async (name, query = '') => {
+    const dir = path.basename(rootFixtureDir)
+    const res = await fetch(`${base}/${dir}/${name}${query}`)
+    await res.arrayBuffer()
+    return res.status
+  }
+
+  for (const name of ROOT_DENIED) {
+    it(`refuses ${name} by root-relative URL`, async () => {
+      assert.strictEqual(await rootStatusOf(name, '?raw'), 403)
+      assert.strictEqual(await rootStatusOf(name, '?import'), 403)
+    })
+  }
+
+  it('serves a root-relative control file', async () => {
+    assert.strictEqual(await rootStatusOf('notes.txt', '?raw'), 200)
+  })
 
   it('refuses a file outside fs.allow', async () => {
     const outside = path.resolve(here, '../package.json')
@@ -113,6 +142,17 @@ describe('dev server allowedHosts', () => {
   it('refuses to start when Vite would accept any rebinding name', async () => {
     for (const value of ['.', '.com', 'dev.lan:3000']) {
       await assert.rejects(resolveWith(value), /Refusing to start/, value)
+    }
+  })
+
+  it('starts with --host localhost, a single-label name or an address', async () => {
+    for (const host of ['localhost', 'devbox', 'dev.lan', '0.0.0.0', '::']) {
+      const config = await resolveConfig(
+        { configFile, logLevel: 'silent', server: { host } },
+        'serve',
+        'development'
+      )
+      assert.strictEqual(config.server.host, host)
     }
   })
 

@@ -39,11 +39,10 @@ the name in `WEBSSH2_DEV_ALLOWED_HOSTS` (read by the dev server only).
 `--host` exposes three things to anyone who can reach that address: the
 files the dev server serves (the client workspace, `node_modules` and the
 caches there), any Vite dev-server vulnerability, and the
-`/ssh/socket.io` proxy to your local WebSSH2 server. The proxy's guard is no defence against other programs, and only
-a partial one against other web pages: on a plain-http address their
-no-cors GETs still reach the server's long-polling, though they can't read
-the replies.
-See
+`/ssh/socket.io` proxy to your local WebSSH2 server. The proxy's guard
+is no defence against other programs, and only a partial one against
+other web pages: on a plain-http address their no-cors GETs still reach
+the server's long-polling, though they can't read the replies. See
 [Reaching the dev server from another device](../docs/development/SETUP.md#reaching-the-dev-server-from-another-device).
 
 The build stamps the bundle with the commit sha and date. It reads

@@ -101,8 +101,10 @@ describe('isAllowedHostname', () => {
 })
 
 describe('isSafeAllowedHost', () => {
-  it('keeps names and suffixes with at least two labels, and IP literals', () => {
+  it('keeps exact names, suffixes with two labels, and IP literals', () => {
     for (const entry of [
+      'localhost',
+      'mybox',
       'dev.lan',
       '.dev.lan',
       'a.b.example',
@@ -117,7 +119,7 @@ describe('isSafeAllowedHost', () => {
     for (const entry of [
       '.',
       '.com',
-      'lan',
+      '.lan',
       'dev.lan.',
       '..lan',
       '*',
@@ -136,7 +138,7 @@ describe('isSafeAllowedHost', () => {
 describe('unsafeAllowedHosts', () => {
   it('returns nothing for a safe list', () => {
     assert.deepStrictEqual(
-      unsafeAllowedHosts(['dev.lan', '127.0.0.1', '::1']),
+      unsafeAllowedHosts(['localhost', 'mybox', 'dev.lan', '127.0.0.1', '::1']),
       []
     )
   })
@@ -399,7 +401,7 @@ describe('parseAllowedHosts', () => {
 
   it('never turns the host check off', () => {
     assert.deepStrictEqual(
-      parseAllowedHosts('true,*,*.example.com, ,.,.com,lan,dev.lan.'),
+      parseAllowedHosts('true,*,*.example.com, ,.,.com,.lan,dev.lan.'),
       []
     )
   })

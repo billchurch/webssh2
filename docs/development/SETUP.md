@@ -80,8 +80,9 @@ assume `3000`.
   check the Host header of proxied WebSocket upgrades, so the proxy has its
   own guard (`client/client/src/dev-proxy-guard.mjs`). It refuses a Host
   that Vite would not accept, that isn't in canonical form, or that is an
-  unspecified address (`0.0.0.0`, `::`), which stops DNS rebinding. It also refuses an Origin other than the dev server's own
-  (scheme included), a WebSocket upgrade without Origin, and a request
+  unspecified address (`0.0.0.0`, `::`), which stops DNS rebinding. It
+  also refuses an Origin other than the dev server's own (scheme
+  included), a WebSocket upgrade without Origin, and a request
   whose `Sec-Fetch-*` headers say another site sent it. Other sites open
   in your browser can't open a socket to the WebSSH2 server through it.
   Behind an HTTPS-terminating proxy the browser's https Origin never
@@ -96,7 +97,8 @@ assume `3000`.
   so don't link anything private into these directories. Inside them,
   `server.fs.deny` still refuses, in any letter case: `.env*`, `*.env`,
   `*.{crt,pem,key,p12,pfx,cer,der}`, `*.{ppk,jks,keystore,asc,gpg}`,
-  `id_*`, `.npmrc`, `.yarnrc.yml`, `.netrc`, `credentials.*`,
+  `*.p8`, `id_*`, `.npmrc`, `.yarnrc.yml`, `.netrc`, `_netrc`,
+  `.pgpass`, `.git-credentials`, `credentials`, `credentials.*`,
   `config.json` and `**/.git/**` (tested in
   `client/tests/dev-server-config.test.js`). Never set
   `server.allowedHosts: true`: it turns off Vite's Host check. The dev
