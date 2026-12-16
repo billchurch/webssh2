@@ -1681,6 +1681,21 @@ and no untrusted ignore patterns.
 
 ---
 
+## node-semver range-parsing ReDoS (GHSA-rfgr-cjwv-66j6 / CVE-2026-137201, 2026-12-16)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Regular-expression denial of service when `semver` parses a crafted range string (comparator whitespace trimming) (MEDIUM) |
+| Affected component | `semver` >= 7.0.0, < 7.8.6. We resolved one hoisted `semver` 7.8.5; the `@babel/core` and `@babel/helper-compilation-targets` copies are 6.3.2, outside the vulnerable range |
+| Our exposure | The only production-scope dependent is `better-sqlite3` → `prebuild-install` → `node-abi`, which runs at install time, not in the server. Everything else is dev tooling (`@typescript-eslint/typescript-estree`, `eslint-plugin-n`, `eslint-compat-utils`, `eslint-plugin-sonarjs`, `html-validate`, `make-dir`). `app/` never imports `semver` |
+| Vulnerable | No in practice: no code path parses a range supplied by a user; the ranges come from package metadata and the repo's own config |
+| Remediation | Lockfile-only update (`npm update semver`): the hoisted copy moves 7.8.5 → 7.8.6 (published 2026-11-02, past the seven-day quarantine) and every 7.x path dedupes to it, so no override is needed. `npm ls semver --all` shows only 7.8.6 and the two 6.3.2 copies. No other dependency changes |
+| Docker image | The runtime image's global npm, pinned to 11.21.2 (Dockerfile `NPM_VERSION`/`NPM_SHA256`), already vendors `semver` 7.8.6 (npm 11.21.2 declares `semver ^7.8.6`; checked in the pinned tarball, SHA-256 `8ad8563b…61f5`), so the npm pin needs no change and no `.trivyignore` entry. The image's application tree keeps one `semver`, `node-abi`'s, because `npm prune --omit=dev` keeps production dependencies; it is the hoisted copy, now 7.8.6 |
+| Verification | 7.8.6 is published from `npm/node-semver` by GitHub Actions trusted publishing with SLSA provenance, as was 7.8.5 (maintainers are the npm CLI team). The 7.8.5..7.8.6 package diff replaces the `COMPARATORTRIM` regex replacement in `classes/range.js` with a linear scanner (`internal/trim-comparator-whitespace.js`) and adds a whitespace table to `internal/constants.js`; no dependencies, no install scripts |
+| Assessed | 2026-12-16 |
+
+---
+
 ## Bundled-npm findings in the runtime image (Trivy, 2026-08-18)
 
 Trivy's image scan (`docker-image-scan` CI job) began flagging two HIGH CVEs
@@ -2367,6 +2382,6 @@ integrity verification when `NPM_CONFIG_REGISTRY` is attacker-controlled.
 
 ---
 
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-16
 
 **Next review:** 2027-01-05
