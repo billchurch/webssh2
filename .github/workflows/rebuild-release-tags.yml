@@ -279,12 +279,15 @@ jobs:
             echo "git_commit_date=$(git log -1 --format=%cI HEAD)"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+      # Docker Hub first: setup-buildx pulls the BuildKit image from Docker
+      # Hub, and anonymous pulls from shared runners get rate-limited.
+      - name: Login to Docker Hub
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
           registry: docker.io
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
       - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
           registry: ghcr.io
@@ -406,14 +409,20 @@ jobs:
           merge-multiple: true
           path: digests
 
-      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+      # Docker Hub first, as above. This job only runs `buildx imagetools`,
+      # which talks to the registries directly, so the docker driver is
+      # enough and no BuildKit container is pulled.
+      - name: Login to Docker Hub
         if: env.SIMULATE != 'true'
-      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
-        if: env.SIMULATE != 'true'
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
           registry: docker.io
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        if: env.SIMULATE != 'true'
+        with:
+          driver: docker
       - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         if: env.SIMULATE != 'true'
         with:
@@ -556,6 +565,9 @@ jobs:
     env:
       # The quay repository. Also set in docker-publish.yml.
       QUAY_IMAGE: quay.io/webssh2/webssh2
+      # Optional read-only Docker Hub token for the login before setup-buildx.
+      DOCKER_PULL_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PULL_TOKEN: ${{ secrets.DOCKER_PULL_TOKEN }}
     steps:
       - name: Check for the quay robot
         id: creds
@@ -578,8 +590,24 @@ jobs:
           sparse-checkout: .github/actions
           persist-credentials: false
 
+      # Docker Hub first, with the read-only pull token (never the publishing
+      # token): it only raises the anonymous pull rate limit, and is skipped
+      # when the secret is not set. This job only runs `buildx imagetools`,
+      # so the docker driver is enough and no BuildKit container is pulled.
+      - name: Login to Docker Hub (raise anon rate-limit)
+        if: >-
+          steps.creds.outputs.present == 'true' &&
+          env.DOCKER_PULL_USERNAME != '' &&
+          env.DOCKER_PULL_TOKEN != ''
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: docker.io
+          username: ${{ env.DOCKER_PULL_USERNAME }}
+          password: ${{ env.DOCKER_PULL_TOKEN }}
       - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
         if: steps.creds.outputs.present == 'true'
+        with:
+          driver: docker
       # Keyless: an OIDC token exchanged for a one-hour robot token.
       - name: Log in to quay.io (OIDC robot federation)
         if: steps.creds.outputs.present == 'true'
