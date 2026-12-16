@@ -49,6 +49,13 @@ npm run dev --workspace client
 
 This starts the Vite dev server on port `3000` with hot module replacement:
 
+- It listens on `localhost` only. A Vite dev server is not hardened for
+  network exposure: anyone who can reach it can read files on your machine
+  and, with vulnerable Vite versions, run code
+  ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)).
+  To reach it from another device on a network you trust, opt in for that
+  run with `npm run dev --workspace client -- --host` (all interfaces) or
+  `-- --host <address>`.
 - It proxies `/ssh/socket.io` (WebSocket included) to `http://localhost:2222`
   (`server.proxy` in `client/client/src/vite.config.js`)
 - It fills the page's JSON config block with a development config, so the

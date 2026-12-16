@@ -21,6 +21,11 @@ npm run build:client      # Vite bundle in dist/public
 node client/scripts/audit-gate.mjs
 ```
 
+`npm run dev --workspace client` starts the Vite dev server on
+`localhost:3000` only. To reach it from another device on a network you
+trust, opt in for that run with `npm run dev --workspace client -- --host`;
+see [Development Setup](../docs/development/SETUP.md).
+
 The build stamps the bundle with the commit sha and date. It reads
 `GIT_SHA` and `GIT_COMMIT_DATE` from the environment, then asks `git`, and
 falls back to fixed values, so it builds without `.git`.
