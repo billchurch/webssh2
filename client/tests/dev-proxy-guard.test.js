@@ -1,7 +1,7 @@
 /**
  * The dev server's /ssh/socket.io proxy guard (client/src/dev-proxy-guard.mjs):
  * Vite skips its Host check for proxied WebSocket upgrades, so the guard
- * admits only the dev page's own requests.
+ * refuses requests that another site sent.
  */
 
 import { describe, it } from 'node:test'
@@ -11,8 +11,20 @@ import {
   createDevProxyBypass,
   hostnameOf,
   isAllowedHostname,
-  isDevProxyRequestAllowed
+  isDevProxyRequestAllowed,
+  parseAllowedHosts,
+  singleHeader
 } from '../client/src/dev-proxy-guard.mjs'
+
+const DEV_HOST = 'localhost:3000'
+const DEV_ORIGIN = 'http://localhost:3000'
+
+/** An HTTP request (Socket.IO polling) with these headers. */
+const http = (headers, extra = {}) => ({ headers, upgrade: false, ...extra })
+/** A WebSocket upgrade with these headers. */
+const ws = (headers, extra = {}) => ({ headers, upgrade: true, ...extra })
+
+const allowed = (request, hosts) => isDevProxyRequestAllowed(request, hosts)
 
 describe('hostnameOf', () => {
   it('returns the lower-cased hostname without the port', () => {
@@ -20,16 +32,29 @@ describe('hostnameOf', () => {
     assert.strictEqual(hostnameOf('127.0.0.1:3000'), '127.0.0.1')
   })
 
-  it('strips IPv6 brackets', () => {
+  it('strips IPv6 brackets and canonicalises the address', () => {
     assert.strictEqual(hostnameOf('[::1]:3000'), '::1')
+    assert.strictEqual(hostnameOf('[0:0::1]:3000'), '::1')
+  })
+
+  it('accepts explicit default ports', () => {
+    assert.strictEqual(hostnameOf('localhost:80'), 'localhost')
+    assert.strictEqual(hostnameOf('localhost:443'), 'localhost')
   })
 
   it('rejects missing and malformed Host headers', () => {
-    assert.strictEqual(hostnameOf(undefined), null)
-    assert.strictEqual(hostnameOf(''), null)
-    assert.strictEqual(hostnameOf('user@localhost:3000'), null)
-    assert.strictEqual(hostnameOf('localhost:3000/path'), null)
-    assert.strictEqual(hostnameOf('local host'), null)
+    for (const host of [
+      undefined,
+      '',
+      'user@localhost:3000',
+      'localhost:3000/path',
+      'local host',
+      'localhost?x',
+      'localhost#x',
+      'localhost\\x'
+    ]) {
+      assert.strictEqual(hostnameOf(host), null, String(host))
+    }
   })
 })
 
@@ -49,6 +74,7 @@ describe('isAllowedHostname', () => {
   it('rejects other names unless listed', () => {
     assert.strictEqual(isAllowedHostname('evil.example'), false)
     assert.strictEqual(isAllowedHostname('localhost.evil.example'), false)
+    assert.strictEqual(isAllowedHostname('localhost.'), false)
     assert.strictEqual(isAllowedHostname(null), false)
     assert.strictEqual(isAllowedHostname('dev.lan', ['dev.lan']), true)
     assert.strictEqual(isAllowedHostname('a.dev.lan', ['.dev.lan']), true)
@@ -57,33 +83,81 @@ describe('isAllowedHostname', () => {
   })
 })
 
-describe('isDevProxyRequestAllowed', () => {
-  it('allows a WebSocket upgrade from the dev page itself', () => {
-    const headers = { host: 'localhost:3000', origin: 'http://localhost:3000' }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), true)
+describe('singleHeader', () => {
+  it('passes single values and absence through', () => {
+    assert.strictEqual(singleHeader('a'), 'a')
+    assert.strictEqual(singleHeader(['a']), 'a')
+    assert.strictEqual(singleHeader(undefined), undefined)
   })
 
-  it('allows the dev page reached by IP address (--host <address>)', () => {
+  it('returns null for repeated values', () => {
+    assert.strictEqual(singleHeader(['a', 'b']), null)
+    assert.strictEqual(singleHeader([]), null)
+  })
+})
+
+describe('isDevProxyRequestAllowed: the dev page itself', () => {
+  it('allows its WebSocket upgrade', () => {
+    assert.strictEqual(
+      allowed(ws({ host: DEV_HOST, origin: DEV_ORIGIN })),
+      true
+    )
+  })
+
+  it('allows it when reached by IP address (--host <address>)', () => {
     const headers = {
       host: '192.0.2.10:3000',
       origin: 'http://192.0.2.10:3000'
     }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), true)
+    assert.strictEqual(allowed(ws(headers)), true)
   })
 
-  it('allows a same-origin browser request sent without Origin', () => {
-    const headers = { host: 'localhost:3000', 'sec-fetch-site': 'same-origin' }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), true)
+  it('allows a same-origin polling GET without Origin', () => {
+    const headers = { host: DEV_HOST, 'sec-fetch-site': 'same-origin' }
+    assert.strictEqual(allowed(http(headers)), true)
   })
 
-  it('refuses another site open in the browser', () => {
-    const headers = { host: 'localhost:3000', origin: 'https://evil.example' }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), false)
+  it('allows a polling GET with no Origin and no fetch metadata', () => {
+    // A page on http://<address>:3000 is not potentially trustworthy, so
+    // its same-origin GET carries neither header.
+    assert.strictEqual(allowed(http({ host: '192.0.2.10:3000' })), true)
+  })
+
+  it('compares origins after canonicalising case and default ports', () => {
+    const upper = { host: DEV_HOST, origin: 'http://LOCALHOST:3000' }
+    assert.strictEqual(allowed(ws(upper)), true)
+    const port80 = { host: 'localhost:80', origin: 'http://localhost' }
+    assert.strictEqual(allowed(ws(port80)), true)
+    const tls = { host: 'localhost:443', origin: 'https://localhost' }
+    assert.strictEqual(allowed(ws(tls, { protocol: 'https:' })), true)
+  })
+
+  it('accepts a mixed-case Sec-Fetch-Site', () => {
+    const headers = { host: DEV_HOST, 'sec-fetch-site': ' Same-Origin ' }
+    assert.strictEqual(allowed(http(headers)), true)
+  })
+})
+
+describe('isDevProxyRequestAllowed: other sites', () => {
+  it('refuses a foreign Origin', () => {
+    const headers = { host: DEV_HOST, origin: 'https://evil.example' }
+    assert.strictEqual(allowed(ws(headers)), false)
+    assert.strictEqual(allowed(http(headers)), false)
   })
 
   it('refuses another local port (a different origin)', () => {
-    const headers = { host: 'localhost:3000', origin: 'http://localhost:8080' }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), false)
+    const headers = { host: DEV_HOST, origin: 'http://localhost:8080' }
+    assert.strictEqual(allowed(ws(headers)), false)
+  })
+
+  it('refuses another scheme on the same host and port', () => {
+    const https = { host: DEV_HOST, origin: 'https://localhost:3000' }
+    assert.strictEqual(allowed(ws(https)), false)
+    const http80 = { host: 'dev.lan', origin: 'http://dev.lan' }
+    assert.strictEqual(
+      allowed(ws(http80, { protocol: 'https:' }), ['dev.lan']),
+      false
+    )
   })
 
   it('refuses a DNS-rebinding page even though it is same-origin', () => {
@@ -91,59 +165,146 @@ describe('isDevProxyRequestAllowed', () => {
       host: 'evil.example:3000',
       origin: 'http://evil.example:3000'
     }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), false)
+    assert.strictEqual(allowed(ws(headers)), false)
   })
 
-  it('refuses null, malformed and non-http origins', () => {
+  it('refuses null, malformed, non-http and non-bare origins', () => {
     for (const origin of [
       'null',
       'not a url',
       'file://localhost:3000',
-      'http://localhost:3000/x'
+      'http://localhost:3000/',
+      'http://localhost:3000/x',
+      'http://user@localhost:3000',
+      'http://localhost:3000?x',
+      'http://localhost:3000, https://evil.example'
     ]) {
-      const headers = { host: 'localhost:3000', origin }
-      assert.strictEqual(isDevProxyRequestAllowed(headers), false, origin)
+      const headers = { host: DEV_HOST, origin }
+      assert.strictEqual(allowed(ws(headers)), false, origin)
     }
   })
 
-  it('allows a request without Origin or fetch metadata', () => {
-    // A page on http://<address>:3000 is not a secure context, so its
-    // same-origin polling GET carries neither header.
-    const headers = { host: '192.0.2.10:3000' }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), true)
+  it('refuses a WebSocket upgrade without Origin', () => {
+    assert.strictEqual(allowed(ws({ host: DEV_HOST })), false)
+    const same = { host: DEV_HOST, 'sec-fetch-site': 'same-origin' }
+    assert.strictEqual(allowed(ws(same)), false)
   })
 
-  it('refuses a request without Origin whose fetch metadata is cross-site', () => {
+  it('refuses a GET without Origin whose fetch metadata is not same-origin', () => {
     for (const site of ['cross-site', 'same-site', 'none']) {
-      const headers = { host: 'localhost:3000', 'sec-fetch-site': site }
-      assert.strictEqual(isDevProxyRequestAllowed(headers), false, site)
+      const headers = { host: DEV_HOST, 'sec-fetch-site': site }
+      assert.strictEqual(allowed(http(headers)), false, site)
     }
+  })
+
+  it('treats any Sec-Fetch-* header as a browser, as the gateway does', () => {
+    const headers = { host: DEV_HOST, 'sec-fetch-mode': 'no-cors' }
+    assert.strictEqual(allowed(http(headers)), false)
+  })
+
+  it('refuses repeated header values', () => {
+    const origins = {
+      host: DEV_HOST,
+      origin: [DEV_ORIGIN, 'https://evil.example']
+    }
+    assert.strictEqual(allowed(ws(origins)), false)
+    const sites = {
+      host: DEV_HOST,
+      'sec-fetch-site': ['same-origin', 'cross-site']
+    }
+    assert.strictEqual(allowed(http(sites)), false)
+    const hosts = { host: [DEV_HOST, 'evil.example'], origin: DEV_ORIGIN }
+    assert.strictEqual(allowed(ws(hosts)), false)
   })
 
   it('refuses a request without a Host header', () => {
-    assert.strictEqual(
-      isDevProxyRequestAllowed({ origin: 'http://localhost:3000' }),
-      false
-    )
+    assert.strictEqual(allowed(ws({ origin: DEV_ORIGIN })), false)
   })
 
   it('honours the configured allowedHosts', () => {
     const headers = { host: 'dev.lan:3000', origin: 'http://dev.lan:3000' }
-    assert.strictEqual(isDevProxyRequestAllowed(headers), false)
-    assert.strictEqual(isDevProxyRequestAllowed(headers, ['dev.lan']), true)
+    assert.strictEqual(allowed(ws(headers)), false)
+    assert.strictEqual(allowed(ws(headers), ['dev.lan']), true)
   })
 })
 
 describe('createDevProxyBypass', () => {
+  const socket = { encrypted: false }
+
   it('returns false (Vite answers 404) to refuse and undefined to proxy', () => {
     const bypass = createDevProxyBypass()
-    const ok = {
-      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }
-    }
+    const ok = { headers: { host: DEV_HOST, origin: DEV_ORIGIN }, socket }
     const bad = {
-      headers: { host: 'localhost:3000', origin: 'https://evil.example' }
+      headers: { host: DEV_HOST, origin: 'https://evil.example' },
+      socket
     }
-    assert.strictEqual(bypass(ok), undefined)
-    assert.strictEqual(bypass(bad), false)
+    assert.strictEqual(bypass(ok, undefined), undefined)
+    assert.strictEqual(bypass(bad, undefined), false)
+  })
+
+  it('treats a call without res as a WebSocket upgrade', () => {
+    const bypass = createDevProxyBypass()
+    const noOrigin = { headers: { host: DEV_HOST }, socket }
+    assert.strictEqual(bypass(noOrigin, undefined), false)
+    assert.strictEqual(bypass(noOrigin, {}), undefined)
+    const upgrade = {
+      headers: { host: DEV_HOST, upgrade: 'websocket' },
+      socket
+    }
+    assert.strictEqual(bypass(upgrade, {}), false)
+  })
+
+  it('reads the allowed hosts at request time', () => {
+    let hosts = []
+    const bypass = createDevProxyBypass(() => hosts)
+    const req = {
+      headers: { host: 'dev.lan:3000', origin: 'http://dev.lan:3000' },
+      socket
+    }
+    assert.strictEqual(bypass(req, undefined), false)
+    hosts = ['dev.lan']
+    assert.strictEqual(bypass(req, undefined), undefined)
+  })
+
+  it('ignores allowedHosts: true and keeps checking', () => {
+    const bypass = createDevProxyBypass(() => true)
+    const req = {
+      headers: {
+        host: 'evil.example:3000',
+        origin: 'http://evil.example:3000'
+      },
+      socket
+    }
+    assert.strictEqual(bypass(req, undefined), false)
+  })
+
+  it('expects an https Origin on a TLS socket', () => {
+    const bypass = createDevProxyBypass()
+    const req = {
+      headers: { host: DEV_HOST, origin: DEV_ORIGIN },
+      socket: { encrypted: true }
+    }
+    assert.strictEqual(bypass(req, undefined), false)
+  })
+})
+
+describe('parseAllowedHosts', () => {
+  it('splits, trims and lower-cases a comma-separated list', () => {
+    assert.deepStrictEqual(parseAllowedHosts(' Dev.lan, .example.com ,'), [
+      'dev.lan',
+      '.example.com'
+    ])
+  })
+
+  it('never turns the host check off', () => {
+    assert.deepStrictEqual(parseAllowedHosts('true,*,*.example.com, '), [])
+  })
+
+  it('drops entries that are not host names', () => {
+    assert.deepStrictEqual(parseAllowedHosts('a b,x/y,u@h,ok.lan'), ['ok.lan'])
+  })
+
+  it('returns an empty list when unset', () => {
+    assert.deepStrictEqual(parseAllowedHosts(undefined), [])
   })
 })

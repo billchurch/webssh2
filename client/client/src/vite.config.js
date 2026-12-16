@@ -5,7 +5,10 @@ import { fileURLToPath } from 'node:url'
 import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import { resolveBuildInfo, runGit } from './build-info.mjs'
-import { createDevProxyBypass } from './dev-proxy-guard.mjs'
+import {
+  createDevProxyBypass,
+  parseAllowedHosts
+} from './dev-proxy-guard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -13,18 +16,51 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // so the client builds straight into the repository's dist/.
 const outDir = path.resolve(__dirname, '../../../dist/public')
 
-// The dev server may serve files from the client workspace and from the
-// repository's hoisted node_modules, nothing else. Vite's default is the
+// The dev server may serve the client sources, the hoisted dependencies and
+// Vite's pre-bundled dependency cache, nothing else. Vite's default is the
 // workspace root, which here is the whole repository (config.json, .env*,
 // keys), reachable by anyone who can reach the dev server.
-const clientRoot = path.resolve(__dirname, '../..')
-const repoNodeModules = path.resolve(__dirname, '../../../node_modules')
+const fsAllow = [
+  __dirname,
+  path.resolve(__dirname, '../../../node_modules'),
+  path.resolve(__dirname, '../../node_modules/.vite')
+]
+
+// Never served, even inside fsAllow. Setting `fs.deny` replaces Vite's
+// defaults, so the first six entries repeat them (Vite 8.3.8). Patterns
+// without a slash match at any depth.
+const fsDeny = [
+  '.env',
+  '.env.*',
+  '*.{crt,pem,key,p12,pfx,cer,der}',
+  '.npmrc',
+  '.yarnrc.yml',
+  '**/.git/**',
+  '*.env',
+  '.envrc',
+  '*.{ppk,jks,keystore,asc,gpg}',
+  'id_{rsa,dsa,ecdsa,ed25519}*',
+  'config.json'
+]
 
 // Extra Host names the dev server answers to, besides localhost and IP
-// addresses. Never set `server.allowedHosts: true`: it turns off Vite's
-// Host check and lets any site that rebinds its DNS name to this machine
-// read from the dev server. Shared with the /ssh/socket.io proxy guard.
-const allowedHosts = []
+// addresses: WEBSSH2_DEV_ALLOWED_HOSTS, comma-separated, so no one has to
+// edit this file. Never set `server.allowedHosts: true`: it turns off
+// Vite's Host check and lets any site that rebinds its DNS name to this
+// machine read from the dev server.
+const allowedHosts = parseAllowedHosts(process.env.WEBSSH2_DEV_ALLOWED_HOSTS)
+
+// The /ssh/socket.io proxy guard reads Vite's resolved allowedHosts, which
+// also holds the names Vite adds itself (`--host <name>`).
+let resolvedAllowedHosts = allowedHosts
+function allowedHostsPlugin() {
+  return {
+    name: 'webssh2-allowed-hosts',
+    configResolved(config) {
+      resolvedAllowedHosts = config.server.allowedHosts
+    }
+  }
+}
 
 // Load the client's package.json (resolved from this file, not the cwd)
 const packageJson = JSON.parse(
@@ -134,7 +170,8 @@ export default defineConfig(({ mode }) => {
       solid(),
       bannerPlugin(),
       htmlTemplatePlugin(),
-      copyAssetsPlugin()
+      copyAssetsPlugin(),
+      allowedHostsPlugin()
     ],
 
     build: {
@@ -203,18 +240,20 @@ export default defineConfig(({ mode }) => {
       allowedHosts,
       fs: {
         strict: true,
-        allow: [clientRoot, repoNodeModules]
+        allow: fsAllow,
+        deny: fsDeny
       },
       proxy: {
         '/ssh/socket.io': {
-          // 127.0.0.1, not localhost: the server listens on 0.0.0.0 (IPv4)
-          // by default, and localhost may resolve to ::1 first.
+          // 127.0.0.1, not localhost: the server listens on IPv4 (0.0.0.0
+          // by default, 127.0.0.1 with WEBSSH2_LISTEN_IP=127.0.0.1), and
+          // localhost may resolve to ::1 first.
           target: 'http://127.0.0.1:2222',
           ws: true,
           changeOrigin: true,
           // Vite skips its Host check for proxied WebSocket upgrades; this
           // refuses other sites' requests (dev-proxy-guard.mjs).
-          bypass: createDevProxyBypass(allowedHosts)
+          bypass: createDevProxyBypass(() => resolvedAllowedHosts)
         }
       }
     },
