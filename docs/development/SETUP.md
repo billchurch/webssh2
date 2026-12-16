@@ -48,6 +48,11 @@ This runs `index.ts` with `tsx watch` and `DEBUG=webssh2:*`:
   refuses the dev page's Socket.IO connection (`connect_error: Forbidden`,
   logged as `socket_origin_rejected` with step `missing-token`). See
   [`WEBSSH2_HTTP_ORIGINS`](../configuration/ENVIRONMENT-VARIABLES.md).
+  This works for the client's default WebSocket transport, whose upgrade
+  carries Origin. If the WebSocket fails and the client falls back to
+  long-polling, the same-origin polling GET carries no Origin, and the
+  server asks for a page token that the dev page doesn't have, so that
+  fallback is refused in development.
 - It restarts when server files change.
 
 ### Starting the Client
@@ -69,18 +74,25 @@ This starts the Vite dev server on port `3000` with hot module replacement:
   (`server.proxy` in `client/client/src/vite.config.js`). Vite does not
   check the Host header of proxied WebSocket upgrades, so the proxy has its
   own guard (`client/client/src/dev-proxy-guard.mjs`). It refuses a Host
-  that Vite would not accept, which stops DNS rebinding. It also refuses an
-  Origin other than the dev server's own, a WebSocket upgrade without
-  Origin, and a request whose `Sec-Fetch-*` headers say another site sent
-  it. Other sites open in your browser can't open a socket to the WebSSH2
-  server through it.
+  that Vite would not accept or that isn't in canonical form, which stops
+  DNS rebinding. It also refuses an Origin other than the dev server's own
+  (scheme included), a WebSocket upgrade without Origin, and a request
+  whose `Sec-Fetch-*` headers say another site sent it. Other sites open
+  in your browser can't open a socket to the WebSSH2 server through it.
+  Behind an HTTPS-terminating proxy the browser's https Origin never
+  matches the dev server's own http one, so the guard refuses everything
+  there.
 - It serves only the client sources (`client/client/src`), the
   repository's `node_modules` and Vite's dependency cache
-  (`client/node_modules/.vite`); see `server.fs.allow`. Inside those,
+  (`client/node_modules/.vite`); see `server.fs.allow`. `node_modules`
+  also holds Vite's and Vitest's caches (`node_modules/.vite`,
+  `.vite-temp`) and the workspace link `node_modules/@webssh2/client`,
+  which points at the whole `client/` workspace. Vite follows symlinks,
+  so don't link anything private into these directories. Inside them,
   `server.fs.deny` still refuses `.env*`, `*.env`, `.envrc`, key and
-  certificate files, SSH private keys (`id_rsa` and the like), `.npmrc`
-  and `config.json`. Never set `server.allowedHosts: true`: it turns off
-  Vite's Host check.
+  certificate files, `id_*` (SSH keys), `.npmrc` and `config.json`, in any
+  letter case. Never set `server.allowedHosts: true`: it turns off Vite's
+  Host check.
 - It fills the page's JSON config block with a development config, so the
   CSP-compatible config path is exercised:
 
@@ -118,14 +130,17 @@ npm run dev --workspace client -- --host              # every interface: avoid
 Add the page's origin (`http://192.0.2.10:3000`) to `WEBSSH2_HTTP_ORIGINS`
 for the server. If you reach the dev server by a host name other than the
 one given to `--host`, list that name in `WEBSSH2_DEV_ALLOWED_HOSTS`
-(comma-separated, Vite's `server.allowedHosts` syntax). The guard accepts
-only `localhost`, `*.localhost` names, IP addresses and Vite's resolved
-`allowedHosts`, which already holds a `--host <name>`.
+(comma-separated, Vite's `server.allowedHosts` syntax; only the client dev
+server reads it). Entries need at least two labels: `.`, `.com`, `*` and
+`true` are ignored, since they would let any rebinding page in. The guard
+accepts only `localhost`, `*.localhost` names, IP addresses and Vite's
+resolved `allowedHosts`, which already holds a `--host <name>`.
 
 With `--host`, anyone who can reach that address can:
 
-- read every file the dev server serves: the client's sources, any package
-  in `node_modules`, and Vite's dependency cache;
+- read every file the dev server serves: the client's sources, the
+  `client/` workspace (through its `node_modules` link), any package in
+  `node_modules`, and the caches there;
 - exploit any present or future Vite dev-server vulnerability, as in
   GHSA-p4f5-76q4-ffq7;
 - use the `/ssh/socket.io` proxy to reach your local WebSSH2 server, even
@@ -139,7 +154,8 @@ With `--host`, anyone who can reach that address can:
 
 On a plain-http address, a foreign page in your browser is not fully kept
 out either. Browsers send `Sec-Fetch-*` only to loopback and https
-destinations, and a no-cors GET (an `<img>`) carries no Origin. Such a GET
+destinations (older browsers never do), and a no-cors GET (an `<img>`)
+carries no Origin. Such a GET
 passes the guard and the server's check and can open Socket.IO
 long-polling sessions. It can't read the responses, and Socket.IO's POSTs
 and WebSocket upgrades carry Origin, so they are refused.

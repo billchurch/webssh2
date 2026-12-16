@@ -35,11 +35,14 @@ loopback. If you must listen on the network, opt in for that run on one
 address of a network you trust:
 `npm run dev --workspace client -- --host 192.0.2.10`, and add that
 origin to `WEBSSH2_HTTP_ORIGINS`. To reach it by another host name, list
-the name in `WEBSSH2_DEV_ALLOWED_HOSTS`. `--host` exposes three things to
+the name in `WEBSSH2_DEV_ALLOWED_HOSTS` (read by the dev server only). `--host` exposes three things to
 anyone who can reach that address: the files the dev server serves (the
-client sources, `node_modules` and Vite's cache), any Vite dev-server
+client workspace, `node_modules` and the caches there), any Vite dev-server
 vulnerability, and the `/ssh/socket.io` proxy to your local WebSSH2
-server. The proxy's guard keeps out other web pages, not other programs.
+server. The proxy's guard is no defence against other programs, and only
+a partial one against other web pages: on a plain-http address their
+no-cors GETs still reach the server's long-polling, though they can't read
+the replies.
 See
 [Reaching the dev server from another device](../docs/development/SETUP.md#reaching-the-dev-server-from-another-device).
 
