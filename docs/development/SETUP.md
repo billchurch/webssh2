@@ -86,8 +86,11 @@ assume `3000`.
   whose `Sec-Fetch-*` headers say another site sent it. Other sites open
   in your browser can't open a socket to the WebSSH2 server through it.
   Behind an HTTPS-terminating proxy the browser's https Origin never
-  matches the dev server's own http one, so the guard refuses everything
-  there.
+  matches the dev server's own http one, so the guard refuses every
+  request that carries Origin there, the dev page's own included. A blind
+  GET with no Origin and no `Sec-Fetch-*` (from an older browser, or
+  through a proxy that strips those headers) is still judged as a
+  program's and passes, as it would without the proxy.
 - It serves only the client sources (`client/client/src`), the
   repository's `node_modules` and Vite's dependency cache
   (`client/node_modules/.vite`); see `server.fs.allow`. `node_modules`
@@ -143,10 +146,16 @@ Add the page's origin (`http://192.0.2.10:3000`) to `WEBSSH2_HTTP_ORIGINS`
 for the server. If you reach the dev server by a host name other than the
 one given to `--host`, list that name in `WEBSSH2_DEV_ALLOWED_HOSTS`
 (comma-separated, Vite's `server.allowedHosts` syntax; only the client dev
-server reads it). Entries that would let any rebinding page in, such as
-`.`, `.com`, `*` and `true`, are ignored, but only those obvious cases:
-never list a public suffix such as `.co.uk` or `.github.io` either, since
-anyone can register a name under it. The guard
+server reads it). Exact names of any length are fine (`mybox`,
+`dev.example.lan`). A `.`-prefixed suffix, which matches every name below
+it, needs at least three labels (`.dev.example.lan`), so it can't be a
+public suffix such as `.co.uk` or `.github.io` under which anyone can
+register a name; for `.example.test` style names, add a label or list
+exact names. Entries such as `.`, `.com`, `*`, `true` (any case), a
+trailing dot or a port are ignored. If Vite's resolved list holds such an
+entry (from `--host` or `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`), the dev
+server refuses to start and names each entry with the reason; `vite
+build` is not affected. The guard
 accepts only `localhost`, `*.localhost` names, IP addresses and Vite's
 resolved `allowedHosts`, which already holds a `--host <name>`.
 
