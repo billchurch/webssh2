@@ -23,16 +23,25 @@ node client/scripts/audit-gate.mjs
 
 `npm run dev --workspace client` (or `npm run watch --workspace client`)
 starts the Vite dev server on `127.0.0.1:3000` only; open
-`http://localhost:3000`. To use it from another machine, prefer an SSH
-tunnel (`ssh -L 3000:127.0.0.1:3000 you@dev-machine`), which keeps it on
+`http://localhost:3000`. Run the WebSSH2 server beside it with
+`WEBSSH2_LISTEN_IP=127.0.0.1` (it listens on every interface otherwise)
+and `WEBSSH2_HTTP_ORIGINS=http://localhost:3000` (without it the server
+refuses the dev page's socket); see
+[Development Setup](../docs/development/SETUP.md#starting-the-server).
+
+To use the dev server from another machine, prefer an SSH tunnel
+(`ssh -L 3000:127.0.0.1:3000 you@dev-machine`), which keeps it on
 loopback. If you must listen on the network, opt in for that run on one
 address of a network you trust:
-`npm run dev --workspace client -- --host 192.0.2.10`. `--host` exposes
-the files the dev server serves (the `client/` workspace and
-`node_modules`), any Vite dev-server vulnerability, and the
-`/ssh/socket.io` proxy to your local WebSSH2 server, to anyone who can
-reach that address. See
-[Development Setup](../docs/development/SETUP.md#reaching-the-dev-server-from-another-device).
+`npm run dev --workspace client -- --host 192.0.2.10`, and add that
+origin to `WEBSSH2_HTTP_ORIGINS`. To reach it by another host name, list
+the name in `WEBSSH2_DEV_ALLOWED_HOSTS`. `--host` exposes three things to
+anyone who can reach that address: the files the dev server serves (the
+client sources, `node_modules` and Vite's cache), any Vite dev-server
+vulnerability, and the `/ssh/socket.io` proxy to your local WebSSH2
+server. The proxy's guard keeps out other web pages, not other programs.
+See
+[Reaching the dev server from another device](../docs/development/SETUP.md#reaching-the-dev-server-from-another-device).
 
 The build stamps the bundle with the commit sha and date. It reads
 `GIT_SHA` and `GIT_COMMIT_DATE` from the environment, then asks `git`, and

@@ -31,13 +31,24 @@ npm ci
 In your first terminal:
 
 ```bash
-npm run dev
+WEBSSH2_LISTEN_IP=127.0.0.1 \
+WEBSSH2_HTTP_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 \
+  npm run dev
 ```
 
 This runs `index.ts` with `tsx watch` and `DEBUG=webssh2:*`:
 
-- The server listens on port `2222`
-- It restarts when server files change
+- The server listens on port `2222`. Without `WEBSSH2_LISTEN_IP` it
+  listens on `0.0.0.0`, every IPv4 interface, so anyone on your network
+  can reach it directly, whatever the client dev server does. The setting
+  above keeps it on loopback.
+- `WEBSSH2_HTTP_ORIGINS` lists the client dev server's origins. The page
+  the dev server serves carries no gateway page token, and the default
+  `http.origins` (`*:*`) lists no origin, so without this the server
+  refuses the dev page's Socket.IO connection (`connect_error: Forbidden`,
+  logged as `socket_origin_rejected` with step `missing-token`). See
+  [`WEBSSH2_HTTP_ORIGINS`](../configuration/ENVIRONMENT-VARIABLES.md).
+- It restarts when server files change.
 
 ### Starting the Client
 
@@ -50,21 +61,26 @@ npm run dev --workspace client
 This starts the Vite dev server on port `3000` with hot module replacement:
 
 - It listens on `127.0.0.1` only (IPv4 loopback, the same family as the
-  server's default `0.0.0.0`); open `http://localhost:3000`. A Vite dev
-  server is not hardened for network exposure: with vulnerable Vite
-  versions anyone who can reach it can run code on your machine
+  server); open `http://localhost:3000`. A Vite dev server is not hardened
+  for network exposure: with vulnerable Vite versions anyone who can reach
+  it can run code on your machine
   ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)).
 - It proxies `/ssh/socket.io` (WebSocket included) to `http://127.0.0.1:2222`
   (`server.proxy` in `client/client/src/vite.config.js`). Vite does not
   check the Host header of proxied WebSocket upgrades, so the proxy has its
-  own guard (`client/client/src/dev-proxy-guard.mjs`): it refuses a Host
-  Vite would not accept and any request a browser marks as coming from
-  another site, so other sites open in your browser, DNS-rebinding pages
-  included, can't reach the WebSSH2 server through it.
-- It serves files from the `client/` workspace and the repository's
-  `node_modules` only (`server.fs.allow`), not the rest of the repository
-  (`config.json`, `.env*`, keys). Never set `server.allowedHosts: true`: it
-  turns off Vite's Host check.
+  own guard (`client/client/src/dev-proxy-guard.mjs`). It refuses a Host
+  that Vite would not accept, which stops DNS rebinding. It also refuses an
+  Origin other than the dev server's own, a WebSocket upgrade without
+  Origin, and a request whose `Sec-Fetch-*` headers say another site sent
+  it. Other sites open in your browser can't open a socket to the WebSSH2
+  server through it.
+- It serves only the client sources (`client/client/src`), the
+  repository's `node_modules` and Vite's dependency cache
+  (`client/node_modules/.vite`); see `server.fs.allow`. Inside those,
+  `server.fs.deny` still refuses `.env*`, `*.env`, `.envrc`, key and
+  certificate files, SSH private keys (`id_rsa` and the like), `.npmrc`
+  and `config.json`. Never set `server.allowedHosts: true`: it turns off
+  Vite's Host check.
 - It fills the page's JSON config block with a development config, so the
   CSP-compatible config path is exercised:
 
@@ -75,14 +91,17 @@ This starts the Vite dev server on port `3000` with hot module replacement:
 }
 ```
 
-The client honours an injected `socket.url` only when its host matches the
-page's host or is listed in the injected `socket.allowedHosts`, so on `localhost:3000` it uses the same-origin socket and the
-Vite proxy carries it to the server.
+The client honours an injected `socket.url` only when its host and port
+(`URL.host`) match the page's, or the host is listed in the injected
+`socket.allowedHosts`. `localhost:2222` does not match `localhost:3000`,
+so the client uses the same-origin socket, and the Vite proxy carries it
+to the server.
 
 #### Reaching the dev server from another device
 
 Stay on loopback when you can. To use the dev server from another machine,
-prefer an SSH tunnel from that machine, which keeps the server on loopback:
+prefer an SSH tunnel from that machine, which keeps both servers on
+loopback:
 
 ```bash
 ssh -L 3000:127.0.0.1:3000 you@dev-machine   # then open http://localhost:3000 there
@@ -96,25 +115,34 @@ npm run dev --workspace client -- --host 192.0.2.10   # one address
 npm run dev --workspace client -- --host              # every interface: avoid
 ```
 
+Add the page's origin (`http://192.0.2.10:3000`) to `WEBSSH2_HTTP_ORIGINS`
+for the server. If you reach the dev server by a host name other than the
+one given to `--host`, list that name in `WEBSSH2_DEV_ALLOWED_HOSTS`
+(comma-separated, Vite's `server.allowedHosts` syntax). The guard accepts
+only `localhost`, `*.localhost` names, IP addresses and Vite's resolved
+`allowedHosts`, which already holds a `--host <name>`.
+
 With `--host`, anyone who can reach that address can:
 
-- read every file the dev server serves: the client's sources and
-  `client/` workspace files, and any package in `node_modules`;
+- read every file the dev server serves: the client's sources, any package
+  in `node_modules`, and Vite's dependency cache;
 - exploit any present or future Vite dev-server vulnerability, as in
   GHSA-p4f5-76q4-ffq7;
-- use the `/ssh/socket.io` proxy to reach your local WebSSH2 server. The
-  proxy's guard stops other web pages, not other programs: a client that
-  is not a browser sets its own Origin header. The server's own handshake
-  check (`app/security/socket-origin.ts`) is the same: with the default
-  `http.origins` (`*:*`), a browser from an unlisted origin needs the
-  gateway's page token, but a client with no Origin header gets through.
-  The server then asks for SSH credentials as usual, but any default
-  credentials in your `config.json` (`user.name`, `user.password`,
-  `user.privateKey`) would be theirs too.
+- use the `/ssh/socket.io` proxy to reach your local WebSSH2 server, even
+  one bound to loopback. The guard stops other web pages, not other
+  programs: a program sets any Host and Origin it likes. The server's own
+  handshake check (`app/security/socket-origin.ts`) lets in a client that
+  sends no Origin and no `Sec-Fetch-*` header, as programs do. The server
+  then asks for SSH credentials as usual, but any default credentials in
+  your `config.json` (`user.name`, `user.password`, `user.privateKey`)
+  would be theirs too.
 
-With `--host <name>` (a host name rather than an address), also add the name
-to `allowedHosts` in `client/client/src/vite.config.js`: the proxy's guard
-accepts only `localhost`, IP addresses and that list.
+On a plain-http address, a foreign page in your browser is not fully kept
+out either. Browsers send `Sec-Fetch-*` only to loopback and https
+destinations, and a no-cors GET (an `<img>`) carries no Origin. Such a GET
+passes the guard and the server's check and can open Socket.IO
+long-polling sessions. It can't read the responses, and Socket.IO's POSTs
+and WebSocket upgrades carry Origin, so they are refused.
 
 `npm run watch --workspace client` runs the same dev server and takes the
 same flags.
