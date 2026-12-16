@@ -48,11 +48,13 @@ This runs `index.ts` with `tsx watch` and `DEBUG=webssh2:*`:
   refuses the dev page's Socket.IO connection (`connect_error: Forbidden`,
   logged as `socket_origin_rejected` with step `missing-token`). See
   [`WEBSSH2_HTTP_ORIGINS`](../configuration/ENVIRONMENT-VARIABLES.md).
-  This works for the client's default WebSocket transport, whose upgrade
-  carries Origin. If the WebSocket fails and the client falls back to
-  long-polling, the same-origin polling GET carries no Origin, and the
-  server asks for a page token that the dev page doesn't have, so that
-  fallback is refused in development.
+  The dev page's client connects over WebSocket only, and that upgrade
+  carries Origin. The dev config injects no `socket.transports`, and the
+  client doesn't set Socket.IO's `tryAllTransports`, so a failed
+  WebSocket ends the connection; it never falls back to long-polling. If
+  it did, the polling GET on loopback would carry
+  `Sec-Fetch-Site: same-origin` and no Origin, and the server would ask
+  for a page token the dev page doesn't have.
 - It restarts when server files change.
 
 ### Starting the Client
@@ -63,7 +65,10 @@ In your second terminal:
 npm run dev --workspace client
 ```
 
-This starts the Vite dev server on port `3000` with hot module replacement:
+This starts the Vite dev server on port `3000` with hot module replacement.
+If port `3000` is taken it exits rather than moving to another port
+(`server.strictPort`), since the origins above and the SSH tunnel below
+assume `3000`.
 
 - It listens on `127.0.0.1` only (IPv4 loopback, the same family as the
   server); open `http://localhost:3000`. A Vite dev server is not hardened
@@ -74,8 +79,8 @@ This starts the Vite dev server on port `3000` with hot module replacement:
   (`server.proxy` in `client/client/src/vite.config.js`). Vite does not
   check the Host header of proxied WebSocket upgrades, so the proxy has its
   own guard (`client/client/src/dev-proxy-guard.mjs`). It refuses a Host
-  that Vite would not accept or that isn't in canonical form, which stops
-  DNS rebinding. It also refuses an Origin other than the dev server's own
+  that Vite would not accept, that isn't in canonical form, or that is an
+  unspecified address (`0.0.0.0`, `::`), which stops DNS rebinding. It also refuses an Origin other than the dev server's own
   (scheme included), a WebSocket upgrade without Origin, and a request
   whose `Sec-Fetch-*` headers say another site sent it. Other sites open
   in your browser can't open a socket to the WebSSH2 server through it.
@@ -89,10 +94,15 @@ This starts the Vite dev server on port `3000` with hot module replacement:
   `.vite-temp`) and the workspace link `node_modules/@webssh2/client`,
   which points at the whole `client/` workspace. Vite follows symlinks,
   so don't link anything private into these directories. Inside them,
-  `server.fs.deny` still refuses `.env*`, `*.env`, `.envrc`, key and
-  certificate files, `id_*` (SSH keys), `.npmrc` and `config.json`, in any
-  letter case. Never set `server.allowedHosts: true`: it turns off Vite's
-  Host check.
+  `server.fs.deny` still refuses, in any letter case: `.env*`, `*.env`,
+  `*.{crt,pem,key,p12,pfx,cer,der}`, `*.{ppk,jks,keystore,asc,gpg}`,
+  `id_*`, `.npmrc`, `.yarnrc.yml`, `.netrc`, `credentials.*`,
+  `config.json` and `**/.git/**` (tested in
+  `client/tests/dev-server-config.test.js`). Never set
+  `server.allowedHosts: true`: it turns off Vite's Host check. The dev
+  server refuses to start if `server.allowedHosts` holds an entry that
+  would let any rebinding name in, such as one from Vite's own
+  `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`.
 - It fills the page's JSON config block with a development config, so the
   CSP-compatible config path is exercised:
 
@@ -155,12 +165,15 @@ With `--host`, anyone who can reach that address can:
   would be theirs too.
 
 On a plain-http address, a foreign page in your browser is not fully kept
-out either. Browsers send `Sec-Fetch-*` only to loopback and https
-destinations (older browsers never do), and a no-cors GET (an `<img>`)
-carries no Origin. Such a GET
-passes the guard and the server's check and can open Socket.IO
-long-polling sessions. It can't read the responses, and Socket.IO's POSTs
-and WebSocket upgrades carry Origin, so they are refused.
+out either, although the dev page itself never uses long-polling.
+Browsers send `Sec-Fetch-*` only to loopback and https destinations
+(older browsers never do), and a no-cors GET (an `<img>`) carries no
+Origin. Such a GET passes the guard and the server's check, which treat
+it as a program, and can open Socket.IO long-polling sessions. It can't
+read the responses, and Socket.IO's POSTs and WebSocket upgrades carry
+Origin, so they are refused. On loopback the same GET carries
+`Sec-Fetch-Site: cross-site` and is refused, except from older
+browsers.
 
 `npm run watch --workspace client` runs the same dev server and takes the
 same flags.
