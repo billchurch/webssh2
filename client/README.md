@@ -27,6 +27,7 @@ starts the Vite dev server on `127.0.0.1:3000` only; open
 tunnel (`ssh -L 3000:127.0.0.1:3000 you@dev-machine`), which keeps it on
 loopback. If you must listen on the network, opt in for that run on one
 address of a network you trust: `npm run dev --workspace client -- --host
+
 <address>`. `--host` exposes the files the dev server serves (the
 `client/` workspace and `node_modules`), any Vite dev-server vulnerability,
 and the `/ssh/socket.io` proxy to your local WebSSH2 server, to anyone who
