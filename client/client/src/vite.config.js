@@ -5,12 +5,93 @@ import { fileURLToPath } from 'node:url'
 import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import { resolveBuildInfo, runGit } from './build-info.mjs'
+import {
+  createDevProxyBypass,
+  parseAllowedHosts,
+  unsafeAllowedHosts
+} from './dev-proxy-guard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // The server serves the client from its own dist/public (app/client-path.ts),
 // so the client builds straight into the repository's dist/.
 const outDir = path.resolve(__dirname, '../../../dist/public')
+
+// The dev server may serve the client sources, the hoisted dependencies and
+// Vite's pre-bundled dependency cache, nothing else. Vite's default is the
+// workspace root, which here is the whole repository (config.json, .env*,
+// keys), reachable by anyone who can reach the dev server.
+const fsAllow = [
+  __dirname,
+  path.resolve(__dirname, '../../../node_modules'),
+  path.resolve(__dirname, '../../node_modules/.vite')
+]
+
+// Never served, even inside fsAllow; Vite matches these ignoring case.
+// Setting `fs.deny` replaces Vite's defaults (8.3.8: `.env`, `.env.*`,
+// `*.{crt,pem,key,p12,pfx,cer,der}`, `.npmrc`, `.yarnrc.yml`,
+// `**/.git/**`), so this list covers each of them: `.env*` covers the
+// first two. Patterns without a slash match at any depth.
+const fsDeny = [
+  '.env*',
+  '*.env',
+  '*.{crt,pem,key,p12,pfx,cer,der}',
+  '*.{ppk,jks,keystore,asc,gpg}',
+  'id_*',
+  '.npmrc',
+  '.yarnrc.yml',
+  '.netrc',
+  '_netrc',
+  '.pgpass',
+  '.git-credentials',
+  'credentials',
+  'credentials.*',
+  '*.p8',
+  'config.json',
+  '**/.git/**'
+]
+
+// Extra Host names the dev server answers to, besides localhost and IP
+// addresses: WEBSSH2_DEV_ALLOWED_HOSTS, comma-separated exact names, so no
+// one has to edit this file. A suffix entry (`.example.com`) or another
+// unsafe entry stops the dev server at start-up, with the reason. Never
+// set `server.allowedHosts: true`: it turns off
+// Vite's Host check and lets any site that rebinds its DNS name to this
+// machine read from the dev server.
+const allowedHosts = parseAllowedHosts(process.env.WEBSSH2_DEV_ALLOWED_HOSTS)
+
+// The /ssh/socket.io proxy guard reads Vite's resolved allowedHosts, which
+// also holds the names Vite adds itself (`--host <name>`). The plugin hands
+// them over once the config is resolved; until then the guard has none.
+function resolvedAllowedHosts() {
+  const resolved = { hosts: [] }
+  return {
+    plugin: {
+      name: 'webssh2-allowed-hosts',
+      configResolved(config) {
+        // Only a running server (dev or preview, both `serve`) answers
+        // Host headers; `vite build` must never stop on this.
+        const unsafe =
+          config.command === 'serve'
+            ? unsafeAllowedHosts(config.server.allowedHosts)
+            : []
+        if (unsafe.length > 0) {
+          throw new Error(
+            [
+              'Refusing to start: server.allowedHosts would let any site',
+              'that rebinds its DNS name read the dev server',
+              `(${unsafe.join('; ')}). Check --host,`,
+              'WEBSSH2_DEV_ALLOWED_HOSTS and',
+              '__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS.'
+            ].join(' ')
+          )
+        }
+        resolved.hosts = config.server.allowedHosts
+      }
+    },
+    get: () => resolved.hosts
+  }
+}
 
 // Load the client's package.json (resolved from this file, not the cwd)
 const packageJson = JSON.parse(
@@ -106,6 +187,7 @@ function htmlTemplatePlugin() {
 
 export default defineConfig(({ mode }) => {
   const isDevelopment = mode === 'development'
+  const devHosts = resolvedAllowedHosts()
 
   return {
     root: path.resolve(__dirname, './'),
@@ -120,7 +202,8 @@ export default defineConfig(({ mode }) => {
       solid(),
       bannerPlugin(),
       htmlTemplatePlugin(),
-      copyAssetsPlugin()
+      copyAssetsPlugin(),
+      devHosts.plugin
     ],
 
     build: {
@@ -176,17 +259,37 @@ export default defineConfig(({ mode }) => {
 
     server: {
       port: 3000,
+      // The docs, the dev origin in WEBSSH2_HTTP_ORIGINS and the SSH tunnel
+      // all assume 3000: fail rather than move to another port.
+      strictPort: true,
       open: false,
       // Loopback only. A dev server reachable from the network lets anyone
-      // there read files on this machine and, with vulnerable Vite versions,
-      // run code (GHSA-p4f5-76q4-ffq7).
-      // For LAN access, opt in per run: `npm run dev --workspace client -- --host`.
-      host: 'localhost',
+      // there read the files below and, with vulnerable Vite versions, run
+      // code (GHSA-p4f5-76q4-ffq7). `127.0.0.1`, not `localhost`: Node binds
+      // `localhost` to whichever address resolves first (::1 on macOS), so
+      // the family would vary by machine and `ssh -L 3000:127.0.0.1:3000`
+      // could miss it. Browsers still reach it at http://localhost:3000.
+      // For LAN access, use an SSH tunnel, or opt in per run:
+      //   npm run dev --workspace client -- --host <address>
+      // See docs/development/SETUP.md.
+      host: '127.0.0.1',
+      allowedHosts,
+      fs: {
+        strict: true,
+        allow: fsAllow,
+        deny: fsDeny
+      },
       proxy: {
         '/ssh/socket.io': {
-          target: 'http://localhost:2222',
+          // 127.0.0.1, not localhost: the server listens on IPv4 (0.0.0.0
+          // by default, 127.0.0.1 with WEBSSH2_LISTEN_IP=127.0.0.1), and
+          // localhost may resolve to ::1 first.
+          target: 'http://127.0.0.1:2222',
           ws: true,
-          changeOrigin: true
+          changeOrigin: true,
+          // Vite skips its Host check for proxied WebSocket upgrades; this
+          // refuses other sites' requests (dev-proxy-guard.mjs).
+          bypass: createDevProxyBypass(devHosts.get)
         }
       }
     },
