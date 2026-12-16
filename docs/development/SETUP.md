@@ -49,15 +49,22 @@ npm run dev --workspace client
 
 This starts the Vite dev server on port `3000` with hot module replacement:
 
-- It listens on `localhost` only. A Vite dev server is not hardened for
-  network exposure: anyone who can reach it can read files on your machine
-  and, with vulnerable Vite versions, run code
+- It listens on `127.0.0.1` only (IPv4 loopback, the same family as the
+  server's default `0.0.0.0`); open `http://localhost:3000`. A Vite dev
+  server is not hardened for network exposure: with vulnerable Vite
+  versions anyone who can reach it can run code on your machine
   ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)).
-  To reach it from another device on a network you trust, opt in for that
-  run with `npm run dev --workspace client -- --host` (all interfaces) or
-  `-- --host <address>`.
-- It proxies `/ssh/socket.io` (WebSocket included) to `http://localhost:2222`
-  (`server.proxy` in `client/client/src/vite.config.js`)
+- It proxies `/ssh/socket.io` (WebSocket included) to `http://127.0.0.1:2222`
+  (`server.proxy` in `client/client/src/vite.config.js`). Vite does not
+  check the Host header of proxied WebSocket upgrades, so the proxy has its
+  own guard (`client/client/src/dev-proxy-guard.mjs`): it admits only
+  requests from the dev page itself, so other sites open in your browser,
+  DNS-rebinding pages included, can't reach the WebSSH2 server through it.
+- It serves files from the `client/` workspace and the repository's
+  `node_modules` only (`server.fs.allow`), not the rest of the repository
+  (`config.json`, `.env*`, keys). Never set `server.allowedHosts: true`: it
+  turns off Vite's Host check.
+
 - It fills the page's JSON config block with a development config, so the
   CSP-compatible config path is exercised:
 
@@ -71,6 +78,38 @@ This starts the Vite dev server on port `3000` with hot module replacement:
 The client honours an injected `socket.url` only when its host matches the
 page's host or is listed in the injected `socket.allowedHosts`, so on `localhost:3000` it uses the same-origin socket and the
 Vite proxy carries it to the server.
+
+#### Reaching the dev server from another device
+
+Stay on loopback when you can. To use the dev server from another machine,
+prefer an SSH tunnel from that machine, which keeps the server on loopback:
+
+```bash
+ssh -L 3000:127.0.0.1:3000 you@dev-machine   # then open http://localhost:3000 there
+```
+
+If you must listen on the network, opt in for that run only, on one
+address of a network you trust, rather than on every interface:
+
+```bash
+npm run dev --workspace client -- --host 192.0.2.10   # one address
+npm run dev --workspace client -- --host              # every interface: avoid
+```
+
+With `--host`, anyone who can reach that address can:
+
+- read every file the dev server serves: the client's sources and
+  `client/` workspace files, and any package in `node_modules`;
+- exploit any present or future Vite dev-server vulnerability, as in
+  GHSA-p4f5-76q4-ffq7;
+- use the `/ssh/socket.io` proxy to reach your local WebSSH2 server. The
+  proxy's guard stops other web pages, not other programs: a client that
+  is not a browser sets its own Origin header. The server then asks for SSH
+  credentials as usual, but any default credentials in your `config.json`
+  (`user.name`, `user.password`, `user.privateKey`) would be theirs too.
+
+`npm run watch --workspace client` runs the same dev server and takes the
+same flags.
 
 ### Accessing the Development Environment
 
