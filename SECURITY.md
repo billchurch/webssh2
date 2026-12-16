@@ -1667,6 +1667,20 @@ and no untrusted ignore patterns.
 
 ---
 
+## Vite dev-server RCE (GHSA-p4f5-76q4-ffq7 / CVE-2026-140097, 2026-12-16)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | A Vite dev server reachable over the network permits remote code execution and reads of files outside `server.fs.allow` (CRITICAL, on CISA's KEV list) |
+| Affected component | `vite` >= 8.3.0, < 8.3.7 (and older lines; see the advisory). We resolved `vite` 8.3.3 with `rolldown` 1.2.12 |
+| Our exposure | Dev toolchain only: the `client` workspace's `vite` (also reached through `vitest`, `vite-plugin-solid` and `@tailwindcss/vite`). Not in the release tarball, the production install or the Docker image |
+| Vulnerable | Yes, for developers: `client/client/src/vite.config.js` set `server.host: true`, so `npm run dev --workspace client` listened on every interface and anyone on the developer's network could run code on their machine. `vite build` (`npm run build`, CI) and Vitest start no network dev server, so builds, CI and shipped artifacts were not affected |
+| Remediation | `client/package.json` raises the floor to `vite` `^8.3.8` and the lockfile pins 8.3.8 with `rolldown` 1.2.19 (both published 2026-11-11, past the seven-day quarantine); `npm ls vite rolldown --all` shows only those. 8.4.x was not taken: 8.4.3 and 8.4.4 were under seven days old. No override is needed: every path dedupes to the one copy. As defence in depth the dev server now binds to `localhost`; LAN access is opt-in per run (`npm run dev --workspace client -- --host`), documented in `docs/development/SETUP.md` |
+| Verification | 8.3.7 and 8.3.8 are published by GitHub Actions trusted publishing from `vitejs/vite` with SLSA provenance (maintainers `yyx990803`, `vitebot`); `rolldown` 1.2.19 likewise, with provenance. The advisory names 8.3.7 as first patched; its fix is the Rolldown 1.2.18 update ([vitejs/vite#24038](https://github.com/vitejs/vite/pull/24038), commit `517affb`). The v8.3.6..v8.3.8 compare holds only that fix, bug fixes, tests, lint and dependency updates; runtime dependencies stay `postcss`, `rolldown`, `picomatch`, `tinyglobby` and `lightningcss`, with no new install scripts |
+| Assessed | 2026-12-16 |
+
+---
+
 ## Bundled-npm findings in the runtime image (Trivy, 2026-08-18)
 
 Trivy's image scan (`docker-image-scan` CI job) began flagging two HIGH CVEs
