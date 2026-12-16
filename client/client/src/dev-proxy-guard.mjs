@@ -119,18 +119,19 @@ export function hostnameOf(hostHeader) {
 /**
  * Why an allowedHosts entry is unsafe, or null when it is safe to keep.
  *
- * Safe: an IP literal, an exact name (`localhost`, `mybox`, `dev.lan`),
- * or a `.`-prefixed suffix with at least three labels (`.dev.example.com`).
+ * Safe: an IP literal or an exact name (`localhost`, `mybox`, `dev.lan`).
  * An exact name matches only itself, and a rebinding page can't make the
- * browser resolve a name it doesn't own. A suffix matches every name
- * below it, so it must sit below a registrable domain: two labels could be
- * a public suffix (`.co.uk`, `.github.io`) under which anyone can register
- * a name. That rule fails closed: `.example.test` needs a third label
- * (`.dev.example.test`), or list exact names instead.
+ * browser resolve a name it doesn't own.
  *
- * Unsafe: `true` in any letter case (whoever wrote it meant "any host"),
- * wildcards, entries with a port or other non-host characters, and names
- * with an empty label, such as a trailing dot.
+ * Unsafe, and so refused: every `.`-prefixed suffix entry (`.example.com`).
+ * A suffix matches every name below it, and no label count tells a
+ * registrable domain from a public suffix (`.co.uk`, `.github.io`,
+ * `.asso.eu.org`) under which anyone can register a name, so all of them
+ * fail closed: list exact host names instead. `localhost` and
+ * `*.localhost` need no entry; Vite and the guard accept them anyway.
+ * Also refused: `true` in any letter case (whoever wrote it meant "any
+ * host"), wildcards, entries with a port or other non-host characters, and
+ * names with an empty label, such as a trailing dot.
  */
 export function allowedHostProblem(entry) {
   if (typeof entry !== 'string') {
@@ -150,16 +151,14 @@ export function allowedHostProblem(entry) {
   if (NOT_A_HOST.test(entry) || entry.includes(':')) {
     return 'not a bare host name (no port, path or spaces)'
   }
-  const suffix = entry.startsWith('.')
-  const labels = (suffix ? entry.slice(1) : entry).split('.')
+  if (entry.startsWith('.')) {
+    return 'suffix entries are not allowed: list exact host names instead'
+  }
   if (entry.endsWith('.')) {
     return 'trailing dot: list the name without it'
   }
-  if (labels.includes('')) {
+  if (entry.split('.').includes('')) {
     return 'empty label'
-  }
-  if (suffix && labels.length < 3) {
-    return 'a suffix needs at least three labels, so it cannot be a public suffix such as .co.uk'
   }
   return null
 }
@@ -191,9 +190,9 @@ export function unsafeAllowedHosts(allowedHosts) {
 
 /**
  * Whether Vite's host check would accept this hostname: `localhost`,
- * `*.localhost`, an IP address, or an `allowedHosts` entry (`.example.com`
- * also matches its subdomains, as in Vite). Entries that fail
- * isSafeAllowedHost are ignored, so the guard is stricter than Vite there.
+ * `*.localhost`, an IP address, or an exact `allowedHosts` entry. Entries
+ * that fail isSafeAllowedHost (suffix entries among them) are ignored, so
+ * the guard is stricter than Vite there.
  */
 export function isAllowedHostname(hostname, allowedHosts = []) {
   if (hostname === null) {
@@ -208,13 +207,9 @@ export function isAllowedHostname(hostname, allowedHosts = []) {
   if (isIP(hostname) !== 0) {
     return true
   }
-  return allowedHosts.filter(isSafeAllowedHost).some((entry) => {
-    const allowed = entry.toLowerCase()
-    if (allowed.startsWith('.')) {
-      return hostname === allowed.slice(1) || hostname.endsWith(allowed)
-    }
-    return hostname === allowed
-  })
+  return allowedHosts
+    .filter(isSafeAllowedHost)
+    .some((entry) => entry.toLowerCase() === hostname)
 }
 
 /** The canonical origin of an Origin header that is a bare http(s) origin, or null. */
@@ -309,10 +304,10 @@ export function createDevProxyBypass(getAllowedHosts = () => []) {
 /**
  * Extra dev-server host names from a comma-separated environment value
  * (`WEBSSH2_DEV_ALLOWED_HOSTS`, read by the client dev server only), so no
- * one has to edit vite.config.js. Entries follow Vite's
- * `server.allowedHosts` syntax (`.example.com` for subdomains); entries
- * that fail isSafeAllowedHost are dropped, so it can't turn the host check
- * off.
+ * one has to edit vite.config.js: exact host names, comma-separated.
+ * Every non-empty entry is kept, unsafe ones included, so that the dev
+ * server's start-up check (unsafeAllowedHosts) refuses to start and names
+ * each one with its reason, rather than dropping it silently.
  */
 export function parseAllowedHosts(value) {
   if (typeof value !== 'string') {
@@ -321,5 +316,5 @@ export function parseAllowedHosts(value) {
   return value
     .split(',')
     .map((entry) => entry.trim().toLowerCase())
-    .filter(isSafeAllowedHost)
+    .filter((entry) => entry !== '')
 }

@@ -145,19 +145,20 @@ npm run dev --workspace client -- --host              # every interface: avoid
 Add the page's origin (`http://192.0.2.10:3000`) to `WEBSSH2_HTTP_ORIGINS`
 for the server. If you reach the dev server by a host name other than the
 one given to `--host`, list that name in `WEBSSH2_DEV_ALLOWED_HOSTS`
-(comma-separated, Vite's `server.allowedHosts` syntax; only the client dev
-server reads it). Exact names of any length are fine (`mybox`,
-`dev.example.lan`). A `.`-prefixed suffix, which matches every name below
-it, needs at least three labels (`.dev.example.lan`), so it can't be a
-public suffix such as `.co.uk` or `.github.io` under which anyone can
-register a name; for `.example.test` style names, add a label or list
-exact names. Entries such as `.`, `.com`, `*`, `true` (any case), a
-trailing dot or a port are ignored. If Vite's resolved list holds such an
-entry (from `--host` or `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`), the dev
-server refuses to start and names each entry with the reason; `vite
-build` is not affected. The guard
-accepts only `localhost`, `*.localhost` names, IP addresses and Vite's
-resolved `allowedHosts`, which already holds a `--host <name>`.
+(comma-separated exact host names; only the client dev server reads it),
+for example `mybox,dev.example.lan`. Suffix entries (`.example.com`),
+which Vite would match against every name below them, are refused: no
+label count tells a registrable domain from a public suffix such as
+`.co.uk`, `.github.io` or `.asso.eu.org`, under which anyone can register
+a name. List each exact host name instead. `localhost` and `*.localhost`
+names need no entry. Also refused: `.`, `*`, `true` (any case), a
+trailing dot and a port. If Vite's resolved list holds any of these, from
+`WEBSSH2_DEV_ALLOWED_HOSTS`, `--host` or Vite's own
+`__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`, the dev or preview server
+refuses to start and names each entry with the reason. `vite build` is
+not affected. The guard accepts only `localhost`, `*.localhost` names, IP
+addresses and the exact names in Vite's resolved `allowedHosts`, which
+already holds a `--host <name>`.
 
 With `--host`, anyone who can reach that address can:
 

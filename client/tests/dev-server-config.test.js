@@ -140,7 +140,13 @@ describe('dev server allowedHosts', () => {
   }
 
   it('refuses to start when Vite would accept any rebinding name', async () => {
-    for (const value of ['.', '.com', 'dev.lan:3000']) {
+    for (const value of [
+      '.',
+      '.com',
+      '.asso.eu.org',
+      '.dev.example.lan',
+      'dev.lan:3000'
+    ]) {
       await assert.rejects(resolveWith(value), /Refusing to start/, value)
     }
   })
@@ -176,6 +182,27 @@ describe('dev server allowedHosts', () => {
         delete process.env[VAR]
       } else {
         process.env[VAR] = saved
+      }
+    }
+  })
+
+  it('refuses a suffix entry from WEBSSH2_DEV_ALLOWED_HOSTS too', async () => {
+    const saved = process.env.WEBSSH2_DEV_ALLOWED_HOSTS
+    process.env.WEBSSH2_DEV_ALLOWED_HOSTS = 'ok.lan,.example.com'
+    try {
+      await assert.rejects(
+        resolveConfig(
+          { configFile, logLevel: 'silent' },
+          'serve',
+          'development'
+        ),
+        /\.example\.com \(suffix entries are not allowed: list exact host names/
+      )
+    } finally {
+      if (saved === undefined) {
+        delete process.env.WEBSSH2_DEV_ALLOWED_HOSTS
+      } else {
+        process.env.WEBSSH2_DEV_ALLOWED_HOSTS = saved
       }
     }
   })

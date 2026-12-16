@@ -52,8 +52,10 @@ const fsDeny = [
 ]
 
 // Extra Host names the dev server answers to, besides localhost and IP
-// addresses: WEBSSH2_DEV_ALLOWED_HOSTS, comma-separated, so no one has to
-// edit this file. Never set `server.allowedHosts: true`: it turns off
+// addresses: WEBSSH2_DEV_ALLOWED_HOSTS, comma-separated exact names, so no
+// one has to edit this file. A suffix entry (`.example.com`) or another
+// unsafe entry stops the dev server at start-up, with the reason. Never
+// set `server.allowedHosts: true`: it turns off
 // Vite's Host check and lets any site that rebinds its DNS name to this
 // machine read from the dev server.
 const allowedHosts = parseAllowedHosts(process.env.WEBSSH2_DEV_ALLOWED_HOSTS)

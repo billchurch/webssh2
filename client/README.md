@@ -35,7 +35,8 @@ loopback. If you must listen on the network, opt in for that run on one
 address of a network you trust:
 `npm run dev --workspace client -- --host 192.0.2.10`, and add that
 origin to `WEBSSH2_HTTP_ORIGINS`. To reach it by another host name, list
-the name in `WEBSSH2_DEV_ALLOWED_HOSTS` (read by the dev server only).
+the exact name in `WEBSSH2_DEV_ALLOWED_HOSTS` (read by the dev server
+only; suffix entries such as `.example.com` stop it from starting).
 `--host` exposes three things to anyone who can reach that address: the
 files the dev server serves (the client workspace, `node_modules` and the
 caches there), any Vite dev-server vulnerability, and the
