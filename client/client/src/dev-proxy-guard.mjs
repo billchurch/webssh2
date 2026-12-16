@@ -77,8 +77,9 @@ function hostUrl(hostHeader, protocol = 'http:') {
 
 /**
  * The lower-cased hostname of a Host header, without IPv6 brackets, or null.
- * The hostname must already be in canonical form, as browsers send it:
- * `127.1`, `0x7f.1` and `[0:0::1]` are refused, as Vite's own check does.
+ * The hostname must already be in canonical form, as browsers send it.
+ * `127.1` and `0x7f.1` are refused, as in Vite's own check; non-canonical
+ * IPv6 such as `[0:0::1]` is refused too, which is stricter than Vite.
  */
 export function hostnameOf(hostHeader) {
   const url = hostUrl(hostHeader)
@@ -93,7 +94,9 @@ export function hostnameOf(hostHeader) {
  * Whether an allowedHosts entry is narrow enough to keep: a name with at
  * least two labels, or a `.`-prefixed suffix with at least two. `.` alone,
  * `.com`, `*`, `true` and names with a trailing dot would let a rebinding
- * page through, so they are ignored, wherever the list came from.
+ * page through, so they are ignored, wherever the list came from. This
+ * catches only the obvious cases: a public suffix such as `.co.uk` or
+ * `.github.io` passes and is just as unsafe, so never list one.
  */
 export function isSafeAllowedHost(entry) {
   if (typeof entry !== 'string' || NOT_A_HOST.test(entry)) {

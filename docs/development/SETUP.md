@@ -131,8 +131,10 @@ Add the page's origin (`http://192.0.2.10:3000`) to `WEBSSH2_HTTP_ORIGINS`
 for the server. If you reach the dev server by a host name other than the
 one given to `--host`, list that name in `WEBSSH2_DEV_ALLOWED_HOSTS`
 (comma-separated, Vite's `server.allowedHosts` syntax; only the client dev
-server reads it). Entries need at least two labels: `.`, `.com`, `*` and
-`true` are ignored, since they would let any rebinding page in. The guard
+server reads it). Entries that would let any rebinding page in, such as
+`.`, `.com`, `*` and `true`, are ignored, but only those obvious cases:
+never list a public suffix such as `.co.uk` or `.github.io` either, since
+anyone can register a name under it. The guard
 accepts only `localhost`, `*.localhost` names, IP addresses and Vite's
 resolved `allowedHosts`, which already holds a `--host <name>`.
 
