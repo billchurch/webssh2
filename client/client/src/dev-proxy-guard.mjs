@@ -15,14 +15,23 @@
  *
  * 1. its Host is one Vite itself accepts: `localhost`, a `*.localhost` name,
  *    an IP address, or an entry of `server.allowedHosts`; and
- * 2. it comes from the dev page itself: an Origin whose host and port equal
- *    the Host header, or, for a browser request sent without Origin (a
- *    same-origin GET such as Socket.IO's long-polling), `Sec-Fetch-Site:
- *    same-origin`.
+ * 2. it does not come from another site: an Origin, when sent, must have
+ *    the same host and port as the Host header. Without Origin (browsers
+ *    omit it on same-origin GETs, such as Socket.IO's long-polling), a
+ *    `Sec-Fetch-Site` header, when sent, must say `same-origin`. Browsers
+ *    send `Sec-Fetch-*` only to secure origins (localhost, https), so a
+ *    page on `http://<address>:3000` sends neither. This mirrors the
+ *    gateway's own handshake rule (app/security/socket-origin.ts).
+ *
+ * A cross-site browser request always carries Origin on a WebSocket and on
+ * a CORS fetch; one without Origin (an `<img>`) can't read the response.
  *
  * Clients that are not browsers send what they like, so this keeps other
  * web pages out; it is not access control against a device on the network.
  * For that, keep the dev server on loopback (see docs/development/SETUP.md).
+ *
+ * With `--host <name>`, Vite accepts that name but this guard does not: add
+ * the name to `allowedHosts` in vite.config.js.
  */
 
 import { isIP } from 'node:net'
@@ -101,7 +110,8 @@ export function isDevProxyRequestAllowed(headers, allowedHosts = []) {
   if (origin !== undefined) {
     return isSameOrigin(origin, host)
   }
-  return headerValue(headers['sec-fetch-site']) === 'same-origin'
+  const secFetchSite = headerValue(headers['sec-fetch-site'])
+  return secFetchSite === undefined || secFetchSite === 'same-origin'
 }
 
 /**

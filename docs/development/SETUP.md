@@ -103,9 +103,17 @@ With `--host`, anyone who can reach that address can:
   GHSA-p4f5-76q4-ffq7;
 - use the `/ssh/socket.io` proxy to reach your local WebSSH2 server. The
   proxy's guard stops other web pages, not other programs: a client that
-  is not a browser sets its own Origin header. The server then asks for SSH
-  credentials as usual, but any default credentials in your `config.json`
-  (`user.name`, `user.password`, `user.privateKey`) would be theirs too.
+  is not a browser sets its own Origin header. The server's own handshake
+  check (`app/security/socket-origin.ts`) is the same: with the default
+  `http.origins` (`*:*`), a browser from an unlisted origin needs the
+  gateway's page token, but a client with no Origin header gets through.
+  The server then asks for SSH credentials as usual, but any default
+  credentials in your `config.json` (`user.name`, `user.password`,
+  `user.privateKey`) would be theirs too.
+
+With `--host <name>` (a host name rather than an address), also add the name
+to `allowedHosts` in `client/client/src/vite.config.js`: the proxy's guard
+accepts only `localhost`, IP addresses and that list.
 
 `npm run watch --workspace client` runs the same dev server and takes the
 same flags.

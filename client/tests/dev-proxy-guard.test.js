@@ -106,13 +106,18 @@ describe('isDevProxyRequestAllowed', () => {
     }
   })
 
-  it('refuses requests with neither Origin nor same-origin fetch metadata', () => {
-    assert.strictEqual(
-      isDevProxyRequestAllowed({ host: 'localhost:3000' }),
-      false
-    )
-    const crossSite = { host: 'localhost:3000', 'sec-fetch-site': 'cross-site' }
-    assert.strictEqual(isDevProxyRequestAllowed(crossSite), false)
+  it('allows a request without Origin or fetch metadata', () => {
+    // A page on http://<address>:3000 is not a secure context, so its
+    // same-origin polling GET carries neither header.
+    const headers = { host: '192.0.2.10:3000' }
+    assert.strictEqual(isDevProxyRequestAllowed(headers), true)
+  })
+
+  it('refuses a request without Origin whose fetch metadata is cross-site', () => {
+    for (const site of ['cross-site', 'same-site', 'none']) {
+      const headers = { host: 'localhost:3000', 'sec-fetch-site': site }
+      assert.strictEqual(isDevProxyRequestAllowed(headers), false, site)
+    }
   })
 
   it('refuses a request without a Host header', () => {
