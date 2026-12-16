@@ -64,7 +64,6 @@ This starts the Vite dev server on port `3000` with hot module replacement:
   `node_modules` only (`server.fs.allow`), not the rest of the repository
   (`config.json`, `.env*`, keys). Never set `server.allowedHosts: true`: it
   turns off Vite's Host check.
-
 - It fills the page's JSON config block with a development config, so the
   CSP-compatible config path is exercised:
 
