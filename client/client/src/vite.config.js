@@ -5,10 +5,7 @@ import { fileURLToPath } from 'node:url'
 import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import { resolveBuildInfo, runGit } from './build-info.mjs'
-import {
-  createDevProxyBypass,
-  parseAllowedHosts
-} from './dev-proxy-guard.mjs'
+import { createDevProxyBypass, parseAllowedHosts } from './dev-proxy-guard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
