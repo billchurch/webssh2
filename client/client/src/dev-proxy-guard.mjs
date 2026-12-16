@@ -46,14 +46,27 @@ import { isIP } from 'node:net'
 /** Characters a Host header (host[:port]) never contains. */
 const NOT_A_HOST = /[\s/\\@?#]/
 
+/** The IPv4-mapped IPv6 form, as the URL parser writes it: two hex groups. */
+const IPV4_MAPPED = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/
+
 /**
- * Unspecified addresses. Browsers send requests for http://0.0.0.0 to this
- * machine, and such a destination isn't potentially trustworthy, so a
+ * Whether a canonical hostname is an unspecified address: `0.0.0.0`, `::`
+ * or its IPv4-mapped form. Browsers send requests for http://0.0.0.0 to
+ * this machine, and such a destination isn't potentially trustworthy, so a
  * foreign page's no-cors GET there carries no Origin and no Sec-Fetch-*.
- * The dev server is never reached at these names legitimately: refuse them,
- * the IPv4-mapped form (`[::ffff:0:0]`, as the URL parser writes it) too.
+ * The dev server is never reached at these names legitimately.
  */
-const UNSPECIFIED_ADDRESSES = new Set(['0.0.0.0', '::', '::ffff:0:0'])
+function isUnspecifiedAddress(hostname) {
+  if (hostname === '0.0.0.0' || hostname === '::') {
+    return true
+  }
+  const mapped = IPV4_MAPPED.exec(hostname)
+  return (
+    mapped !== null &&
+    Number.parseInt(mapped[1], 16) === 0 &&
+    Number.parseInt(mapped[2], 16) === 0
+  )
+}
 
 /** Characters a bare origin never contains (userinfo, query, fragment). */
 const NOT_AN_ORIGIN = /[\s\\@?#]/
@@ -142,7 +155,7 @@ export function allowedHostProblem(entry) {
   if (entry.endsWith('.')) {
     return 'trailing dot: list the name without it'
   }
-  if (labels.some((label) => label === '')) {
+  if (labels.includes('')) {
     return 'empty label'
   }
   if (suffix && labels.length < 3) {
@@ -189,7 +202,7 @@ export function isAllowedHostname(hostname, allowedHosts = []) {
   if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
     return true
   }
-  if (UNSPECIFIED_ADDRESSES.has(hostname)) {
+  if (isUnspecifiedAddress(hostname)) {
     return false
   }
   if (isIP(hostname) !== 0) {
