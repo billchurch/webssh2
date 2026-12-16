@@ -5,12 +5,26 @@ import { fileURLToPath } from 'node:url'
 import solid from 'vite-plugin-solid'
 import tailwindcss from '@tailwindcss/vite'
 import { resolveBuildInfo, runGit } from './build-info.mjs'
+import { createDevProxyBypass } from './dev-proxy-guard.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 // The server serves the client from its own dist/public (app/client-path.ts),
 // so the client builds straight into the repository's dist/.
 const outDir = path.resolve(__dirname, '../../../dist/public')
+
+// The dev server may serve files from the client workspace and from the
+// repository's hoisted node_modules, nothing else. Vite's default is the
+// workspace root, which here is the whole repository (config.json, .env*,
+// keys), reachable by anyone who can reach the dev server.
+const clientRoot = path.resolve(__dirname, '../..')
+const repoNodeModules = path.resolve(__dirname, '../../../node_modules')
+
+// Extra Host names the dev server answers to, besides localhost and IP
+// addresses. Never set `server.allowedHosts: true`: it turns off Vite's
+// Host check and lets any site that rebinds its DNS name to this machine
+// read from the dev server. Shared with the /ssh/socket.io proxy guard.
+const allowedHosts = []
 
 // Load the client's package.json (resolved from this file, not the cwd)
 const packageJson = JSON.parse(
@@ -178,15 +192,29 @@ export default defineConfig(({ mode }) => {
       port: 3000,
       open: false,
       // Loopback only. A dev server reachable from the network lets anyone
-      // there read files on this machine and, with vulnerable Vite versions,
-      // run code (GHSA-p4f5-76q4-ffq7).
-      // For LAN access, opt in per run: `npm run dev --workspace client -- --host`.
-      host: 'localhost',
+      // there read the files below and, with vulnerable Vite versions, run
+      // code (GHSA-p4f5-76q4-ffq7). `127.0.0.1`, not `localhost`: Node binds
+      // `localhost` to whichever address resolves first (::1 on macOS), so
+      // the family would vary by machine and `ssh -L 3000:127.0.0.1:3000`
+      // could miss it. Browsers still reach it at http://localhost:3000.
+      // For LAN access, opt in per run: `npm run dev --workspace client --
+      // --host <address>`, or use an SSH tunnel; see docs/development/SETUP.md.
+      host: '127.0.0.1',
+      allowedHosts,
+      fs: {
+        strict: true,
+        allow: [clientRoot, repoNodeModules]
+      },
       proxy: {
         '/ssh/socket.io': {
-          target: 'http://localhost:2222',
+          // 127.0.0.1, not localhost: the server listens on 0.0.0.0 (IPv4)
+          // by default, and localhost may resolve to ::1 first.
+          target: 'http://127.0.0.1:2222',
           ws: true,
-          changeOrigin: true
+          changeOrigin: true,
+          // Vite skips its Host check for proxied WebSocket upgrades; this
+          // admits only the dev page's own requests (dev-proxy-guard.mjs).
+          bypass: createDevProxyBypass(allowedHosts)
         }
       }
     },
