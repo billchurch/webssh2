@@ -292,14 +292,16 @@ jobs:
             exit 1
           fi
 
-      # No setup-qemu-action: each arch builds on its native runner.
-      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-
-      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+      # Docker Hub first: setup-buildx pulls the BuildKit image from Docker
+      # Hub, and anonymous pulls from shared runners get rate-limited.
+      - name: Login to Docker Hub
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
           registry: docker.io
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
+      # No setup-qemu-action: each arch builds on its native runner.
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
       - name: Login to GitHub Container Registry
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
@@ -451,12 +453,18 @@ jobs:
             [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest for $a: $d"; exit 1; }
           done
 
-      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
-      - uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+      # Docker Hub first, as above. This job only runs `buildx imagetools`,
+      # which talks to the registries directly, so the docker driver is
+      # enough and no BuildKit container is pulled.
+      - name: Login to Docker Hub
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
           registry: docker.io
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
+      - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+        with:
+          driver: docker
       - name: Login to GitHub Container Registry
         uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
@@ -716,8 +724,13 @@ jobs:
           sparse-checkout: .github/actions
           persist-credentials: false
 
+      # This job only runs `buildx imagetools` against ghcr.io and quay.io, so
+      # the docker driver is enough: no BuildKit container is pulled from
+      # Docker Hub, and no Docker Hub login is needed.
       - uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
         if: steps.creds.outputs.present == 'true'
+        with:
+          driver: docker
       # Keyless: an OIDC token exchanged for a one-hour robot token.
       - name: Log in to quay.io (OIDC robot federation)
         if: steps.creds.outputs.present == 'true'

@@ -868,6 +868,35 @@ Quay.io organization robot through OIDC federation, which trusts only jobs
 of this repository's `release` environment, and get a token that lasts one
 hour.
 
+## Docker Hub credentials in CI
+
+`docker/setup-buildx-action` pulls the BuildKit image from Docker Hub, and
+Docker Hub rate-limits or refuses anonymous pulls from GitHub's shared
+runners. Every job that creates a BuildKit builder (`build`, `rebuild-build`
+and `docker-image-scan`) therefore logs in to Docker Hub first. The jobs that
+only run `docker buildx imagetools` (`merge`, `rebuild-merge` and
+`mirror-quay`) use buildx's `docker` driver, which pulls no BuildKit image at
+all. `merge` and `rebuild-merge` still log in to Docker Hub, to push the
+manifests; `mirror-quay` talks only to ghcr.io and quay.io and doesn't log
+in to Docker Hub.
+
+| Secret | Scope | Used by |
+| --- | --- | --- |
+| `DOCKER_USERNAME` | The Docker Hub account name | Every Docker Hub login |
+| `DOCKER_TOKEN` | Publishing (read and write); a secret of the `release` environment only | `build` and `merge` in `docker-publish.yml`; `rebuild-build` and `rebuild-merge` in `rebuild-release-tags.yml` |
+| `DOCKERHUB_DESCRIPTION_TOKEN` | Its own token for the repository description; a secret of the `release` environment | `dockerhub-description` in `docker-publish.yml` (it sets up no buildx) |
+| `DOCKER_PULL_TOKEN` | A personal access token of the `DOCKER_USERNAME` account, Public Repo Read-only; a repository secret | `docker-image-scan` in `ci.yml` only |
+
+`DOCKER_PULL_TOKEN` only raises the pull rate limit, so the PR scan never
+gets the publishing token. It must belong to the `DOCKER_USERNAME` account,
+because the login pairs the two. It is created for 90 days (the current one
+expires around 2027-03-16). When it is missing, `docker-image-scan` skips the
+login; when it has expired or been revoked, the login step fails but is
+non-fatal (`continue-on-error`). Either way the job carries on and pulls
+anonymously, so it fails only if Docker Hub rate-limits that anonymous pull at
+*Set up buildx*, as on 2026-12-16. Replace it with a new Public Repo Read-only
+token of the same account before it expires.
+
 ## Public image scan results on Quay.io
 
 Quay.io scans every image with Clair, and on a public repository anyone can
