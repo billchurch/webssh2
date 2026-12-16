@@ -114,16 +114,23 @@ jobs:
             exit 1
           fi
           if ! obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG_INPUT}" \
-                --jq '.object.type + " " + .object.sha'); then
-            echo "::error::release tag ${RELEASE_TAG_INPUT} does not exist"
+                --jq '.object.type + " " + .object.sha' 2>&1); then
+            if [[ "$obj" == *"HTTP 404"* ]]; then
+              echo "::error::release tag ${RELEASE_TAG_INPUT} does not exist"
+            else
+              echo "::error::could not look up release tag ${RELEASE_TAG_INPUT}: ${obj}"
+            fi
             exit 1
           fi
           # Peel an annotated tag (possibly nested) down to its commit.
           read -r type sha <<< "$obj"
           for _ in 1 2 3 4 5; do
             [ "$type" = "tag" ] || break
-            obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" \
-              --jq '.object.type + " " + .object.sha')
+            if ! obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" \
+                  --jq '.object.type + " " + .object.sha' 2>&1); then
+              echo "::error::could not peel annotated tag ${RELEASE_TAG_INPUT} (${sha}): ${obj}"
+              exit 1
+            fi
             read -r type sha <<< "$obj"
           done
           if [ "$type" != "commit" ] || [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
