@@ -35,7 +35,13 @@ describe('hostnameOf', () => {
 
 describe('isAllowedHostname', () => {
   it('accepts localhost, *.localhost and IP addresses, as Vite does', () => {
-    for (const host of ['localhost', 'dev.localhost', '127.0.0.1', '::1', '192.0.2.10']) {
+    for (const host of [
+      'localhost',
+      'dev.localhost',
+      '127.0.0.1',
+      '::1',
+      '192.0.2.10'
+    ]) {
       assert.strictEqual(isAllowedHostname(host), true, host)
     }
   })
@@ -58,7 +64,10 @@ describe('isDevProxyRequestAllowed', () => {
   })
 
   it('allows the dev page reached by IP address (--host <address>)', () => {
-    const headers = { host: '192.0.2.10:3000', origin: 'http://192.0.2.10:3000' }
+    const headers = {
+      host: '192.0.2.10:3000',
+      origin: 'http://192.0.2.10:3000'
+    }
     assert.strictEqual(isDevProxyRequestAllowed(headers), true)
   })
 
@@ -78,25 +87,39 @@ describe('isDevProxyRequestAllowed', () => {
   })
 
   it('refuses a DNS-rebinding page even though it is same-origin', () => {
-    const headers = { host: 'evil.example:3000', origin: 'http://evil.example:3000' }
+    const headers = {
+      host: 'evil.example:3000',
+      origin: 'http://evil.example:3000'
+    }
     assert.strictEqual(isDevProxyRequestAllowed(headers), false)
   })
 
   it('refuses null, malformed and non-http origins', () => {
-    for (const origin of ['null', 'not a url', 'file://localhost:3000', 'http://localhost:3000/x']) {
+    for (const origin of [
+      'null',
+      'not a url',
+      'file://localhost:3000',
+      'http://localhost:3000/x'
+    ]) {
       const headers = { host: 'localhost:3000', origin }
       assert.strictEqual(isDevProxyRequestAllowed(headers), false, origin)
     }
   })
 
   it('refuses requests with neither Origin nor same-origin fetch metadata', () => {
-    assert.strictEqual(isDevProxyRequestAllowed({ host: 'localhost:3000' }), false)
+    assert.strictEqual(
+      isDevProxyRequestAllowed({ host: 'localhost:3000' }),
+      false
+    )
     const crossSite = { host: 'localhost:3000', 'sec-fetch-site': 'cross-site' }
     assert.strictEqual(isDevProxyRequestAllowed(crossSite), false)
   })
 
   it('refuses a request without a Host header', () => {
-    assert.strictEqual(isDevProxyRequestAllowed({ origin: 'http://localhost:3000' }), false)
+    assert.strictEqual(
+      isDevProxyRequestAllowed({ origin: 'http://localhost:3000' }),
+      false
+    )
   })
 
   it('honours the configured allowedHosts', () => {
@@ -109,8 +132,12 @@ describe('isDevProxyRequestAllowed', () => {
 describe('createDevProxyBypass', () => {
   it('returns false (Vite answers 404) to refuse and undefined to proxy', () => {
     const bypass = createDevProxyBypass()
-    const ok = { headers: { host: 'localhost:3000', origin: 'http://localhost:3000' } }
-    const bad = { headers: { host: 'localhost:3000', origin: 'https://evil.example' } }
+    const ok = {
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000' }
+    }
+    const bad = {
+      headers: { host: 'localhost:3000', origin: 'https://evil.example' }
+    }
     assert.strictEqual(bypass(ok), undefined)
     assert.strictEqual(bypass(bad), false)
   })
