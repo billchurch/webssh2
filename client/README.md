@@ -26,12 +26,12 @@ starts the Vite dev server on `127.0.0.1:3000` only; open
 `http://localhost:3000`. To use it from another machine, prefer an SSH
 tunnel (`ssh -L 3000:127.0.0.1:3000 you@dev-machine`), which keeps it on
 loopback. If you must listen on the network, opt in for that run on one
-address of a network you trust: `npm run dev --workspace client -- --host
-
-<address>`. `--host` exposes the files the dev server serves (the
-`client/` workspace and `node_modules`), any Vite dev-server vulnerability,
-and the `/ssh/socket.io` proxy to your local WebSSH2 server, to anyone who
-can reach that address. See
+address of a network you trust:
+`npm run dev --workspace client -- --host 192.0.2.10`. `--host` exposes
+the files the dev server serves (the `client/` workspace and
+`node_modules`), any Vite dev-server vulnerability, and the
+`/ssh/socket.io` proxy to your local WebSSH2 server, to anyone who can
+reach that address. See
 [Development Setup](../docs/development/SETUP.md#reaching-the-dev-server-from-another-device).
 
 The build stamps the bundle with the commit sha and date. It reads
