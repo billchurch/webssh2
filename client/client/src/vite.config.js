@@ -178,7 +178,8 @@ export default defineConfig(({ mode }) => {
       port: 3000,
       open: false,
       // Loopback only. A dev server reachable from the network lets anyone
-      // there read files and run code on this machine (GHSA-p4f5-76q4-ffq7).
+      // there read files on this machine and, with vulnerable Vite versions,
+      // run code (GHSA-p4f5-76q4-ffq7).
       // For LAN access, opt in per run: `npm run dev --workspace client -- --host`.
       host: 'localhost',
       proxy: {
