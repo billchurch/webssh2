@@ -36,7 +36,7 @@ const fsDeny = [
   '*.env',
   '.envrc',
   '*.{ppk,jks,keystore,asc,gpg}',
-  'id_{rsa,dsa,ecdsa,ed25519}*',
+  'id_*',
   'config.json'
 ]
 
@@ -48,14 +48,18 @@ const fsDeny = [
 const allowedHosts = parseAllowedHosts(process.env.WEBSSH2_DEV_ALLOWED_HOSTS)
 
 // The /ssh/socket.io proxy guard reads Vite's resolved allowedHosts, which
-// also holds the names Vite adds itself (`--host <name>`).
-let resolvedAllowedHosts = allowedHosts
-function allowedHostsPlugin() {
+// also holds the names Vite adds itself (`--host <name>`). The plugin hands
+// them over once the config is resolved; until then the guard has none.
+function resolvedAllowedHosts() {
+  const resolved = { hosts: [] }
   return {
-    name: 'webssh2-allowed-hosts',
-    configResolved(config) {
-      resolvedAllowedHosts = config.server.allowedHosts
-    }
+    plugin: {
+      name: 'webssh2-allowed-hosts',
+      configResolved(config) {
+        resolved.hosts = config.server.allowedHosts
+      }
+    },
+    get: () => resolved.hosts
   }
 }
 
@@ -153,6 +157,7 @@ function htmlTemplatePlugin() {
 
 export default defineConfig(({ mode }) => {
   const isDevelopment = mode === 'development'
+  const devHosts = resolvedAllowedHosts()
 
   return {
     root: path.resolve(__dirname, './'),
@@ -168,7 +173,7 @@ export default defineConfig(({ mode }) => {
       bannerPlugin(),
       htmlTemplatePlugin(),
       copyAssetsPlugin(),
-      allowedHostsPlugin()
+      devHosts.plugin
     ],
 
     build: {
@@ -231,8 +236,9 @@ export default defineConfig(({ mode }) => {
       // `localhost` to whichever address resolves first (::1 on macOS), so
       // the family would vary by machine and `ssh -L 3000:127.0.0.1:3000`
       // could miss it. Browsers still reach it at http://localhost:3000.
-      // For LAN access, opt in per run: `npm run dev --workspace client --
-      // --host <address>`, or use an SSH tunnel; see docs/development/SETUP.md.
+      // For LAN access, use an SSH tunnel, or opt in per run:
+      //   npm run dev --workspace client -- --host <address>
+      // See docs/development/SETUP.md.
       host: '127.0.0.1',
       allowedHosts,
       fs: {
@@ -250,7 +256,7 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           // Vite skips its Host check for proxied WebSocket upgrades; this
           // refuses other sites' requests (dev-proxy-guard.mjs).
-          bypass: createDevProxyBypass(() => resolvedAllowedHosts)
+          bypass: createDevProxyBypass(devHosts.get)
         }
       }
     },

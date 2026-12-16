@@ -18,8 +18,9 @@
  * The proxy's `bypass` hook runs for HTTP requests and WebSocket upgrades.
  * A request passes only when:
  *
- * 1. its Host is one Vite accepts: `localhost`, a `*.localhost` name, an IP
- *    address, or an entry of Vite's resolved `server.allowedHosts`;
+ * 1. its Host is in canonical form and one Vite accepts: `localhost`, a
+ *    `*.localhost` name, an IP address, or a safe entry of Vite's resolved
+ *    `server.allowedHosts`;
  * 2. every header the guard reads has a single value;
  * 3. its Origin, when sent, is the dev server's own origin (scheme, host
  *    and port). A WebSocket upgrade must send Origin: browsers always do;
@@ -29,10 +30,15 @@
  *    own check does (app/security/socket-origin.ts).
  *
  * A browser sends `Sec-Fetch-*` only when the request's destination is
- * potentially trustworthy (loopback, https). With `--host` on a plain-http
- * address, a foreign page's no-cors GET (an `<img>`) carries neither Origin
- * nor `Sec-Fetch-*`, so it passes here and at the gateway. It can't read
- * the response, and Socket.IO's POSTs and upgrades carry Origin.
+ * potentially trustworthy (loopback, https), and older browsers never do.
+ * Then a foreign page's no-cors GET (an `<img>`) carries neither Origin nor
+ * `Sec-Fetch-*`, so it passes here and at the gateway, as on a plain-http
+ * `--host` address. It can't read the response, and Socket.IO's POSTs and
+ * upgrades carry Origin.
+ *
+ * The scheme is the dev server's own (TLS on its socket or not). Behind an
+ * HTTPS-terminating proxy the browser's https Origin never matches, so the
+ * guard fails closed there.
  */
 
 import { isIP } from 'node:net'
@@ -41,9 +47,11 @@ import { isIP } from 'node:net'
 const NOT_A_HOST = /[\s/\\@?#]/
 
 /**
- * A header's only value, or undefined when it is absent. Repeated values
- * (an array, or a comma-joined string, which fails the checks after) are
- * returned as null so the caller refuses them.
+ * A header's only value, or undefined when it is absent; null for an array
+ * of other than one value, which the caller refuses. Node's HTTP/1.1 parser
+ * joins a repeated Origin or Sec-Fetch-Site with ", " (which then fails the
+ * origin parse or the `same-origin` comparison) and keeps the first Host;
+ * arrays come only from other callers.
  */
 export function singleHeader(value) {
   if (Array.isArray(value)) {
@@ -67,16 +75,44 @@ function hostUrl(hostHeader, protocol = 'http:') {
   }
 }
 
-/** The lower-cased hostname of a Host header, without IPv6 brackets, or null. */
+/**
+ * The lower-cased hostname of a Host header, without IPv6 brackets, or null.
+ * The hostname must already be in canonical form, as browsers send it:
+ * `127.1`, `0x7f.1` and `[0:0::1]` are refused, as Vite's own check does.
+ */
 export function hostnameOf(hostHeader) {
   const url = hostUrl(hostHeader)
-  return url === null ? null : url.hostname.replace(/^\[(.*)\]$/, '$1')
+  if (url === null) {
+    return null
+  }
+  const raw = hostHeader.toLowerCase().replace(/:\d*$/, '')
+  return url.hostname === raw ? url.hostname.replace(/^\[(.*)\]$/, '$1') : null
+}
+
+/**
+ * Whether an allowedHosts entry is narrow enough to keep: a name with at
+ * least two labels, or a `.`-prefixed suffix with at least two. `.` alone,
+ * `.com`, `*`, `true` and names with a trailing dot would let a rebinding
+ * page through, so they are ignored, wherever the list came from.
+ */
+export function isSafeAllowedHost(entry) {
+  if (typeof entry !== 'string' || NOT_A_HOST.test(entry)) {
+    return false
+  }
+  const name = entry.startsWith('.') ? entry.slice(1) : entry
+  const labels = name.split('.')
+  return (
+    !name.includes('*') &&
+    labels.length >= 2 &&
+    labels.every((label) => label !== '')
+  )
 }
 
 /**
  * Whether Vite's host check would accept this hostname: `localhost`,
  * `*.localhost`, an IP address, or an `allowedHosts` entry (`.example.com`
- * also matches its subdomains, as in Vite).
+ * also matches its subdomains, as in Vite). Entries that fail
+ * isSafeAllowedHost are ignored, so the guard is stricter than Vite there.
  */
 export function isAllowedHostname(hostname, allowedHosts = []) {
   if (hostname === null) {
@@ -88,7 +124,7 @@ export function isAllowedHostname(hostname, allowedHosts = []) {
   if (isIP(hostname) !== 0) {
     return true
   }
-  return allowedHosts.some((entry) => {
+  return allowedHosts.filter(isSafeAllowedHost).some((entry) => {
     const allowed = entry.toLowerCase()
     if (allowed.startsWith('.')) {
       return hostname === allowed.slice(1) || hostname.endsWith(allowed)
@@ -186,10 +222,11 @@ export function createDevProxyBypass(getAllowedHosts = () => []) {
 
 /**
  * Extra dev-server host names from a comma-separated environment value
- * (`WEBSSH2_DEV_ALLOWED_HOSTS`), so no one has to edit vite.config.js.
- * Entries follow Vite's `server.allowedHosts` syntax (`.example.com` for
- * subdomains). `true`, `*` and empty entries are dropped: this list never
- * turns the host check off.
+ * (`WEBSSH2_DEV_ALLOWED_HOSTS`, read by the client dev server only), so no
+ * one has to edit vite.config.js. Entries follow Vite's
+ * `server.allowedHosts` syntax (`.example.com` for subdomains); entries
+ * that fail isSafeAllowedHost are dropped, so it can't turn the host check
+ * off.
  */
 export function parseAllowedHosts(value) {
   if (typeof value !== 'string') {
@@ -198,11 +235,5 @@ export function parseAllowedHosts(value) {
   return value
     .split(',')
     .map((entry) => entry.trim().toLowerCase())
-    .filter(
-      (entry) =>
-        entry !== '' &&
-        entry !== 'true' &&
-        !entry.includes('*') &&
-        !NOT_A_HOST.test(entry)
-    )
+    .filter(isSafeAllowedHost)
 }

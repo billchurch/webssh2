@@ -11,6 +11,7 @@ import {
   createDevProxyBypass,
   hostnameOf,
   isAllowedHostname,
+  isSafeAllowedHost,
   isDevProxyRequestAllowed,
   parseAllowedHosts,
   singleHeader
@@ -32,9 +33,15 @@ describe('hostnameOf', () => {
     assert.strictEqual(hostnameOf('127.0.0.1:3000'), '127.0.0.1')
   })
 
-  it('strips IPv6 brackets and canonicalises the address', () => {
+  it('strips IPv6 brackets', () => {
     assert.strictEqual(hostnameOf('[::1]:3000'), '::1')
-    assert.strictEqual(hostnameOf('[0:0::1]:3000'), '::1')
+    assert.strictEqual(hostnameOf('[::1]'), '::1')
+  })
+
+  it('refuses hosts that are not in canonical form, as Vite does', () => {
+    for (const host of ['127.1:3000', '0x7f.0.0.1:3000', '[0:0::1]:3000']) {
+      assert.strictEqual(hostnameOf(host), null, host)
+    }
   })
 
   it('accepts explicit default ports', () => {
@@ -80,6 +87,32 @@ describe('isAllowedHostname', () => {
     assert.strictEqual(isAllowedHostname('a.dev.lan', ['.dev.lan']), true)
     assert.strictEqual(isAllowedHostname('dev.lan', ['.dev.lan']), true)
     assert.strictEqual(isAllowedHostname('xdev.lan', ['.dev.lan']), false)
+  })
+})
+
+describe('isSafeAllowedHost', () => {
+  it('keeps names and suffixes with at least two labels', () => {
+    for (const entry of ['dev.lan', '.dev.lan', 'a.b.example']) {
+      assert.strictEqual(isSafeAllowedHost(entry), true, entry)
+    }
+  })
+
+  it('drops entries that would let any rebinding name through', () => {
+    for (const entry of [
+      '.',
+      '.com',
+      'lan',
+      'dev.lan.',
+      '..lan',
+      '*',
+      '*.example.com',
+      'true',
+      '',
+      'a b.lan',
+      true
+    ]) {
+      assert.strictEqual(isSafeAllowedHost(entry), false, String(entry))
+    }
   })
 })
 
@@ -217,6 +250,29 @@ describe('isDevProxyRequestAllowed: other sites', () => {
     assert.strictEqual(allowed(ws(hosts)), false)
   })
 
+  it('refuses repeated headers as Node joins them', () => {
+    const origins = {
+      host: DEV_HOST,
+      origin: `${DEV_ORIGIN}, https://evil.example`
+    }
+    assert.strictEqual(allowed(http(origins)), false)
+    const sites = {
+      host: DEV_HOST,
+      'sec-fetch-site': 'same-origin, cross-site'
+    }
+    assert.strictEqual(allowed(http(sites)), false)
+  })
+
+  it('ignores unsafe allowedHosts entries from any source', () => {
+    const headers = {
+      host: 'attacker.example.:3000',
+      origin: 'http://attacker.example.:3000'
+    }
+    assert.strictEqual(allowed(ws(headers), ['.']), false)
+    const com = { host: 'evil.com:3000', origin: 'http://evil.com:3000' }
+    assert.strictEqual(allowed(ws(com), ['.com']), false)
+  })
+
   it('refuses a request without a Host header', () => {
     assert.strictEqual(allowed(ws({ origin: DEV_ORIGIN })), false)
   })
@@ -297,7 +353,10 @@ describe('parseAllowedHosts', () => {
   })
 
   it('never turns the host check off', () => {
-    assert.deepStrictEqual(parseAllowedHosts('true,*,*.example.com, '), [])
+    assert.deepStrictEqual(
+      parseAllowedHosts('true,*,*.example.com, ,.,.com,lan,dev.lan.'),
+      []
+    )
   })
 
   it('drops entries that are not host names', () => {
