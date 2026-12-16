@@ -1410,7 +1410,7 @@ Only first-party source maps are processed, so practical exposure was nil.
 | --- | --- |
 | Vulnerability type | Editor-launch command injection and Windows path checks in the `launch-editor` code bundled by the vite dev server |
 | Affected versions | vite 8.0.0 – 8.1.5 (one HIGH, two MODERATE; published 2026-10-20) |
-| Our exposure | Dev toolchain only — `vitest` → `vite`. The project never runs the vite dev server, and vite is not in the runtime image |
+| Our exposure | Dev toolchain only — `vitest` → `vite`, and vite is not in the runtime image. *Superseded 2026-12-16:* "the project never runs the vite dev server" held when this was written, but since the client was folded in on 2026-12-01 ([#620](https://github.com/billchurch/webssh2/pull/620)) `npm run dev` and `npm run watch` in the `client` workspace run it. The verdict stands: the dev server first ran here on `vite` 8.3.3, past these fixes (see [GHSA-p4f5-76q4-ffq7](#vite-dev-server-rce-ghsa-p4f5-76q4-ffq7--cve-2026-140097-2026-12-16)) |
 | Status | **Remediated 2026-10-20** — the stale `vite` override was dropped in #589, so `vitest` now resolves the patched `vite` 8.3.3 |
 
 ## December 2026 npm audit findings (engine.io, cross-spawn, ws)
@@ -1671,6 +1671,47 @@ and no untrusted ignore patterns.
 
 | Aspect | Status |
 | --- | --- |
+| Vulnerability type | A Vite dev server reachable over the network permits remote code execution and reads of files outside `server.fs.allow` (CRITICAL) |
+| Affected component | `vite` >= 8.3.0, < 8.3.7 (and older lines; see the advisory). We resolved `vite` 8.3.3 with `rolldown` 1.2.12 |
+| Known exploited | Yes. CISA added CVE-2026-140097 to its [Known Exploited Vulnerabilities catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) on 2026-12-11 (checked in catalog version 2026.12.16) |
+| Our exposure | The dev server: `npm run dev` and `npm run watch` in the `client` workspace (both run `vite --mode development`). `vite` and `rolldown` also run in `npm run build`, in CI and in the Docker builder stage, where they produce the shipped `dist/public` bundle (see Supply chain below); `vite build` starts no network server. Not in the release tarball, the production install or the runtime image |
+| Vulnerable | Yes, for developers: `client/client/src/vite.config.js` set `server.host: true`, so the dev server listened on every interface and anyone on the developer's network could run code on their machine. Builds, CI and shipped artifacts were not affected. Vitest is not a way in: `vitest run` starts no network server, and `vitest --ui` or `--api`, which this project's scripts don't use, listen on localhost by default |
+| Exposure window | `server.host: true` came with the client's move from Webpack to Vite, in [billchurch/webssh2_client@8c0c264](https://github.com/billchurch/webssh2_client/commit/8c0c264fa6b9b8b54d43f848c27ff5c75cd8cca7) (2025-08-28), came into this repository with the client on 2026-12-01 ([#620](https://github.com/billchurch/webssh2/pull/620), [`bd66b07`](https://github.com/billchurch/webssh2/commit/bd66b07e12a82fcdf7463d16c197238482dff77f)) and was removed on 2026-12-16 ([#742](https://github.com/billchurch/webssh2/pull/742), [`57c2cde`](https://github.com/billchurch/webssh2/commit/57c2cdef81925e9fa128497cbdfd81e20287cd30)). A dev server run in that window was on the network with whatever Vite the lockfile held, and over that time other Vite dev-server advisories for network-exposed servers applied too |
+| What developers should do | `git pull`, then `npm ci` from the patched lockfile (`vite` 8.3.8, `rolldown` 1.2.19; `npm ls vite rolldown --all` shows only those) and restart any dev server still running: a running server keeps the old code. If you ran the dev server on a network others could reach (any `npm run dev` or `npm run watch` in the window above, unless the machine was firewalled), treat the machine as possibly compromised: look for unexpected processes, files and shell or editor startup changes, and rotate the secrets reachable from it (SSH keys and agent-forwarded identities, `config.json` and `.env*` values, tokens in your shell environment, git and npm credentials, cloud CLI credentials) |
+| Remediation | `client/package.json` raises the floor to `vite` `^8.3.8` and the lockfile pins 8.3.8 with `rolldown` 1.2.19 ([#742](https://github.com/billchurch/webssh2/pull/742)). Hardening (2026-12-16, [#743](https://github.com/billchurch/webssh2/issues/743)): the dev server binds `127.0.0.1` only, with LAN access opt-in per run (`-- --host <address>`) and an SSH tunnel preferred; `server.fs.allow` is the `client/` workspace and `node_modules`, not the whole repository; `server.allowedHosts` is an explicit list, never `true`; and a proxy guard (`client/client/src/dev-proxy-guard.mjs`) admits to `/ssh/socket.io` only the dev page's own requests, because Vite's proxy forwards WebSocket upgrades without its Host check. See `docs/development/SETUP.md` |
+| No override | No root `overrides` floor for `vite` or `rolldown`. Every `vite` path (`vitest`, `vite-plugin-solid`, `@tailwindcss/vite`, the workspace) dedupes to the one 8.3.8, which `client/package.json`'s `^8.3.8` keeps from falling back, and `vite` 8.3.8 itself requires `rolldown` `~1.2.18`, the fixed Rolldown. Exact-version overrides have blocked a patch here before (the `vite` 8.1.4 pin, retired in [#589](https://github.com/billchurch/webssh2/pull/589)); a range floor would add nothing these two ranges don't already enforce |
+| Verification | 8.3.7 and 8.3.8 are published by GitHub Actions trusted publishing from `vitejs/vite` with SLSA provenance (maintainers `yyx990803`, `vitebot`); `rolldown` 1.2.19 likewise, with provenance. The advisory names 8.3.7 as first patched; its fix is the Rolldown 1.2.18 update ([vitejs/vite#24038](https://github.com/vitejs/vite/pull/24038), commit [`517affb`](https://github.com/vitejs/vite/commit/517affb174632db347a6a2426f12eab020277946)). The v8.3.6..v8.3.8 compare holds only that fix, bug fixes, tests, lint and dependency updates; runtime dependencies stay `postcss`, `rolldown`, `picomatch`, `tinyglobby` and `lightningcss`, with no new install scripts |
+| Assessed | 2026-12-16 |
+
+### Supply chain: the packages [#742](https://github.com/billchurch/webssh2/pull/742) moved or added
+
+These run when the client is built (`npm run build`, CI, the Docker builder
+stage), so they could change the shipped `dist/public` bundle, not only
+developers' machines. Checked 2026-12-16 against the npm registry and the
+upstream repositories. `npm audit signatures` verifies registry signatures
+for all 589 installed packages, and attestations for 155. None of these
+packages has an install-time lifecycle script (`preinstall`, `install`,
+`postinstall`), and none is marked `hasInstallScript` in the lockfile.
+
+| Package | Version (published) | Provenance | Notes |
+| --- | --- | --- | --- |
+| `rolldown` | 1.2.12 → 1.2.19 (2026-11-11) | SLSA, GitHub Actions from `rolldown/rolldown` | 1.2.13, 1.2.14, 1.2.15, 1.2.16, 1.2.18 and 1.2.19 were each released by the repository's release workflow (`github-actions[bot]`); the v1.2.12..v1.2.19 compare is 164 commits. Between 1.2.12 and 1.2.19 the manifest changes only `@oxc-project/types` (=0.152.0 → =0.156.0) and adds the optional `@rolldown/binding-wasm32-wasi`; the native `@rolldown/binding-*` packages move in lockstep, each with provenance |
+| `@oxc-project/types` | 0.156.0 (2026-10-27) | SLSA, from `oxc-project/oxc` | Type definitions only; exact pin from `rolldown` |
+| `@rolldown/binding-wasm32-wasi` | 1.2.19 (2026-11-11) | SLSA, from `rolldown/rolldown` | Optional; installed only where no native binding fits |
+| `@emnapi/core`, `@emnapi/runtime` | 2.0.0-beta.2 (2026-10-15) | SLSA, from `toyobayashi/emnapi` | Prereleases, but exact pins of the wasm32 binding, which loads only where no native binding fits; never on the CI or Docker platforms |
+| `@emnapi/wasi-threads` | 2.2.0 (2026-10-05) | SLSA, from `toyobayashi/emnapi` | As above |
+| `@napi-rs/wasm-runtime` | 1.2.6 (2026-10-25) | SLSA, from `napi-rs/napi-rs` | As above |
+| `@tybys/wasm-util` | 0.10.5 (2026-11-16) | None (never had it) | Published by its author `toyobayashi` (also the `emnapi` author), as were earlier versions; the package's `gitHead` [`01b4967`](https://github.com/toyobayashi/wasm-util/commit/01b49676e5f3827ea9334e58d73227c60430469e) is the upstream "0.10.5" commit. Wasm32 path only |
+| `tslib` | 2.9.1 (2026-10-30) | None (never had it) | Published by Microsoft's `microsoft1es` account where 2.8.1 came from `typescript-bot`; the same day, the `microsoft/tslib` v2.9.1 release was cut by `typescript-automation[bot]`. Wasm32 path only |
+| `postcss` | 8.5.34 (2026-11-27) | SLSA, GitHub Actions from `postcss/postcss` | Runs in every CSS build |
+| `source-map-js` | 1.3.0 (2026-11-29) | None (never had it) | Published by its maintainer `7rulnik`, as 1.2.1 was; the package's `gitHead` [`5fef0c2`](https://github.com/7rulnik/source-map-js/commit/5fef0c21dba03277e97d5bf22fc9e18d77342c5b) is the commit tagged `v1.3.0` |
+
+Every version is past the seven-day quarantine. The three without
+provenance never had it upstream; for them the controls are the publisher
+continuity and source match above, the lockfile's integrity hashes and the
+registry signatures.
+
+--- | --- |
 | Vulnerability type | A Vite dev server reachable over the network permits remote code execution and reads of files outside `server.fs.allow` (CRITICAL) |
 | Affected component | `vite` >= 8.3.0, < 8.3.7 (and older lines; see the advisory). We resolved `vite` 8.3.3 with `rolldown` 1.2.12 |
 | Our exposure | Dev toolchain only: the `client` workspace's `vite` (also reached through `vitest`, `vite-plugin-solid` and `@tailwindcss/vite`). Not in the release tarball, the production install or the Docker image |
@@ -2362,11 +2403,15 @@ integrity verification when `NPM_CONFIG_REGISTRY` is attacker-controlled.
   vulnerable range of GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw and
   GHSA-587h-7wmj-h5pm (HIGH, bundled `launch-editor`, Windows dev server only;
   fixed in 8.1.6 / 8.2.4 / 8.3.3). Not reachable from the production install
-  or the Docker image, and webssh2 does not run the Vite dev server.
+  or the Docker image, and webssh2 did not run the Vite dev server then.
+  *Superseded 2026-12-16:* it has since 2026-12-01
+  ([#620](https://github.com/billchurch/webssh2/pull/620)), on `vite` 8.3.3
+  or later, so these fixes were already in; see
+  [GHSA-p4f5-76q4-ffq7](#vite-dev-server-rce-ghsa-p4f5-76q4-ffq7--cve-2026-140097-2026-12-16).
 - `npm audit --audit-level=high` reports 0 vulnerabilities.
 
 ---
 
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-16
 
 **Next review:** 2027-01-05
