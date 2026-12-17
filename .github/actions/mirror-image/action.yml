@@ -67,9 +67,9 @@ runs:
         # an old image. source-tag must still point at the digest, and so must
         # every tag in the list that the source carries (latest, main, X, X.Y
         # move on each publish while X.Y.Z stays). A tag the source lacks is
-        # skipped; any other lookup error refuses. This narrows, not closes, the
-        # window: a publish landing between this check and the copy below can
-        # still be overwritten, and its own mirror job then corrects quay.
+        # skipped; any other lookup error refuses. New runs are serialised
+        # (ADR 0015), so this guards a re-run of an older run's job; the copy
+        # itself is always by SOURCE_DIGEST, never by tag.
         stale() {
           echo "::error::${SOURCE_IMAGE}:$1 is now $2, not ${SOURCE_DIGEST}; a newer publish moved it, so dispatch a new publish run instead of re-running this one"
           exit 1

@@ -19,8 +19,10 @@ concurrency:
   # rebuild and a publish must never interleave. queue: max keeps every
   # pending run in arrival order instead of letting a newer run cancel the
   # pending one (which starved the v5.0.1 release run when they last shared
-  # a group without it). The guard still defers to a release published in
-  # the last 10 minutes.
+  # a group without it). The guard's defer for a release published in the
+  # last 10 minutes no longer prevents a race (the queue does); it is kept
+  # so a just-published release's tags and noted digest aren't rewritten
+  # straight away.
   group: image-publish
   queue: max
   cancel-in-progress: false
@@ -444,6 +446,11 @@ jobs:
       - id: semver
         name: Derive semver tags from RELEASE_TAG
         run: |
+          set -euo pipefail
+          # create-index skips blank tag lines, so an empty part must fail here.
+          if [[ ! "$RELEASE_TAG" =~ ^webssh2-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::RELEASE_TAG is not a release tag: '${RELEASE_TAG}'"; exit 1
+          fi
           tag="${RELEASE_TAG#webssh2-server-v}"
           major="${tag%%.*}"
           minor="${tag%.*}"

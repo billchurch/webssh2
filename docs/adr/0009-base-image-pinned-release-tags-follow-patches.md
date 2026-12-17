@@ -29,9 +29,12 @@ automatic path. The jobs that push images run
 in the `release` environment.
 
 So the semver tags move when the base is patched; only `sha-<commit>` tags
-never move. Image publishing used three concurrency groups (main, release,
-rebuild), so a queued release run couldn't be cancelled by another lane;
-ADR 0015 replaced them with one queued group.
+never move. Image publishing uses three concurrency groups (main, release,
+rebuild), so a queued release run can't be cancelled by another lane.
+
+**Update ([#754](https://github.com/billchurch/webssh2/issues/754)):**
+superseded in part. ADR 0015 replaces the three groups with one queued
+group, so runs that write the same tags never overlap.
 
 **Considered options:**
 

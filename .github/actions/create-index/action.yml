@@ -2,9 +2,9 @@ name: Create a multi-arch index and report its digest
 description: >-
   Combines a linux/amd64 and a linux/arm64 image, already pushed by digest to
   the same repository, into one index under the given tags. The index digest
-  is computed from the exact bytes buildx pushes (its --dry-run output) before
-  anything is pushed, then every tag and the index's platforms are checked
-  against it. Signing and mirroring use this digest, never a tag, so a tag
+  is computed from the exact bytes buildx pushes (its --dry-run output), then
+  every tag must name one index that lists exactly the two images given, on
+  both platforms. Signing and mirroring use this digest, never a tag, so a tag
   moved by another run can't redirect them. The calling job must be logged in
   to the registry.
 
@@ -80,15 +80,36 @@ runs:
 
         docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCES[@]}"
 
-        # Runs that write these tags are serialised, so each must name the
-        # index just pushed. A mismatch fails the job before it signs.
+        # Runs that write these tags are serialised, so every tag must name
+        # one index, and that index must be ours: exactly the two images
+        # given. If a buildx release ever prints dry-run bytes that differ
+        # from what it pushes, the index read back is used (with a warning)
+        # rather than failing after the tags have moved, unsigned.
+        PUSHED=""
         for t in "${TAGS[@]}"; do
           got=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{.Manifest.Digest}}')
-          if [ "$got" != "$DIGEST" ]; then
-            echo "::error::${IMAGE}:${t} is ${got}, expected ${DIGEST}"
+          if [ -z "$PUSHED" ]; then
+            PUSHED="$got"
+          elif [ "$got" != "$PUSHED" ]; then
+            echo "::error::${IMAGE}:${t} is ${got}, but ${IMAGE}:${TAGS[0]} is ${PUSHED}"
             exit 1
           fi
         done
+        if [[ ! "$PUSHED" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error::bad index digest read back for ${IMAGE}: '${PUSHED}'"
+          exit 1
+        fi
+        children=$(docker buildx imagetools inspect "${IMAGE}@${PUSHED}" \
+          --format '{{range .Manifest.Manifests}}{{.Digest}}{{"\n"}}{{end}}' | sed '/^$/d' | sort)
+        want=$(printf '%s\n' "$AMD64" "$ARM64" | sort)
+        if [ "$children" != "$want" ]; then
+          echo "::error::${IMAGE}@${PUSHED} does not list exactly ${AMD64} and ${ARM64}: ${children//$'\n'/ }"
+          exit 1
+        fi
+        if [ "$PUSHED" != "$DIGEST" ]; then
+          echo "::warning::${IMAGE}: buildx pushed ${PUSHED}, its dry-run hashed to ${DIGEST}; using the pushed index"
+          DIGEST="$PUSHED"
+        fi
 
         plats=$(docker buildx imagetools inspect "${IMAGE}@${DIGEST}" \
           --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-16
-- **Issue/PR:** [#754](https://github.com/billchurch/webssh2/issues/754)
+- **Issue/PR:** [#754](https://github.com/billchurch/webssh2/issues/754), [#755](https://github.com/billchurch/webssh2/pull/755)
 
 `docker-publish.yml` and `rebuild-release-tags.yml` write overlapping tags:
 `main` (push and release runs), the semver tags and `latest` (release runs,
@@ -16,13 +16,19 @@ its digest in the release) could get the other run's image.
   Runs that write tags never overlap. The groups were split because, with
   GitHub's default single pending slot, a newer run cancels the pending
   one, which starved the v5.0.1 release run. `queue: max` keeps up to 100
-  pending runs, so a pending release is no longer cancelled.
+  pending runs, so a pending release is no longer cancelled. The cost: a
+  release run now waits for any publish run queued before it, builds
+  included. Re-running a job of an older run is not a new run and can
+  still move tags back; `mirror-image` refuses when GHCR has moved on, and
+  the rest is left to whoever re-runs it.
 - **Digests from creation.** The `create-index` local action computes each
   index's digest from the bytes `docker buildx imagetools create --dry-run`
   prints (exactly what it then pushes), creates the index, and checks
-  that every tag and the index's platforms match that digest. Signing
-  (`sign-image`, which now takes only a digest), the release notes and
-  comments, and the Quay.io mirror all use that digest, never a tag.
+  that every tag names one index listing exactly the two images built. If
+  the pushed digest ever differs from the dry-run hash, it warns and uses
+  the pushed one. Signing (`sign-image`, which now takes only a digest),
+  the release notes and comments, and the Quay.io mirror all use that
+  digest, never a tag.
 - **No release metadata on a push.** A push to `main` whose commit carries
   a release tag used to take semver tags without the published-Release
   check that a dispatch makes; a failed notes edit then left those tags
