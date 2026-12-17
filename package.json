@@ -51,6 +51,7 @@
     "socket.io": "^4.8.1",
     "ssh2": "1.17",
     "validator": "^13.15.35",
+    "ws": "8.23.0",
     "zod": "^4.6.6"
   },
   "scripts": {
@@ -90,6 +91,7 @@
     "@playwright/test": "1.62.1",
     "@types/basic-auth": "^1.1.8",
     "@types/better-sqlite3": "^7.6.13",
+    "@types/body-parser": "1.19.6",
     "@types/debug": "4.1.13",
     "@types/express": "^5.0.6",
     "@types/express-session": "^1.19.0",
@@ -109,6 +111,7 @@
     "eslint-plugin-security": "^4.0.0",
     "eslint-plugin-sonarjs": "4.2.0",
     "eslint-plugin-unicorn": "^71.1.0",
+    "socket.io-client": "4.8.4",
     "supertest": "^7.1.4",
     "tsx": "4.23.5",
     "typescript": "^6.0.3",
