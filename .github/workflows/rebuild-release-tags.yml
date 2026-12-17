@@ -30,6 +30,9 @@ permissions:
 jobs:
   guard:
     runs-on: ubuntu-latest
+    # gh release commands need a repo; don't rely on the checkout's remote.
+    env:
+      GH_REPO: ${{ github.repository }}
     outputs:
       proceed: ${{ steps.decide.outputs.proceed }}
       head_sha: ${{ steps.ctx.outputs.head_sha }}
@@ -171,11 +174,15 @@ jobs:
           fi
           echo "new_digest=$digest" >> "$GITHUB_OUTPUT"
 
+      # The tag is peeled to its commit: an annotated tag's ref names the tag
+      # object, not the commit, and rebuild-merge's sha- assertion needs the
+      # commit. Only a 40-hex commit SHA leaves this step.
       - id: release
         name: Resolve latest release tag via isLatest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           tag=$(gh release list --limit 50 --json tagName,isLatest,isDraft,isPrerelease \
                 --jq '.[] | select(.isLatest==true and .isDraft==false and .isPrerelease==false) | .tagName')
           if [[ ! "$tag" =~ ^webssh2-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -184,8 +191,24 @@ jobs:
             echo "sha=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          sha=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" \
-                --jq '.object.sha')
+          obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" \
+                --jq '.object.type + " " + .object.sha')
+          # Peel an annotated tag (possibly nested) down to its commit.
+          read -r type sha <<< "$obj"
+          for _ in 1 2 3 4 5; do
+            [ "$type" = "tag" ] || break
+            if ! obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" \
+                  --jq '.object.type + " " + .object.sha'); then
+              echo "::error::could not peel annotated tag ${tag} (${sha})"
+              exit 1
+            fi
+            read -r type sha <<< "$obj"
+          done
+          if [ "$type" != "commit" ] || [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::release tag ${tag} does not resolve to a commit (${type} ${sha})"
+            exit 1
+          fi
+          echo "Release tag ${tag} is commit ${sha}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
@@ -245,15 +268,19 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      # S7631: RELEASE_SHA is this repo's own published release tag (resolved and
-      # strictly pattern-gated in `guard`), not fork-supplied. NEW_DIGEST was
-      # strict-pattern validated in `guard` before being overlaid below.
+      # S7631: RELEASE_SHA is this repo's own published release tag, peeled to
+      # its commit and required to be a 40-hex commit SHA in `guard`, not
+      # fork-supplied. NEW_DIGEST was strict-pattern validated in `guard`
+      # before being overlaid below.
       - name: Checkout release-tag source
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           ref: ${{ env.RELEASE_SHA }}
           path: release-src
           fetch-depth: 0
+          # Explicit, as in docker-publish's checkouts: release-src carries
+          # the release's tags, whatever checkout's defaults do for a SHA ref.
+          fetch-tags: true
           persist-credentials: false
 
       - name: Overlay new BASE_IMAGE digest onto release-src Dockerfile
@@ -269,11 +296,18 @@ jobs:
 
       # Client banner metadata for releases that build the client in the
       # image (client/client/src/build-info.mjs); older releases ignore it.
+      # The checkout must be the release's commit, which the revision label
+      # below names.
       - name: Resolve client build info
         id: build_info
         working-directory: release-src
         run: |
           set -euo pipefail
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$RELEASE_SHA" ]; then
+            echo "::error::release-src is at ${head}, expected ${RELEASE_SHA}"
+            exit 1
+          fi
           {
             echo "git_sha=$(git rev-parse --short HEAD)"
             echo "git_commit_date=$(git log -1 --format=%cI HEAD)"
@@ -328,6 +362,9 @@ jobs:
         with:
           context: release-src
           platforms: ${{ matrix.platform }}
+          # The commit built, as docker-publish labels its images.
+          labels: |
+            org.opencontainers.image.revision=${{ env.RELEASE_SHA }}
           build-args: |
             GIT_SHA=${{ steps.build_info.outputs.git_sha }}
             GIT_COMMIT_DATE=${{ steps.build_info.outputs.git_commit_date }}
@@ -375,17 +412,29 @@ jobs:
       semver_minor: ${{ steps.semver.outputs.minor }}
       semver_major: ${{ steps.semver.outputs.major }}
     env:
+      # gh release view/edit run before any checkout, so name the repo.
+      GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ needs.guard.outputs.release_tag }}
       RELEASE_SHA: ${{ needs.guard.outputs.release_sha }}
       NEW_DIGEST: ${{ needs.guard.outputs.new_digest }}
       HEAD_SHA: ${{ needs.guard.outputs.head_sha }}
       SIMULATE: ${{ github.event.inputs.simulate || 'false' }}
     steps:
+      # The release's sha- tag (published by its release build) must exist
+      # with a real digest before anything is pushed: two failed lookups would
+      # otherwise compare equal and pass the assertion below.
       - name: Snapshot existing sha-tag digest (for post-push assertion)
         run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::RELEASE_SHA is not a commit SHA: ${RELEASE_SHA}"; exit 1
+          fi
           short="${RELEASE_SHA:0:7}"
           before=$(curl -fsSL --proto '=https' --proto-redir '=https' "https://hub.docker.com/v2/repositories/billchurch/webssh2/tags/sha-${short}" \
-            | jq -r '.digest' 2>/dev/null || echo "")
+            | jq -r '.digest // empty') || before=""
+          if [[ ! "$before" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no valid digest for sha-${short} on Docker Hub (got '${before}')"; exit 1
+          fi
           echo "SHA_TAG_SHORT=${short}"          >> "$GITHUB_ENV"
           echo "SHA_TAG_DIGEST_BEFORE=${before}" >> "$GITHUB_ENV"
 
@@ -473,8 +522,13 @@ jobs:
       - name: Assert sha-tag digest unchanged
         if: env.SIMULATE != 'true'
         run: |
+          set -euo pipefail
           after=$(curl -fsSL --proto '=https' --proto-redir '=https' "https://hub.docker.com/v2/repositories/billchurch/webssh2/tags/sha-${SHA_TAG_SHORT}" \
-            | jq -r '.digest')
+            | jq -r '.digest // empty') || after=""
+          if [[ ! "$after" =~ ^sha256:[0-9a-f]{64}$ ]] || [[ ! "$SHA_TAG_DIGEST_BEFORE" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::sha-${SHA_TAG_SHORT} digest lookup failed (before '${SHA_TAG_DIGEST_BEFORE}', after '${after}')"
+            exit 1
+          fi
           if [ "$after" != "${SHA_TAG_DIGEST_BEFORE}" ]; then
             echo "::error::sha-${SHA_TAG_SHORT} digest changed from ${SHA_TAG_DIGEST_BEFORE} to ${after}"
             exit 1
