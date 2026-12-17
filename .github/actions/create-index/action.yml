@@ -1,0 +1,100 @@
+name: Create a multi-arch index and report its digest
+description: >-
+  Combines a linux/amd64 and a linux/arm64 image, already pushed by digest to
+  the same repository, into one index under the given tags. The index digest
+  is computed from the exact bytes buildx pushes (its --dry-run output) before
+  anything is pushed, then every tag and the index's platforms are checked
+  against it. Signing and mirroring use this digest, never a tag, so a tag
+  moved by another run can't redirect them. The calling job must be logged in
+  to the registry.
+
+inputs:
+  image:
+    description: Image name without tag, e.g. ghcr.io/billchurch/webssh2
+    required: true
+  tags:
+    description: >-
+      Newline-separated tags: bare tags or image:tag. Lines that name another
+      image are skipped, so one metadata-action tag list can serve each
+      registry in turn.
+    required: true
+  amd64-digest:
+    description: The linux/amd64 image digest in this repository (sha256:...)
+    required: true
+  arm64-digest:
+    description: The linux/arm64 image digest in this repository (sha256:...)
+    required: true
+
+outputs:
+  digest:
+    description: The index digest every tag now points at
+    value: ${{ steps.create.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    - name: Create and verify the index
+      id: create
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        TAGS_IN: ${{ inputs.tags }}
+        AMD64: ${{ inputs.amd64-digest }}
+        ARM64: ${{ inputs.arm64-digest }}
+      run: |
+        set -euo pipefail
+        for d in "$AMD64" "$ARM64"; do
+          if [[ ! "$d" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::bad image digest: '${d}'"
+            exit 1
+          fi
+        done
+
+        TAGS=()
+        while IFS= read -r t; do
+          [ -n "$t" ] || continue
+          if [[ "$t" == *:* ]]; then
+            [[ "$t" == "${IMAGE}:"* ]] || continue
+            t="${t#"${IMAGE}:"}"
+          fi
+          if [[ ! "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
+            echo "::error::bad tag: '${t}'"
+            exit 1
+          fi
+          TAGS+=("$t")
+        done <<< "$TAGS_IN"
+        if [ "${#TAGS[@]}" -eq 0 ]; then
+          echo "::error::no tags resolved for ${IMAGE}"
+          exit 1
+        fi
+
+        TAG_ARGS=()
+        for t in "${TAGS[@]}"; do TAG_ARGS+=(--tag "${IMAGE}:${t}"); done
+        SOURCES=("${IMAGE}@${AMD64}" "${IMAGE}@${ARM64}")
+
+        # --dry-run prints the index exactly as it would be pushed, so its
+        # sha256 is the digest the tags will name.
+        index=$(docker buildx imagetools create --dry-run "${TAG_ARGS[@]}" "${SOURCES[@]}")
+        DIGEST="sha256:$(printf '%s' "$index" | sha256sum | cut -d' ' -f1)"
+        echo "Index for ${IMAGE}: ${DIGEST}"
+
+        docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCES[@]}"
+
+        # Runs that write these tags are serialised, so each must name the
+        # index just pushed. A mismatch fails the job before it signs.
+        for t in "${TAGS[@]}"; do
+          got=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{.Manifest.Digest}}')
+          if [ "$got" != "$DIGEST" ]; then
+            echo "::error::${IMAGE}:${t} is ${got}, expected ${DIGEST}"
+            exit 1
+          fi
+        done
+
+        plats=$(docker buildx imagetools inspect "${IMAGE}@${DIGEST}" \
+          --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')
+        case "$plats" in
+          *linux/amd64*) ;; *) echo "::error::${IMAGE} missing amd64: $plats"; exit 1;; esac
+        case "$plats" in
+          *linux/arm64*) ;; *) echo "::error::${IMAGE} missing arm64: $plats"; exit 1;; esac
+        echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+        echo "Verified ${IMAGE}@${DIGEST} as ${TAGS[*]}: $plats"

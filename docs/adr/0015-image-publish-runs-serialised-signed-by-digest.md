@@ -1,0 +1,43 @@
+# ADR 0015: Image publish runs are serialised, and sign and mirror by digest
+
+- **Status:** Accepted
+- **Date:** 2026-12-16
+- **Issue/PR:** [#754](https://github.com/billchurch/webssh2/issues/754)
+
+`docker-publish.yml` and `rebuild-release-tags.yml` write overlapping tags:
+`main` (push and release runs), the semver tags and `latest` (release runs,
+release-tag dispatches and rebuilds) and `sha-<commit>`. They ran in three
+concurrency groups (ADR 0009), so two runs could write the same tag at
+once, and a job that later looked a tag up (to sign it, mirror it or note
+its digest in the release) could get the other run's image.
+
+- **One group, queued.** Every run of both workflows joins the
+  `image-publish` group with `queue: max` and `cancel-in-progress: false`.
+  Runs that write tags never overlap. The groups were split because, with
+  GitHub's default single pending slot, a newer run cancels the pending
+  one, which starved the v5.0.1 release run. `queue: max` keeps up to 100
+  pending runs, so a pending release is no longer cancelled.
+- **Digests from creation.** The `create-index` local action computes each
+  index's digest from the bytes `docker buildx imagetools create --dry-run`
+  prints (exactly what it then pushes), creates the index, and checks
+  that every tag and the index's platforms match that digest. Signing
+  (`sign-image`, which now takes only a digest), the release notes and
+  comments, and the Quay.io mirror all use that digest, never a tag.
+- **No release metadata on a push.** A push to `main` whose commit carries
+  a release tag used to take semver tags without the published-Release
+  check that a dispatch makes; a failed notes edit then left those tags
+  live but unsigned. Push runs now never write semver tags: the release
+  event, or a release-tag dispatch, does.
+- **The scan policy tracks `main`.** Both workflows scan with `main`'s
+  `.trivyignore.yaml`, a release-tag rebuild included. Whether an image
+  may ship with a known CVE is decided now, not when the release was cut:
+  a release's own copy may predate the file (and fail on CVEs `main` has
+  already assessed) or still suppress a CVE that `main` has since stopped
+  accepting. Each suppression's assessment is in `SECURITY.md`.
+
+**Considered options:** keeping event-scoped groups and only signing by
+digest (signatures would be right, but `main` or a semver tag could still
+end on an older run's image); a release tag's own scan policy for its
+rebuild (rejected above); giving push runs the published-Release check
+instead of dropping their semver tags (two paths would then publish a
+release, and the release event already does it).

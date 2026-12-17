@@ -15,11 +15,14 @@ on:
         options: ['true', 'false']
 
 concurrency:
-  # Own lane (was the shared 'image-publish' group, which cancelled the
-  # pending release-publish run during the v5.0.1 release). rebuild only
-  # runs for renovate base-image bumps and defers if a release published in
-  # the last 10 minutes, so it never genuinely races a real release publish.
-  group: image-rebuild
+  # The same group as docker-publish.yml: both write the semver tags, so a
+  # rebuild and a publish must never interleave. queue: max keeps every
+  # pending run in arrival order instead of letting a newer run cancel the
+  # pending one (which starved the v5.0.1 release run when they last shared
+  # a group without it). The guard still defers to a release published in
+  # the last 10 minutes.
+  group: image-publish
+  queue: max
   cancel-in-progress: false
 
 # Workflow-level permissions are read-only. Each job overrides with the
@@ -256,10 +259,10 @@ jobs:
       SIMULATE: ${{ github.event.inputs.simulate || 'false' }}
     steps:
       # Pull only .trivyignore.yaml from main into the workspace root so the
-      # Trivy step below can suppress documented bundled-npm CVEs. The
-      # release tag's own source tree (older releases) may not include
-      # this file; the scan policy must track current main, not the
-      # release's frozen state.
+      # Trivy step below can suppress documented bundled-npm CVEs. The scan
+      # policy tracks current main, not the release's frozen state (ADR
+      # 0015): the release tree may predate the file, or still suppress a CVE
+      # main has since stopped accepting.
       - name: Checkout main .trivyignore.yaml for scan suppression
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
@@ -407,7 +410,7 @@ jobs:
     # value, so they survive the cross-job output scrubbing that empties
     # anything containing the owner.
     outputs:
-      ghcr_digest: ${{ steps.ghcr_digest.outputs.digest }}
+      ghcr_digest: ${{ steps.index_ghcr.outputs.digest }}
       semver_full: ${{ steps.semver.outputs.full }}
       semver_minor: ${{ steps.semver.outputs.minor }}
       semver_major: ${{ steps.semver.outputs.major }}
@@ -479,45 +482,53 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Create and verify semver manifests (atomic, both registries)
+      - name: Read the image digests
+        id: digests
         if: env.SIMULATE != 'true'
-        env:
-          SEMVER_FULL: ${{ steps.semver.outputs.full }}
-          SEMVER_MINOR: ${{ steps.semver.outputs.minor }}
-          SEMVER_MAJOR: ${{ steps.semver.outputs.major }}
         run: |
           set -euo pipefail
-          AMD64=$(cat digests/amd64); ARM64=$(cat digests/arm64)
-          for a in "$AMD64" "$ARM64"; do
-            [[ "$a" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest: $a"; exit 1; }
-          done
-          for NAME in docker.io/billchurch/webssh2 ghcr.io/billchurch/webssh2; do
-            docker buildx imagetools create \
-              --tag "${NAME}:${SEMVER_FULL}" \
-              --tag "${NAME}:${SEMVER_MINOR}" \
-              --tag "${NAME}:${SEMVER_MAJOR}" \
-              "${NAME}@${AMD64}" "${NAME}@${ARM64}"
-            plats=$(docker buildx imagetools inspect "${NAME}:${SEMVER_FULL}" \
-              --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')
-            case "$plats" in *linux/amd64*) ;; *) echo "::error::${NAME} missing amd64"; exit 1;; esac
-            case "$plats" in *linux/arm64*) ;; *) echo "::error::${NAME} missing arm64"; exit 1;; esac
+          for a in amd64 arm64; do
+            d=$(cat "digests/$a")
+            [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest for $a: $d"; exit 1; }
+            echo "${a}=${d}" >> "$GITHUB_OUTPUT"
           done
 
-      # The index mirror-quay copies to quay.io. continue-on-error: this step
-      # must never fail the Docker Hub and ghcr publish; mirror-quay fails on
-      # an empty digest instead.
-      - name: Record the ghcr index digest
-        id: ghcr_digest
-        continue-on-error: true
+      # Only the local actions, from the ref this workflow runs on.
+      - name: Check out the local actions
         if: env.SIMULATE != 'true'
-        env:
-          SEMVER_FULL: ${{ steps.semver.outputs.full }}
-        run: |
-          set -euo pipefail
-          DIGEST=$(docker buildx imagetools inspect "ghcr.io/billchurch/webssh2:${SEMVER_FULL}" \
-            --format '{{.Manifest.Digest}}')
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad ghcr index digest: $DIGEST"; exit 1; }
-          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      # Each registry's index digest comes from its creation, not from a tag
+      # read back later: the release comment, the signatures and mirror-quay
+      # all use these digests (ADR 0015).
+      - name: Create and verify the Docker Hub index
+        id: index_hub
+        if: env.SIMULATE != 'true'
+        uses: ./.github/actions/create-index
+        with:
+          image: docker.io/billchurch/webssh2
+          tags: |
+            ${{ steps.semver.outputs.full }}
+            ${{ steps.semver.outputs.minor }}
+            ${{ steps.semver.outputs.major }}
+          amd64-digest: ${{ steps.digests.outputs.amd64 }}
+          arm64-digest: ${{ steps.digests.outputs.arm64 }}
+
+      - name: Create and verify the GHCR index
+        id: index_ghcr
+        if: env.SIMULATE != 'true'
+        uses: ./.github/actions/create-index
+        with:
+          image: ghcr.io/billchurch/webssh2
+          tags: |
+            ${{ steps.semver.outputs.full }}
+            ${{ steps.semver.outputs.minor }}
+            ${{ steps.semver.outputs.major }}
+          amd64-digest: ${{ steps.digests.outputs.amd64 }}
+          arm64-digest: ${{ steps.digests.outputs.arm64 }}
 
       - name: Assert sha-tag digest unchanged
         if: env.SIMULATE != 'true'
@@ -541,9 +552,10 @@ jobs:
           SEMVER_FULL: ${{ steps.semver.outputs.full }}
           SEMVER_MINOR: ${{ steps.semver.outputs.minor }}
           SEMVER_MAJOR: ${{ steps.semver.outputs.major }}
+          IMAGE_DIGEST: ${{ steps.index_hub.outputs.digest }}
         run: |
-          IMAGE_DIGEST=$(docker buildx imagetools inspect \
-            "docker.io/billchurch/webssh2:${SEMVER_FULL}" --format '{{.Manifest.Digest}}')
+          set -euo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad index digest: '${IMAGE_DIGEST}'"; exit 1; }
           body=$(printf '%s\n' \
             "[base-refresh] Base image refreshed (no source changes)" \
             "- Base image: ${NEW_DIGEST}" \
@@ -555,30 +567,22 @@ jobs:
           notes=$(printf '%s\n\n%s\n' "${current}" "${body}")
           gh release edit "$RELEASE_TAG" --notes "${notes}"
 
-      # Only the local signing action, from the ref this workflow runs on.
-      - name: Check out the signing action
-        if: env.SIMULATE != 'true'
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-        with:
-          sparse-checkout: .github/actions
-          persist-credentials: false
-
       # Last, so a signing failure fails the job without skipping the steps
-      # above (ADR 0014).
+      # above (ADR 0014). By the digests created above, never a tag.
       - name: Sign and attest (Docker Hub)
         if: env.SIMULATE != 'true'
         uses: ./.github/actions/sign-image
         with:
           image: docker.io/billchurch/webssh2
           subject-name: index.docker.io/billchurch/webssh2
-          tag: ${{ steps.semver.outputs.full }}
+          digest: ${{ steps.index_hub.outputs.digest }}
 
       - name: Sign and attest (GHCR)
         if: env.SIMULATE != 'true'
         uses: ./.github/actions/sign-image
         with:
           image: ghcr.io/billchurch/webssh2
-          tag: ${{ steps.semver.outputs.full }}
+          digest: ${{ steps.index_ghcr.outputs.digest }}
 
       - name: Simulate (dry-run) summary
         if: env.SIMULATE == 'true'

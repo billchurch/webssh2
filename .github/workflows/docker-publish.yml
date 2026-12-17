@@ -44,11 +44,15 @@ on:
       - '.github/workflows/docker-publish.yml'
 
 concurrency:
-  # Event-scoped so the release-publish run and the main-push run never
-  # contend for one slot. GitHub cancels a *pending* run when a newer run
-  # joins the same group (even with cancel-in-progress: false) — that
-  # starved the v5.0.1 release run, which lost its semver tags and notes.
-  group: image-publish-${{ github.event_name == 'push' && 'main' || 'release' }}
+  # One group for every run that writes image tags, shared with
+  # rebuild-release-tags.yml: push, release and dispatch runs all write
+  # overlapping tags (main, the semver tags, latest, sha-), so two must never
+  # interleave. queue: max keeps every pending run (up to 100, in arrival
+  # order) instead of the default single pending slot, in which a newer run
+  # cancels the pending one: that starved the v5.0.1 release run, which lost
+  # its semver tags and notes, and is why the groups were once split by event.
+  group: image-publish
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -190,14 +194,10 @@ jobs:
           elif [ -z "$ref" ] && [ -n "$ref_name" ]; then
             ref="refs/tags/$ref_name"
           fi
-
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "$ref_name" != webssh2-server-v* ]]; then
-            tag_at_head=$(git describe --tags --exact-match HEAD 2>/dev/null || echo "")
-            if [[ "$tag_at_head" =~ ^webssh2-server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              ref="refs/tags/$tag_at_head"
-              ref_name="$tag_at_head"
-            fi
-          fi
+          # A push never takes release metadata, even when its commit carries
+          # a release tag: only a release event or a validated release_tag
+          # dispatch (whose published Release is checked above) writes the
+          # semver tags and the release notes.
 
           {
             echo "effective_ref=$ref"
@@ -334,10 +334,12 @@ jobs:
           fetch-tags: true
           ref: ${{ needs.prepare.outputs.checkout_ref }}
 
-      # The scan policy tracks main, not the tree being built: a dispatch
-      # that rebuilds an older release_tag checks out a tree that may predate
-      # .trivyignore.yaml (or carry stale entries). After the checkout above,
-      # whose clean would remove it.
+      # The scan policy tracks main, not the tree being built, on purpose
+      # (ADR 0015), a release_tag dispatch included: what an image may ship
+      # with is today's judgement. A release's own copy may predate
+      # .trivyignore.yaml, so it fails on CVEs main has assessed, or still
+      # suppress a CVE that main has since stopped accepting. After the
+      # checkout above, whose clean would remove it.
       - name: Checkout main .trivyignore.yaml for scan suppression
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
@@ -533,7 +535,7 @@ jobs:
     # A bare digest holds no secret value, so it survives the cross-job
     # output scrubbing that empties anything containing the owner.
     outputs:
-      ghcr_digest: ${{ steps.ghcr_digest.outputs.digest }}
+      ghcr_digest: ${{ steps.index_ghcr.outputs.digest }}
     steps:
       - name: Download digests
         uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
@@ -543,11 +545,21 @@ jobs:
           path: digests
 
       - name: Validate digests
+        id: digests
         run: |
+          set -euo pipefail
           for a in amd64 arm64; do
             d=$(cat "digests/$a")
             [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest for $a: $d"; exit 1; }
+            echo "${a}=${d}" >> "$GITHUB_OUTPUT"
           done
+
+      # Only the local actions, from the ref this workflow runs on.
+      - name: Check out the local actions
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
 
       # Docker Hub first, as above. This job only runs `buildx imagetools`,
       # which talks to the registries directly, so the docker driver is
@@ -600,46 +612,26 @@ jobs:
             type=sha,enable=${{ needs.prepare.outputs.sha_is_event_commit == 'true' }}
             type=raw,value=sha-${{ steps.short_sha.outputs.short }},enable=${{ needs.prepare.outputs.sha_is_event_commit != 'true' }}
 
-      - name: Create and verify multi-arch manifests (atomic, both registries)
-        id: manifest
-        env:
-          PREPARE_TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          set -euo pipefail
-          AMD64=$(cat digests/amd64); ARM64=$(cat digests/arm64)
-          for NAME in docker.io/billchurch/webssh2 ghcr.io/billchurch/webssh2; do
-            mapfile -t TAGS < <(printf '%s\n' "${PREPARE_TAGS}" | grep "^${NAME}:")
-            if [ "${#TAGS[@]}" -eq 0 ]; then
-              echo "::error::no tags resolved for ${NAME}"; exit 1
-            fi
-            TAG_ARGS=()
-            for t in "${TAGS[@]}"; do TAG_ARGS+=(--tag "$t"); done
-            docker buildx imagetools create "${TAG_ARGS[@]}" \
-              "${NAME}@${AMD64}" "${NAME}@${ARM64}"
-            # Verify the just-created manifest lists both platforms.
-            plats=$(docker buildx imagetools inspect "${TAGS[0]}" \
-              --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')
-            case "$plats" in
-              *linux/amd64*) ;; *) echo "::error::${NAME} missing amd64: $plats"; exit 1;; esac
-            case "$plats" in
-              *linux/arm64*) ;; *) echo "::error::${NAME} missing arm64: $plats"; exit 1;; esac
-            echo "Verified ${NAME}: $plats"
-          done
+      # Each registry's index digest comes from its creation, not from a tag
+      # read back later: the release notes, the signatures and mirror-quay
+      # all use these digests (ADR 0015).
+      - name: Create and verify the Docker Hub index
+        id: index_hub
+        uses: ./.github/actions/create-index
+        with:
+          image: docker.io/billchurch/webssh2
+          tags: ${{ steps.meta.outputs.tags }}
+          amd64-digest: ${{ steps.digests.outputs.amd64 }}
+          arm64-digest: ${{ steps.digests.outputs.arm64 }}
 
-      # The index mirror-quay copies to quay.io. continue-on-error: this step
-      # must never fail the Docker Hub and ghcr publish; mirror-quay fails on
-      # an empty digest instead.
-      - name: Record the ghcr index digest
-        id: ghcr_digest
-        continue-on-error: true
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          DIGEST=$(docker buildx imagetools inspect "ghcr.io/billchurch/webssh2:${VERSION}" \
-            --format '{{.Manifest.Digest}}')
-          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad ghcr index digest: $DIGEST"; exit 1; }
-          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+      - name: Create and verify the GHCR index
+        id: index_ghcr
+        uses: ./.github/actions/create-index
+        with:
+          image: ghcr.io/billchurch/webssh2
+          tags: ${{ steps.meta.outputs.tags }}
+          amd64-digest: ${{ steps.digests.outputs.amd64 }}
+          arm64-digest: ${{ steps.digests.outputs.arm64 }}
 
       # Docker Hub and ghcr only: quay.io isn't mirrored yet at this point.
       # release-notes-quay adds its block once mirror-quay has succeeded.
@@ -653,11 +645,10 @@ jobs:
           SEMVER_MINOR: ${{ needs.prepare.outputs.semver_minor }}
           SEMVER_MAJOR: ${{ needs.prepare.outputs.semver_major }}
           PUBLISH_LATEST: ${{ needs.prepare.outputs.publish_latest }}
+          IMAGE_DIGEST: ${{ steps.index_hub.outputs.digest }}
         run: |
           set -euo pipefail
-          IMAGE_DIGEST=$(docker buildx imagetools inspect \
-            "docker.io/billchurch/webssh2:${SEMVER_FULL}" --format '{{.Manifest.Digest}}')
-          [[ -n "$IMAGE_DIGEST" ]] || { echo "::error::empty manifest digest"; exit 1; }
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad index digest: '${IMAGE_DIGEST}'"; exit 1; }
 
           CURRENT_BODY=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
           MARKER="<!-- docker-images:${SEMVER_FULL} -->"
@@ -703,27 +694,20 @@ jobs:
           "
           gh release edit "$RELEASE_TAG" --notes "${CURRENT_BODY}${DOCKER_SECTION}"
 
-      # Only the local signing action, from the ref this workflow runs on.
-      - name: Check out the signing action
-        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-        with:
-          sparse-checkout: .github/actions
-          persist-credentials: false
-
       # Last, so a signing failure fails the job without skipping the steps
-      # above (ADR 0014).
+      # above (ADR 0014). By the digests created above, never a tag.
       - name: Sign and attest (Docker Hub)
         uses: ./.github/actions/sign-image
         with:
           image: docker.io/billchurch/webssh2
           subject-name: index.docker.io/billchurch/webssh2
-          tag: ${{ steps.meta.outputs.version }}
+          digest: ${{ steps.index_hub.outputs.digest }}
 
       - name: Sign and attest (GHCR)
         uses: ./.github/actions/sign-image
         with:
           image: ghcr.io/billchurch/webssh2
-          tag: ${{ steps.meta.outputs.version }}
+          digest: ${{ steps.index_ghcr.outputs.digest }}
 
   # Sync the Docker Hub overview from docs/DOCKERHUB.md, only for the newest
   # release: prepare's hub_description step sets sync_hub_description from
