@@ -119,7 +119,8 @@ jobs:
           fi
           # The HTTP status of a GET, or empty when there was no response.
           http_status() {
-            gh api -i --silent "$1" 2>/dev/null | awk 'NR == 1 { print $2; exit }' || true
+            local path="$1"
+            gh api -i --silent "$path" 2>/dev/null | awk 'NR == 1 { print $2; exit }' || true
           }
           repo_api="repos/${GITHUB_REPOSITORY}"
           # Fail closed: only a 404 means no such branch.
