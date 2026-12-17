@@ -1378,8 +1378,10 @@ npm run hostkeys -- --db /custom/path/hostkeys.db --host server1.example.com
 **In the Docker image**, `npm run hostkeys` fails: it runs the TypeScript
 source through `tsx`, a dev dependency that the image doesn't include. The
 image ships the compiled CLI instead; run it with `npm run hostkeys:prod`,
-which takes the same options. Mount `/data` first, or the database is lost
-when the container is removed:
+which takes the same options, or directly with
+`node dist/scripts/host-key-seed.js` (no `--` needed). The image has no
+package manager: its `npm` is a shim that runs only `hostkeys:prod`. Mount
+`/data` first, or the database is lost when the container is removed:
 
 ```bash
 # Against a running container

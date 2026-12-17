@@ -358,6 +358,15 @@ and exposes it via `npm run hostkeys:prod`. The dev-only `npm run hostkeys`
 script uses `tsx` (a devDependency that is **not** present in the image), so
 inside the container you must always use `:prod`.
 
+The image has no package manager: its `npm` is a small shim that runs only
+`npm run hostkeys:prod`, and every other npm command fails with a message.
+`node dist/scripts/host-key-seed.js` (run from `/srv/webssh2`, the working
+directory) is the same CLI and takes the same options, without the `--`:
+
+```bash
+docker exec <container> node dist/scripts/host-key-seed.js --host ssh.example.com
+```
+
 **Seed against a running container** (most common):
 
 ```bash

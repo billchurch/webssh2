@@ -969,11 +969,10 @@ recorded in the repository or in the lockfile:
   included), against the base image's own Node headers, so node-gyp downloads
   nothing. The build fails if a prebuilt slips through. The compiler toolchain
   stays in the deps stage; the runtime image gets only the compiled addon.
-- **The npm CLI by SHA-256.** The runtime stage fetches the pinned npm
-  release with `npm pack` and checks it against `NPM_SHA256` before
-  installing it. To bump npm, change `NPM_VERSION` and `NPM_SHA256` together
-  (`npm pack npm@<version>`, then `sha256sum` the `.tgz`, and compare it with
-  the registry's `dist.integrity`).
+- **No package manager in the runtime image.** npm prunes the dependencies
+  in a build stage; the runtime stage deletes the base image's npm, npx,
+  corepack and yarn and installs none, so nothing more is fetched for it.
+  See [No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
 - **Alpine packages** come from Alpine's signed repositories.
 
 ## Credential POST CSRF protection
@@ -1197,6 +1196,10 @@ This vulnerability affects the `fromJSON` and `fromCrossJSON` functions in clien
 
 ### CVE-2026-33671 (picomatch ReDoS in bundled npm)
 
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
+
 | Aspect             | Status                                                                          |
 | ------------------ | ------------------------------------------------------------------------------- |
 | Vulnerability type | Regular Expression Denial of Service (ReDoS) via crafted extglob patterns       |
@@ -1222,6 +1225,10 @@ This vulnerability affects the `fromJSON` and `fromCrossJSON` functions in clien
   (patched). The `.trivyignore` entry has been removed.
 
 ### CVE-2026-14257 (brace-expansion DoS in bundled npm)
+
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
 
 | Aspect             | Status                                                                         |
 | ------------------ | ------------------------------------------------------------------------------ |
@@ -1770,6 +1777,10 @@ are suppressed in `.trivyignore` with the assessments below.
 
 ### CVE-2026-69152 (brace-expansion DoS bypass in bundled npm)
 
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
+
 | Aspect             | Status                                                                         |
 | ------------------ | ------------------------------------------------------------------------------ |
 | Advisory           | GHSA-rgw5-rvv9-x895 (published 2026-08-03)                                     |
@@ -1784,6 +1795,10 @@ npm copy remains, and the container never invokes npm on attacker-controlled
 glob patterns.
 
 ### CVE-2026-69192 (ip-address SSRF in bundled npm)
+
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
 
 | Aspect             | Status                                                                         |
 | ------------------ | ------------------------------------------------------------------------------ |
@@ -1908,6 +1923,10 @@ latest bundle between digest bumps.
 
 ## Dependency and bundled-npm findings (2026-10-26)
 
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
+
 On 2026-10-26 `npm audit --audit-level=high` and the `docker-image-scan`
 job reported three HIGH findings.
 
@@ -1992,6 +2011,13 @@ fixed images ship with the next release.
 ---
 
 ## Base-image and bundled-npm tar findings (2026-12-02)
+
+**Resolved 2026-12-16
+([#739](https://github.com/billchurch/webssh2/issues/739)):** the runtime
+image no longer contains npm, so the 22 `tar` entries are gone from
+`.trivyignore.yaml` and the expiry steps below no longer apply. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
+The Alpine package upgrades below still stand.
 
 On 2026-12-02 the required `docker-image-scan` job on
 [#633](https://github.com/billchurch/webssh2/pull/633) failed on HIGH findings
@@ -2136,6 +2162,47 @@ That PR changes `.trivyignore.yaml`, so its own `docker-image-scan` runs and
 shows whether the new policy passes. Do the review before the date to avoid
 the outage. Never drop the `paths` scope or the `expired_at` to clear a
 failure.
+
+---
+
+## No package manager in the runtime image (2026-12-16)
+
+Tracked in [#739](https://github.com/billchurch/webssh2/issues/739). Every
+bundled-npm finding so far (`tar`, `brace-expansion`, `picomatch`, `undici`,
+`ip-address`) came from the npm CLI that the runtime stage installed only so
+operators could run `npm run hostkeys:prod`. No npm release vendors a fixed
+`tar`, and each new `tar` CVE broke the required `docker-image-scan` until it
+was suppressed.
+
+| Component | Before | After |
+| --- | --- | --- |
+| npm, npx | `npm@11.21.2` installed globally (vendors `tar` 7.5.22) | Deleted; `/usr/local/bin/npm` is a shell shim |
+| corepack | From `node:22-alpine` | Deleted |
+| yarn 1.22 | From `node:22-alpine` (`/opt/yarn-v1.22.22`) | Deleted |
+| `npm prune --omit=dev --omit=optional` | Runtime stage | `prod-deps` build stage; the runtime stage copies the pruned `node_modules` |
+| `.trivyignore.yaml` | 22 `tar` entries scoped to npm's tree | Empty |
+
+**The shim.** `docker/npm-shim.sh` is installed as `/usr/local/bin/npm`. It
+accepts only `npm run hostkeys:prod [-- args]`: it drops the one `--`
+separator, as npm does, and `exec`s `node dist/scripts/host-key-seed.js` with
+the rest from `/srv/webssh2`. Every other invocation exits 1 and prints the
+`node` command. It runs no package code, fetches nothing and reads no
+tarball, so the documented operator command works unchanged on upgrade.
+
+**Exposure after the change.** The runtime image holds no `tar` at all; the
+application's production tree has none (`npm ls tar --omit=dev` is empty).
+The npm, corepack and yarn trees are deleted in the runtime stage, so they
+are absent from the container's filesystem and Trivy, which scans the image as
+the container sees it, no longer reports their vendored packages. Their bytes
+stay in the base image's lower layers (a later layer cannot shrink an earlier
+one), where nothing in the running container can reach them. The image still
+gets smaller, because the npm 11.21.2 install layer is gone.
+
+**Older releases.** `rebuild-release-tags` and `docker-publish` dispatches
+scan with main's `.trivyignore.yaml`. A release tag cut before this change
+still installs npm, so rebuilding it now fails the scan on the `tar` findings
+(fail-closed: nothing is pushed). The fix ships with the next release; rebuild
+release tags from that release onward.
 
 ---
 

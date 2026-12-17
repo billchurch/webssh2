@@ -118,6 +118,7 @@ jobs:
             image:
               - 'Dockerfile'
               - '.dockerignore'
+              - 'docker/**'
               - 'package.json'
               - 'package-lock.json'
               - 'client/**'
