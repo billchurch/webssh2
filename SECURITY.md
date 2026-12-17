@@ -1196,6 +1196,10 @@ This vulnerability affects the `fromJSON` and `fromCrossJSON` functions in clien
 
 ### CVE-2026-33671 (picomatch ReDoS in bundled npm)
 
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
+
 | Aspect             | Status                                                                          |
 | ------------------ | ------------------------------------------------------------------------------- |
 | Vulnerability type | Regular Expression Denial of Service (ReDoS) via crafted extglob patterns       |
@@ -1221,6 +1225,10 @@ This vulnerability affects the `fromJSON` and `fromCrossJSON` functions in clien
   (patched). The `.trivyignore` entry has been removed.
 
 ### CVE-2026-14257 (brace-expansion DoS in bundled npm)
+
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
 
 | Aspect             | Status                                                                         |
 | ------------------ | ------------------------------------------------------------------------------ |
@@ -1769,6 +1777,10 @@ are suppressed in `.trivyignore` with the assessments below.
 
 ### CVE-2026-69152 (brace-expansion DoS bypass in bundled npm)
 
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
+
 | Aspect             | Status                                                                         |
 | ------------------ | ------------------------------------------------------------------------------ |
 | Advisory           | GHSA-rgw5-rvv9-x895 (published 2026-08-03)                                     |
@@ -1783,6 +1795,10 @@ npm copy remains, and the container never invokes npm on attacker-controlled
 glob patterns.
 
 ### CVE-2026-69192 (ip-address SSRF in bundled npm)
+
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
 
 | Aspect             | Status                                                                         |
 | ------------------ | ------------------------------------------------------------------------------ |
@@ -1906,6 +1922,10 @@ latest bundle between digest bumps.
 ---
 
 ## Dependency and bundled-npm findings (2026-10-26)
+
+**Superseded 2026-12-16:** the runtime image no longer contains npm, so this
+finding no longer applies to it. See
+[No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
 
 On 2026-10-26 `npm audit --audit-level=high` and the `docker-image-scan`
 job reported three HIGH findings.
@@ -2171,10 +2191,12 @@ tarball, so the documented operator command works unchanged on upgrade.
 
 **Exposure after the change.** The runtime image holds no `tar` at all; the
 application's production tree has none (`npm ls tar --omit=dev` is empty).
-The npm, corepack and yarn trees are absent from the image's final layer, so
-Trivy no longer reports their vendored packages. The base image's lower layers
-still contain them as deleted files; Trivy scans the image's final filesystem,
-and nothing in the running container can reach them.
+The npm, corepack and yarn trees are deleted in the runtime stage, so they
+are absent from the container's filesystem and Trivy, which scans the image as
+the container sees it, no longer reports their vendored packages. Their bytes
+stay in the base image's lower layers (a later layer cannot shrink an earlier
+one), where nothing in the running container can reach them. The image still
+gets smaller, because the npm 11.21.2 install layer is gone.
 
 **Older releases.** `rebuild-release-tags` and `docker-publish` dispatches
 scan with main's `.trivyignore.yaml`. A release tag cut before this change

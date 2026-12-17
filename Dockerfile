@@ -97,6 +97,17 @@ WORKDIR /srv/webssh2
 
 COPY --from=deps /srv/webssh2/node_modules ./node_modules
 COPY package.json package-lock.json ./
+COPY docker/npm-shim.sh /tmp/npm-shim.sh
+
+# The runtime image's npm shim runs the hostkeys:prod command itself; fail the
+# build if package.json's script and the shim's exec line drift apart.
+RUN node -e " \
+  const fs = require('node:fs'); \
+  const cmd = JSON.parse(fs.readFileSync('package.json', 'utf8')).scripts['hostkeys:prod']; \
+  const shim = fs.readFileSync('/tmp/npm-shim.sh', 'utf8'); \
+  if (!shim.includes('exec ' + cmd + ' \"\$@\"')) { \
+    console.error('docker/npm-shim.sh does not exec hostkeys:prod: ' + cmd); process.exit(1); \
+  }"
 
 # The prune drops the client workspace's build tooling (all devDependencies)
 # and the optional per-platform build bindings, but leaves the scope
@@ -124,7 +135,8 @@ WORKDIR /srv/webssh2
 # latest CA bundle between base-image digest bumps. busybox, busybox-binsh,
 # ssl_client, libcrypto3 and libssl3 are upgraded from Alpine's repos for HIGH
 # CVEs that the newest node:22-alpine digest does not yet carry fixes for
-# (SECURITY.md → "Base-image and bundled-npm tar findings (2026-12-02)").
+# (SECURITY.md → "Base-image and bundled-npm tar findings (2026-12-02)",
+# Alpine packages).
 #
 # The image ships no package manager: the base image's npm, npx, corepack and
 # yarn are deleted, so the CVEs their vendored dependencies (tar and others)
@@ -158,8 +170,8 @@ COPY --from=builder /srv/webssh2/dist ./dist
 COPY LICENSE README.md ./
 
 # Create /data and hand it to the runtime user so the host-key-seed CLI
-# (npm run hostkeys:prod, through the shim) can write hostkeys.db there. Operators are expected
-# to bind-mount or named-volume /data; without a mount the data lives in the
+# (npm run hostkeys:prod, through the shim) can write hostkeys.db there.
+# Operators are expected to bind-mount or named-volume /data; without a mount the data lives in the
 # container's writable layer and is destroyed on `docker rm`. No VOLUME
 # directive: anonymous-volume silent data loss (on `docker rm`) is a worse
 # failure mode than container-fs loss, and we want the missing-mount case to
