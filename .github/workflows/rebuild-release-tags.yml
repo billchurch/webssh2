@@ -194,8 +194,11 @@ jobs:
           read -r type sha <<< "$obj"
           for _ in 1 2 3 4 5; do
             [ "$type" = "tag" ] || break
-            obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" \
-                  --jq '.object.type + " " + .object.sha')
+            if ! obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" \
+                  --jq '.object.type + " " + .object.sha'); then
+              echo "::error::could not peel annotated tag ${tag} (${sha})"
+              exit 1
+            fi
             read -r type sha <<< "$obj"
           done
           if [ "$type" != "commit" ] || [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
@@ -272,6 +275,8 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           path: release-src
           fetch-depth: 0
+          # The release's own tags, so git in release-src sees the tree as
+          # the release build did (fetch-depth alone fetches no tags here).
           fetch-tags: true
           persist-credentials: false
 
