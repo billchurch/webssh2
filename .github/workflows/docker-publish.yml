@@ -76,10 +76,18 @@ jobs:
       effective_ref_name: ${{ steps.ctx.outputs.effective_ref_name }}
       publish_latest: ${{ steps.latest.outputs.publish_latest }}
       sync_hub_description: ${{ steps.hub_description.outputs.sync }}
+      # The ref every later checkout builds: a dispatched release tag's commit
+      # SHA (resolved and validated below), otherwise the triggering ref.
+      checkout_ref: ${{ steps.dispatch.outputs.release_sha || github.ref }}
     steps:
       # A manual dispatch runs from main only, and its release_tag must name an
-      # existing release tag. Checked before the checkout below uses it.
+      # existing release tag. The tag is resolved here to its commit SHA, and
+      # every checkout of a dispatch builds that SHA: a short tag name given to
+      # actions/checkout resolves as a branch first, so a same-named branch
+      # could otherwise supply the code published under the release's tags.
+      # A branch named like the tag fails the dispatch outright.
       - name: Validate dispatch ref and release_tag
+        id: dispatch
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,16 +105,46 @@ jobs:
             echo "::error::release_tag must match webssh2-server-vX.Y.Z"
             exit 1
           fi
-          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG_INPUT}" --silent; then
-            echo "::error::release tag ${RELEASE_TAG_INPUT} does not exist"
+          # Fail closed: only a 404 means no such branch.
+          if branch_out=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${RELEASE_TAG_INPUT}" 2>&1); then
+            echo "::error::a branch named ${RELEASE_TAG_INPUT} exists; delete it before rebuilding the release tag"
+            exit 1
+          elif [[ "$branch_out" != *"HTTP 404"* ]]; then
+            echo "::error::could not check for a branch named ${RELEASE_TAG_INPUT}: ${branch_out}"
             exit 1
           fi
+          if ! obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG_INPUT}" \
+                --jq '.object.type + " " + .object.sha' 2>&1); then
+            if [[ "$obj" == *"HTTP 404"* ]]; then
+              echo "::error::release tag ${RELEASE_TAG_INPUT} does not exist"
+            else
+              echo "::error::could not look up release tag ${RELEASE_TAG_INPUT}: ${obj}"
+            fi
+            exit 1
+          fi
+          # Peel an annotated tag (possibly nested) down to its commit.
+          read -r type sha <<< "$obj"
+          for _ in 1 2 3 4 5; do
+            [ "$type" = "tag" ] || break
+            if ! obj=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${sha}" \
+                  --jq '.object.type + " " + .object.sha' 2>&1); then
+              echo "::error::could not peel annotated tag ${RELEASE_TAG_INPUT} (${sha}): ${obj}"
+              exit 1
+            fi
+            read -r type sha <<< "$obj"
+          done
+          if [ "$type" != "commit" ] || [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::release tag ${RELEASE_TAG_INPUT} does not resolve to a commit (${type} ${sha})"
+            exit 1
+          fi
+          echo "Release tag ${RELEASE_TAG_INPUT} is commit ${sha}"
+          echo "release_sha=${sha}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
-          ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+          ref: ${{ steps.dispatch.outputs.release_sha || github.ref }}
 
       - name: Normalize git ref context
         id: ctx
@@ -265,7 +303,7 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-          ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
 
       # The scan policy tracks main, not the tree being built: a dispatch
       # that rebuilds an older release_tag checks out a tree that may predate
@@ -647,7 +685,7 @@ jobs:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         if: steps.token.outputs.present == 'true'
         with:
-          ref: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref }}
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
           sparse-checkout: docs/DOCKERHUB.md
           sparse-checkout-cone-mode: false
           persist-credentials: false
