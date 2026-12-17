@@ -61,6 +61,9 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-24.04
+    # Every job has a timeout: runs share one queue (ADR 0015), so a hung
+    # call would otherwise hold back every queued run for GitHub's 6-hour default.
+    timeout-minutes: 15
     # Skip push events whose commit carries a release tag (the release event handles it)
     if: |
       github.event_name != 'push' ||
@@ -526,6 +529,7 @@ jobs:
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     environment: release
+    timeout-minutes: 30
     # id-token and attestations sign and attest the pushed index (ADR 0014).
     permissions:
       contents: write
@@ -724,6 +728,7 @@ jobs:
       needs.prepare.outputs.sync_hub_description == 'true'
     runs-on: ubuntu-24.04
     environment: release
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

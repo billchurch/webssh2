@@ -35,6 +35,9 @@ permissions:
 jobs:
   guard:
     runs-on: ubuntu-latest
+    # Every job has a timeout: runs share one queue (ADR 0015), so a hung
+    # call would otherwise hold back every queued run for GitHub's 6-hour default.
+    timeout-minutes: 15
     # gh release commands need a repo; don't rely on the checkout's remote.
     env:
       GH_REPO: ${{ github.repository }}
@@ -402,6 +405,7 @@ jobs:
     needs: [guard, rebuild-build]
     if: needs.guard.outputs.proceed == 'true'
     environment: release
+    timeout-minutes: 30
     # id-token and attestations sign and attest the new index (ADR 0014).
     permissions:
       contents: write

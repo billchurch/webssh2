@@ -18,7 +18,8 @@ its digest in the release) could get the other run's image.
   one, which starved the v5.0.1 release run. `queue: max` keeps up to 100
   pending runs, so a pending release is no longer cancelled. The cost: a
   release run now waits for any publish run queued before it, builds
-  included. Re-running a job of an older run is not a new run and can
+  included, so every job carries a `timeout-minutes`: a hung call can't
+  hold the queue for GitHub's 6-hour default. Re-running a job of an older run is not a new run and can
   still move tags back; `mirror-image` refuses when GHCR has moved on, and
   the rest is left to whoever re-runs it.
 - **Digests from creation.** The `create-index` local action computes each
