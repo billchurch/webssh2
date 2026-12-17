@@ -88,66 +88,68 @@ RUN npm run build
 
 
 # =============================================================================
-# Stage 3: Runtime
+# Stage 3: Production dependencies
+# Purpose: Prune node_modules to the runtime dependencies with npm, so the
+# runtime stage needs no package manager
+# =============================================================================
+FROM ${BASE_IMAGE} AS prod-deps
+WORKDIR /srv/webssh2
+
+COPY --from=deps /srv/webssh2/node_modules ./node_modules
+COPY package.json package-lock.json ./
+
+# The prune drops the client workspace's build tooling (all devDependencies)
+# and the optional per-platform build bindings, but leaves the scope
+# directories behind empty, so those are removed too. The loop fails the
+# build if any of the client's main build packages survives the prune.
+RUN npm prune --omit=dev --omit=optional --ignore-scripts \
+  && find node_modules -mindepth 1 -maxdepth 1 -type d -name '@*' -empty -delete \
+  && for p in @webssh2/client vite rolldown solid-js @xterm/xterm tailwindcss; do \
+       if [ -e "node_modules/$p" ]; then \
+         echo "client build tooling reached the runtime image: $p" >&2; exit 1; \
+       fi; \
+     done
+
+
+# =============================================================================
+# Stage 4: Runtime
 # Purpose: Minimal production image with only runtime dependencies
 # Includes tini for proper init system (signal handling, zombie reaping)
 # =============================================================================
 FROM ${BASE_IMAGE} AS runtime
 WORKDIR /srv/webssh2
 
-# Install tini for proper signal handling and zombie process reaping, and
-# upgrade the bundled npm CLI. node:22-alpine ships npm 10.x whose vendored
-# tar/sigstore/brace-expansion carry CVEs (incl. CVE-2026-59873, CRITICAL)
-# that are only fixed in npm >= 11.18.0 and will never be backported to 10.x,
-# so waiting on base-image digest bumps cannot clear them. npm must remain in
-# the runtime image for the operator host-key CLI (npm run hostkeys:prod).
-# Pinned exact per supply-chain policy; bump deliberately. The tarball is
-# fetched with npm pack and checked against its recorded SHA-256 (the
-# registry's sha512 integrity for the same file matches) before it is
-# installed, so a changed tarball fails the build. To bump: change both ARGs
-# (npm pack npm@<version>, then sha256sum the .tgz).
+# Install tini for proper signal handling and zombie process reaping.
 # ca-certificates-bundle is upgraded so the system trust store tracks Alpine's
 # latest CA bundle between base-image digest bumps. busybox, busybox-binsh,
 # ssl_client, libcrypto3 and libssl3 are upgraded from Alpine's repos for HIGH
 # CVEs that the newest node:22-alpine digest does not yet carry fixes for
 # (SECURITY.md → "Base-image and bundled-npm tar findings (2026-12-02)").
-ARG NPM_VERSION=11.21.2
-ARG NPM_SHA256=8ad8563b81e71b90ef405b140bccf3ba9b5e7884ab210bd49ee4e2f4bc6f61f5
+#
+# The image ships no package manager: the base image's npm, npx, corepack and
+# yarn are deleted, so the CVEs their vendored dependencies (tar and others)
+# keep collecting never reach the image (SECURITY.md → "No package manager in
+# the runtime image (2026-12-16)"). docker/npm-shim.sh takes npm's place and
+# runs only the documented host-key CLI, `npm run hostkeys:prod`.
 RUN apk add --no-cache tini \
   && apk upgrade --no-cache ca-certificates-bundle \
        busybox busybox-binsh ssl_client libcrypto3 libssl3 \
-  && npm pack "npm@${NPM_VERSION}" --pack-destination /tmp \
-  && echo "${NPM_SHA256}  /tmp/npm-${NPM_VERSION}.tgz" | sha256sum -c - \
-  && npm install -g --ignore-scripts "/tmp/npm-${NPM_VERSION}.tgz" \
-  && rm "/tmp/npm-${NPM_VERSION}.tgz" \
-  && npm cache clean --force
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+       /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v*
+COPY --chmod=0755 docker/npm-shim.sh /usr/local/bin/npm
 
 ENV NODE_ENV=production \
     PORT=2222 \
     WEBSSH2_LISTEN_IP=0.0.0.0 \
     WEBSSH2_LISTEN_PORT=2222
 
-# Copy package files for runtime
+# Copy package files for runtime (package.json sets "type": "module")
 COPY package.json package-lock.json ./
 COPY scripts ./scripts
 
-# Install only production dependencies with cache mount
-# Using npm ci ensures we only get prod deps without the space overhead
-# of copying all deps then pruning. The prune drops the client workspace's
-# build tooling (all devDependencies) but leaves its scope directories behind
-# empty, so those are removed too. The loop fails the build if any of the
-# client's main build packages survives the prune.
-RUN --mount=type=cache,target=/root/.npm \
-    --mount=type=bind,from=deps,source=/srv/webssh2/node_modules,target=/tmp/node_modules \
-    cp -R /tmp/node_modules . \
-  && npm prune --omit=dev --omit=optional \
-  && find node_modules -mindepth 1 -maxdepth 1 -type d -name '@*' -empty -delete \
-  && for p in @webssh2/client vite rolldown solid-js @xterm/xterm tailwindcss; do \
-       if [ -e "node_modules/$p" ]; then \
-         echo "client build tooling reached the runtime image: $p" >&2; exit 1; \
-       fi; \
-     done \
-  && npm cache clean --force
+# Production dependencies, pruned in the prod-deps stage
+COPY --from=prod-deps /srv/webssh2/node_modules ./node_modules
 
 # Copy compiled application from builder
 COPY --from=builder /srv/webssh2/dist ./dist
@@ -156,7 +158,7 @@ COPY --from=builder /srv/webssh2/dist ./dist
 COPY LICENSE README.md ./
 
 # Create /data and hand it to the runtime user so the host-key-seed CLI
-# (npm run hostkeys:prod) can write hostkeys.db there. Operators are expected
+# (npm run hostkeys:prod, through the shim) can write hostkeys.db there. Operators are expected
 # to bind-mount or named-volume /data; without a mount the data lives in the
 # container's writable layer and is destroyed on `docker rm`. No VOLUME
 # directive: anonymous-volume silent data loss (on `docker rm`) is a worse
