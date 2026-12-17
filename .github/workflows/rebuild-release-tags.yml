@@ -267,11 +267,14 @@ jobs:
       # Trivy step below can suppress documented bundled-npm CVEs. The scan
       # policy tracks current main, not the release's frozen state (ADR
       # 0015): the release tree may predate the file, or still suppress a CVE
-      # main has since stopped accepting.
+      # main has since stopped accepting. No `ref:` is needed, and an
+      # explicit one is flagged in a workflow_run workflow (Sonar S7631): the
+      # default is GITHUB_SHA, which is main's head for workflow_run (the
+      # default branch) and for a dispatch (guard fails any other ref before
+      # this job runs).
       - name: Checkout main .trivyignore.yaml for scan suppression
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
-          ref: main
           sparse-checkout: |
             .trivyignore.yaml
           sparse-checkout-cone-mode: false

@@ -77,9 +77,12 @@ runs:
         echo "Created ${IMAGE}@${DIGEST}"
 
         # Everything below reads by digest, which can't move.
-        raw() { docker buildx imagetools inspect --raw "${IMAGE}@$1"; }
+        raw() { local digest="$1"; docker buildx imagetools inspect --raw "${IMAGE}@${digest}"; }
         # A source's children: an index's manifests, or the image itself.
-        children() { raw "$1" | jq -r --arg d "$1" 'if has("manifests") then .manifests[].digest else $d end'; }
+        children() {
+          local source="$1"
+          raw "$source" | jq -r --arg d "$source" 'if has("manifests") then .manifests[].digest else $d end'
+        }
         AMD64_KIDS=$(children "$AMD64")
         ARM64_KIDS=$(children "$ARM64")
         INDEX=$(raw "$DIGEST")
@@ -93,7 +96,8 @@ runs:
         # reference one of those images.
         ATT='(.annotations["vnd.docker.reference.type"] // "") == "attestation-manifest"'
         image_for() {
-          jq -r --arg a "$1" ".manifests[] | select(($ATT | not) and .platform.os == \"linux\" and .platform.architecture == \$a) | .digest" <<< "$INDEX"
+          local arch="$1"
+          jq -r --arg a "$arch" ".manifests[] | select(($ATT | not) and .platform.os == \"linux\" and .platform.architecture == \$a) | .digest" <<< "$INDEX"
         }
         plats=$(jq -r "[.manifests[] | select($ATT | not) | .platform.os + \"/\" + .platform.architecture] | sort | join(\" \")" <<< "$INDEX")
         [ "$plats" = "linux/amd64 linux/arm64" ] || fail "${IMAGE}@${DIGEST} images are '${plats}', expected exactly linux/amd64 and linux/arm64"

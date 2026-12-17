@@ -47,8 +47,10 @@ its digest in the release) could get the other run's image.
   may ship with a known CVE is decided now, not when the release was cut:
   a release's own copy may predate the file (and fail on CVEs `main` has
   already assessed) or still suppress a CVE that `main` has since stopped
-  accepting. Each suppression's assessment is in `SECURITY.md`. Both
-  checkouts name `ref: main` explicitly.
+  accepting. Each suppression's assessment is in `SECURITY.md`.
+  `docker-publish` checks out `ref: main`. The rebuild's checkout is
+  already `main`'s head (`GITHUB_SHA` of a `workflow_run`, or of a
+  dispatch, which its guard allows only from `main`).
 
 **Considered options:** keeping event-scoped groups and only signing by
 digest (signatures would be right, but `main` or a semver tag could still
