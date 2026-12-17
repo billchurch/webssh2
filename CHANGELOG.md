@@ -1,5 +1,15 @@
 # Changelog
 
+## [6.4.3](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.4.2...webssh2-server-v6.4.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **client:** harden the opt-in LAN dev server and correct the Vite exposure notes ([#745](https://github.com/billchurch/webssh2/issues/745)) ([4a4f842](https://github.com/billchurch/webssh2/commit/4a4f84274ba3d5bfe087a48da983c6ff31d04c30))
+* **deps:** bump semver to 7.8.6 (GHSA-rfgr-cjwv-66j6) ([#747](https://github.com/billchurch/webssh2/issues/747)) ([5551a83](https://github.com/billchurch/webssh2/commit/5551a832f0275fe28dcad20a69b09dd168d3814f))
+* **deps:** declare ws and two dev dependencies the code imports directly ([#760](https://github.com/billchurch/webssh2/issues/760)) ([0f1457d](https://github.com/billchurch/webssh2/commit/0f1457d7d253ad355f942c0ead9bdd5c7c1fbab2))
+* **deps:** patch Vite dev-server RCE (GHSA-p4f5-76q4-ffq7) and bind the dev server to localhost ([#742](https://github.com/billchurch/webssh2/issues/742)) ([57c2cde](https://github.com/billchurch/webssh2/commit/57c2cdef81925e9fa128497cbdfd81e20287cd30))
+
 ## [6.4.2](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.4.1...webssh2-server-v6.4.2) (2026-12-06)
 
 
