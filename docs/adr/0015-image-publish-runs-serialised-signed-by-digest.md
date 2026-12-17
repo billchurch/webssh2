@@ -22,14 +22,21 @@ its digest in the release) could get the other run's image.
   hold the queue for GitHub's 6-hour default. Re-running a job of an older run is not a new run and can
   still move tags back; `mirror-image` refuses when GHCR has moved on, and
   the rest is left to whoever re-runs it.
-- **Digests from creation.** The `create-index` local action computes each
-  index's digest from the bytes `docker buildx imagetools create --dry-run`
-  prints (exactly what it then pushes), creates the index, and checks
-  that every tag names one index listing exactly the two images built. If
-  the pushed digest ever differs from the dry-run hash, it warns and uses
-  the pushed one. Signing (`sign-image`, which now takes only a digest),
-  the release notes and comments, and the Quay.io mirror all use that
-  digest, never a tag.
+- **Digests from creation.** The `create-index` local action takes each
+  index's digest from buildx's own report of what it created
+  (`imagetools create --metadata-file`), never from a tag. It then checks
+  the index by that digest: its children must be exactly the two build
+  results' children, that is one `linux/amd64` and one `linux/arm64` image,
+  each from its own build, plus the BuildKit provenance attestation
+  manifests that reference those images. Every tag must also name it.
+  Signing (`sign-image`, which now takes only a digest), the release notes
+  and comments, and the Quay.io mirror all use that digest.
+- **Sign first.** Signing now comes straight after the indexes are
+  created, before the release notes (`merge`) and before the sha-tag check
+  and the release comment (`rebuild-merge`). A later failure can't leave
+  moved tags unsigned, and a re-run repairs the notes. The rebuild's
+  `rebuild-sha` marker, which makes the next guard skip, is written only
+  after signing. This replaces ADR 0014's "signing last" order.
 - **No release metadata on a push.** A push to `main` whose commit carries
   a release tag used to take semver tags without the published-Release
   check that a dispatch makes; a failed notes edit then left those tags
@@ -40,7 +47,8 @@ its digest in the release) could get the other run's image.
   may ship with a known CVE is decided now, not when the release was cut:
   a release's own copy may predate the file (and fail on CVEs `main` has
   already assessed) or still suppress a CVE that `main` has since stopped
-  accepting. Each suppression's assessment is in `SECURITY.md`.
+  accepting. Each suppression's assessment is in `SECURITY.md`. Both
+  checkouts name `ref: main` explicitly.
 
 **Considered options:** keeping event-scoped groups and only signing by
 digest (signatures would be right, but `main` or a semver tag could still

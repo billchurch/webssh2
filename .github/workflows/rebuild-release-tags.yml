@@ -271,6 +271,7 @@ jobs:
       - name: Checkout main .trivyignore.yaml for scan suppression
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
         with:
+          ref: main
           sparse-checkout: |
             .trivyignore.yaml
           sparse-checkout-cone-mode: false
@@ -541,6 +542,26 @@ jobs:
           amd64-digest: ${{ steps.digests.outputs.amd64 }}
           arm64-digest: ${{ steps.digests.outputs.arm64 }}
 
+      # Sign right after the indexes exist, before the sha-tag check and the
+      # release comment (ADR 0015), so no later failure leaves the moved
+      # tags unsigned. The comment's rebuild-sha marker makes guard skip
+      # this commit, so it is written last, once signing has succeeded, and
+      # a failed run can be retried. By the digests created above.
+      - name: Sign and attest (Docker Hub)
+        if: env.SIMULATE != 'true'
+        uses: ./.github/actions/sign-image
+        with:
+          image: docker.io/billchurch/webssh2
+          subject-name: index.docker.io/billchurch/webssh2
+          digest: ${{ steps.index_hub.outputs.digest }}
+
+      - name: Sign and attest (GHCR)
+        if: env.SIMULATE != 'true'
+        uses: ./.github/actions/sign-image
+        with:
+          image: ghcr.io/billchurch/webssh2
+          digest: ${{ steps.index_ghcr.outputs.digest }}
+
       - name: Assert sha-tag digest unchanged
         if: env.SIMULATE != 'true'
         run: |
@@ -577,23 +598,6 @@ jobs:
           current=$(gh release view "$RELEASE_TAG" --json body --jq '.body')
           notes=$(printf '%s\n\n%s\n' "${current}" "${body}")
           gh release edit "$RELEASE_TAG" --notes "${notes}"
-
-      # Last, so a signing failure fails the job without skipping the steps
-      # above (ADR 0014). By the digests created above, never a tag.
-      - name: Sign and attest (Docker Hub)
-        if: env.SIMULATE != 'true'
-        uses: ./.github/actions/sign-image
-        with:
-          image: docker.io/billchurch/webssh2
-          subject-name: index.docker.io/billchurch/webssh2
-          digest: ${{ steps.index_hub.outputs.digest }}
-
-      - name: Sign and attest (GHCR)
-        if: env.SIMULATE != 'true'
-        uses: ./.github/actions/sign-image
-        with:
-          image: ghcr.io/billchurch/webssh2
-          digest: ${{ steps.index_ghcr.outputs.digest }}
 
       - name: Simulate (dry-run) summary
         if: env.SIMULATE == 'true'

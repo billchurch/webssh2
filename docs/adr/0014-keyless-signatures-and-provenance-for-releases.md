@@ -36,6 +36,12 @@ signature for policy tools that check only that, such as Kyverno or
 Connaisseur setups); cosign alone (no provenance naming the commit and
 workflow). Chosen: both, keyless.
 
+**Update ([#754](https://github.com/billchurch/webssh2/issues/754)):**
+superseded in part by ADR 0015. Both jobs now sign by the index digest that
+`create-index` reports at creation, and sign straight after creating the
+indexes, before the release notes, so a notes failure can't leave tags
+unsigned.
+
 ## Addendum: the Quay.io mirror
 
 - **Date:** 2026-12-06

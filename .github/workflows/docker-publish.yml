@@ -637,6 +637,23 @@ jobs:
           amd64-digest: ${{ steps.digests.outputs.amd64 }}
           arm64-digest: ${{ steps.digests.outputs.arm64 }}
 
+      # Sign before the release notes (ADR 0015): a notes failure must never
+      # leave the tags unsigned, and a re-run of this job repairs the notes
+      # (their marker keeps it from adding them twice). By the digests
+      # created above, never a tag.
+      - name: Sign and attest (Docker Hub)
+        uses: ./.github/actions/sign-image
+        with:
+          image: docker.io/billchurch/webssh2
+          subject-name: index.docker.io/billchurch/webssh2
+          digest: ${{ steps.index_hub.outputs.digest }}
+
+      - name: Sign and attest (GHCR)
+        uses: ./.github/actions/sign-image
+        with:
+          image: ghcr.io/billchurch/webssh2
+          digest: ${{ steps.index_ghcr.outputs.digest }}
+
       # Docker Hub and ghcr only: quay.io isn't mirrored yet at this point.
       # release-notes-quay adds its block once mirror-quay has succeeded.
       - name: Update release notes with Docker images
@@ -697,21 +714,6 @@ jobs:
           ${MARKER}
           "
           gh release edit "$RELEASE_TAG" --notes "${CURRENT_BODY}${DOCKER_SECTION}"
-
-      # Last, so a signing failure fails the job without skipping the steps
-      # above (ADR 0014). By the digests created above, never a tag.
-      - name: Sign and attest (Docker Hub)
-        uses: ./.github/actions/sign-image
-        with:
-          image: docker.io/billchurch/webssh2
-          subject-name: index.docker.io/billchurch/webssh2
-          digest: ${{ steps.index_hub.outputs.digest }}
-
-      - name: Sign and attest (GHCR)
-        uses: ./.github/actions/sign-image
-        with:
-          image: ghcr.io/billchurch/webssh2
-          digest: ${{ steps.index_ghcr.outputs.digest }}
 
   # Sync the Docker Hub overview from docs/DOCKERHUB.md, only for the newest
   # release: prepare's hub_description step sets sync_hub_description from

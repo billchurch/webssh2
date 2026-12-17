@@ -1,12 +1,14 @@
 name: Create a multi-arch index and report its digest
 description: >-
-  Combines a linux/amd64 and a linux/arm64 image, already pushed by digest to
-  the same repository, into one index under the given tags. The index digest
-  is computed from the exact bytes buildx pushes (its --dry-run output), then
-  every tag must name one index that lists exactly the two images given, on
-  both platforms. Signing and mirroring use this digest, never a tag, so a tag
-  moved by another run can't redirect them. The calling job must be logged in
-  to the registry.
+  Combines the linux/amd64 and linux/arm64 build results, already pushed by
+  digest to the same repository, into one index under the given tags. The
+  index digest is the one buildx reports for what it created
+  (--metadata-file), never read back through a tag. The index is then checked
+  by that digest: its children must be exactly the two sources' children (one
+  linux/amd64 and one linux/arm64 image, plus BuildKit attestation manifests
+  that reference those images), and every tag must name it. Signing and
+  mirroring use this digest. The calling job must be logged in to the
+  registry.
 
 inputs:
   image:
@@ -19,15 +21,17 @@ inputs:
       registry in turn.
     required: true
   amd64-digest:
-    description: The linux/amd64 image digest in this repository (sha256:...)
+    description: >-
+      The linux/amd64 build's digest in this repository (sha256:...): an
+      image, or the per-platform index BuildKit pushes with its provenance
     required: true
   arm64-digest:
-    description: The linux/arm64 image digest in this repository (sha256:...)
+    description: The linux/arm64 build's digest, as amd64-digest
     required: true
 
 outputs:
   digest:
-    description: The index digest every tag now points at
+    description: The digest of the index this step created
     value: ${{ steps.create.outputs.digest }}
 
 runs:
@@ -43,11 +47,9 @@ runs:
         ARM64: ${{ inputs.arm64-digest }}
       run: |
         set -euo pipefail
+        fail() { echo "::error::$*"; exit 1; }
         for d in "$AMD64" "$ARM64"; do
-          if [[ ! "$d" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "::error::bad image digest: '${d}'"
-            exit 1
-          fi
+          [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "bad image digest: '${d}'"
         done
 
         TAGS=()
@@ -57,65 +59,58 @@ runs:
             [[ "$t" == "${IMAGE}:"* ]] || continue
             t="${t#"${IMAGE}:"}"
           fi
-          if [[ ! "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]]; then
-            echo "::error::bad tag: '${t}'"
-            exit 1
-          fi
+          [[ "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$ ]] || fail "bad tag: '${t}'"
           TAGS+=("$t")
         done <<< "$TAGS_IN"
-        if [ "${#TAGS[@]}" -eq 0 ]; then
-          echo "::error::no tags resolved for ${IMAGE}"
-          exit 1
-        fi
+        [ "${#TAGS[@]}" -gt 0 ] || fail "no tags resolved for ${IMAGE}"
 
         TAG_ARGS=()
         for t in "${TAGS[@]}"; do TAG_ARGS+=(--tag "${IMAGE}:${t}"); done
-        SOURCES=("${IMAGE}@${AMD64}" "${IMAGE}@${ARM64}")
 
-        # --dry-run prints the index exactly as it would be pushed, so its
-        # sha256 is the digest the tags will name.
-        index=$(docker buildx imagetools create --dry-run "${TAG_ARGS[@]}" "${SOURCES[@]}")
-        DIGEST="sha256:$(printf '%s' "$index" | sha256sum | cut -d' ' -f1)"
-        echo "Index for ${IMAGE}: ${DIGEST}"
+        # The digest of what buildx created, from its own report.
+        md=$(mktemp)
+        trap 'rm -f "$md"' EXIT
+        docker buildx imagetools create --metadata-file "$md" "${TAG_ARGS[@]}" \
+          "${IMAGE}@${AMD64}" "${IMAGE}@${ARM64}"
+        DIGEST=$(jq -r '."containerimage.descriptor".digest // empty' "$md")
+        [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "buildx reported no index digest for ${IMAGE}: '${DIGEST}'"
+        echo "Created ${IMAGE}@${DIGEST}"
 
-        docker buildx imagetools create "${TAG_ARGS[@]}" "${SOURCES[@]}"
+        # Everything below reads by digest, which can't move.
+        raw() { docker buildx imagetools inspect --raw "${IMAGE}@$1"; }
+        # A source's children: an index's manifests, or the image itself.
+        children() { raw "$1" | jq -r --arg d "$1" 'if has("manifests") then .manifests[].digest else $d end'; }
+        AMD64_KIDS=$(children "$AMD64")
+        ARM64_KIDS=$(children "$ARM64")
+        INDEX=$(raw "$DIGEST")
 
-        # Runs that write these tags are serialised, so every tag must name
-        # one index, and that index must be ours: exactly the two images
-        # given. If a buildx release ever prints dry-run bytes that differ
-        # from what it pushes, the index read back is used (with a warning)
-        # rather than failing after the tags have moved, unsigned.
-        PUSHED=""
+        want=$(printf '%s\n%s\n' "$AMD64_KIDS" "$ARM64_KIDS" | sort)
+        got=$(jq -r '.manifests[].digest' <<< "$INDEX" | sort)
+        [ "$got" = "$want" ] || fail "${IMAGE}@${DIGEST} lists ${got//$'\n'/ }, expected the sources' ${want//$'\n'/ }"
+
+        # Images are the children that aren't attestation manifests: exactly
+        # one per platform, each from its own source. Attestations must
+        # reference one of those images.
+        ATT='(.annotations["vnd.docker.reference.type"] // "") == "attestation-manifest"'
+        image_for() {
+          jq -r --arg a "$1" ".manifests[] | select(($ATT | not) and .platform.os == \"linux\" and .platform.architecture == \$a) | .digest" <<< "$INDEX"
+        }
+        plats=$(jq -r "[.manifests[] | select($ATT | not) | .platform.os + \"/\" + .platform.architecture] | sort | join(\" \")" <<< "$INDEX")
+        [ "$plats" = "linux/amd64 linux/arm64" ] || fail "${IMAGE}@${DIGEST} images are '${plats}', expected exactly linux/amd64 and linux/arm64"
+        grep -qxF -- "$(image_for amd64)" <<< "$AMD64_KIDS" || fail "${IMAGE}@${DIGEST}: linux/amd64 image is not from ${AMD64}"
+        grep -qxF -- "$(image_for arm64)" <<< "$ARM64_KIDS" || fail "${IMAGE}@${DIGEST}: linux/arm64 image is not from ${ARM64}"
+        stray=$(jq -r "[.manifests[] | select($ATT | not) | .digest] as \$img
+          | .manifests[] | select($ATT)
+          | select((.annotations[\"vnd.docker.reference.digest\"] // \"\") as \$r | (\$img | any(. == \$r)) | not)
+          | .digest" <<< "$INDEX")
+        [ -z "$stray" ] || fail "${IMAGE}@${DIGEST} has attestations for no image in it: ${stray//$'\n'/ }"
+
+        # Runs that write these tags are serialised (ADR 0015), so each tag
+        # must name the index just created; no fallback to what a tag says.
         for t in "${TAGS[@]}"; do
-          got=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{.Manifest.Digest}}')
-          if [ -z "$PUSHED" ]; then
-            PUSHED="$got"
-          elif [ "$got" != "$PUSHED" ]; then
-            echo "::error::${IMAGE}:${t} is ${got}, but ${IMAGE}:${TAGS[0]} is ${PUSHED}"
-            exit 1
-          fi
+          tag_digest=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{.Manifest.Digest}}')
+          [ "$tag_digest" = "$DIGEST" ] || fail "${IMAGE}:${t} is ${tag_digest}, expected ${DIGEST}"
         done
-        if [[ ! "$PUSHED" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-          echo "::error::bad index digest read back for ${IMAGE}: '${PUSHED}'"
-          exit 1
-        fi
-        children=$(docker buildx imagetools inspect "${IMAGE}@${PUSHED}" \
-          --format '{{range .Manifest.Manifests}}{{.Digest}}{{"\n"}}{{end}}' | sed '/^$/d' | sort)
-        want=$(printf '%s\n' "$AMD64" "$ARM64" | sort)
-        if [ "$children" != "$want" ]; then
-          echo "::error::${IMAGE}@${PUSHED} does not list exactly ${AMD64} and ${ARM64}: ${children//$'\n'/ }"
-          exit 1
-        fi
-        if [ "$PUSHED" != "$DIGEST" ]; then
-          echo "::warning::${IMAGE}: buildx pushed ${PUSHED}, its dry-run hashed to ${DIGEST}; using the pushed index"
-          DIGEST="$PUSHED"
-        fi
 
-        plats=$(docker buildx imagetools inspect "${IMAGE}@${DIGEST}" \
-          --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}')
-        case "$plats" in
-          *linux/amd64*) ;; *) echo "::error::${IMAGE} missing amd64: $plats"; exit 1;; esac
-        case "$plats" in
-          *linux/arm64*) ;; *) echo "::error::${IMAGE} missing arm64: $plats"; exit 1;; esac
         echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-        echo "Verified ${IMAGE}@${DIGEST} as ${TAGS[*]}: $plats"
+        echo "Verified ${IMAGE}@${DIGEST} as ${TAGS[*]}: ${plats}"
