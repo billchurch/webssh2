@@ -83,10 +83,11 @@ jobs:
       # Always a full commit SHA, so build also uses it as the image's
       # org.opencontainers.image.revision label.
       checkout_ref: ${{ steps.dispatch.outputs.release_sha || github.sha }}
-      # metadata-action's type=sha tag names github.sha. A dispatched release
-      # rebuild checks out the tag's commit while github.sha is main's head, so
-      # it publishes no sha- tag (main's own build owns that tag).
-      publish_sha_tag: ${{ steps.dispatch.outputs.release_sha == '' }}
+      # 'true' when github.sha is the commit built, so metadata-action's
+      # type=sha tag names it. 'false' on a release_tag dispatch, where
+      # github.sha is main's head: the sha- tag is then built from
+      # checkout_ref (the tag's commit) instead, in each consuming job.
+      sha_is_event_commit: ${{ steps.dispatch.outputs.release_sha == '' }}
     steps:
       # A manual dispatch runs from main only, and its release_tag must name an
       # existing release tag with a published GitHub Release. The tag is
@@ -375,6 +376,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The sha- tag of a release_tag dispatch, from the commit prepare
+      # chose (computed here: job outputs that hold image names are scrubbed).
+      - name: Short commit for the sha- tag
+        id: short_sha
+        env:
+          CHECKOUT_REF: ${{ needs.prepare.outputs.checkout_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CHECKOUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::checkout_ref is not a commit SHA: ${CHECKOUT_REF}"
+            exit 1
+          fi
+          echo "short=${CHECKOUT_REF:0:7}" >> "$GITHUB_OUTPUT"
+
       # Compute OCI labels locally (image names contain the owner = a secret
       # value, so they can't be passed as job outputs from prepare). The
       # revision label names the commit checked out above: metadata-action
@@ -395,7 +410,8 @@ jobs:
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_major }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=ref,event=branch,enable=${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref != 'refs/heads/main' }}
-            type=sha,enable=${{ needs.prepare.outputs.publish_sha_tag == 'true' }}
+            type=sha,enable=${{ needs.prepare.outputs.sha_is_event_commit == 'true' }}
+            type=raw,value=sha-${{ steps.short_sha.outputs.short }},enable=${{ needs.prepare.outputs.sha_is_event_commit != 'true' }}
 
       # The browser client is built from client/ inside the image; its banner
       # carries the commit sha and date. The build context has no .git, so
@@ -552,6 +568,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The sha- tag of a release_tag dispatch, from the commit prepare
+      # chose (computed here: job outputs that hold image names are scrubbed).
+      - name: Short commit for the sha- tag
+        id: short_sha
+        env:
+          CHECKOUT_REF: ${{ needs.prepare.outputs.checkout_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CHECKOUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::checkout_ref is not a commit SHA: ${CHECKOUT_REF}"
+            exit 1
+          fi
+          echo "short=${CHECKOUT_REF:0:7}" >> "$GITHUB_OUTPUT"
+
       # Compute the tag list locally (it contains the owner = a secret value, so
       # it can't be passed as a job output from prepare). Same rules as build.
       - id: meta
@@ -567,7 +597,8 @@ jobs:
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_major }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=ref,event=branch,enable=${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref != 'refs/heads/main' }}
-            type=sha,enable=${{ needs.prepare.outputs.publish_sha_tag == 'true' }}
+            type=sha,enable=${{ needs.prepare.outputs.sha_is_event_commit == 'true' }}
+            type=raw,value=sha-${{ steps.short_sha.outputs.short }},enable=${{ needs.prepare.outputs.sha_is_event_commit != 'true' }}
 
       - name: Create and verify multi-arch manifests (atomic, both registries)
         id: manifest
@@ -825,6 +856,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # The sha- tag of a release_tag dispatch, from the commit prepare
+      # chose (computed here: job outputs that hold image names are scrubbed).
+      - name: Short commit for the sha- tag
+        id: short_sha
+        if: steps.creds.outputs.present == 'true'
+        env:
+          CHECKOUT_REF: ${{ needs.prepare.outputs.checkout_ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CHECKOUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::checkout_ref is not a commit SHA: ${CHECKOUT_REF}"
+            exit 1
+          fi
+          echo "short=${CHECKOUT_REF:0:7}" >> "$GITHUB_OUTPUT"
+
       # Same tag rules as build and merge.
       - id: meta
         if: steps.creds.outputs.present == 'true'
@@ -838,7 +884,8 @@ jobs:
             type=raw,value=${{ needs.prepare.outputs.semver_minor }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=raw,value=${{ needs.prepare.outputs.semver_major }},enable=${{ needs.prepare.outputs.has_release == 'true' }}
             type=ref,event=branch,enable=${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref != 'refs/heads/main' }}
-            type=sha,enable=${{ needs.prepare.outputs.publish_sha_tag == 'true' }}
+            type=sha,enable=${{ needs.prepare.outputs.sha_is_event_commit == 'true' }}
+            type=raw,value=sha-${{ steps.short_sha.outputs.short }},enable=${{ needs.prepare.outputs.sha_is_event_commit != 'true' }}
 
       - name: Copy the ghcr index to quay.io by digest
         id: mirror

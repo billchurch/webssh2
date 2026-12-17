@@ -30,6 +30,9 @@ permissions:
 jobs:
   guard:
     runs-on: ubuntu-latest
+    # gh release commands need a repo; don't rely on the checkout's remote.
+    env:
+      GH_REPO: ${{ github.repository }}
     outputs:
       proceed: ${{ steps.decide.outputs.proceed }}
       head_sha: ${{ steps.ctx.outputs.head_sha }}
@@ -293,11 +296,18 @@ jobs:
 
       # Client banner metadata for releases that build the client in the
       # image (client/client/src/build-info.mjs); older releases ignore it.
+      # The checkout must be the release's commit, which the revision label
+      # below names.
       - name: Resolve client build info
         id: build_info
         working-directory: release-src
         run: |
           set -euo pipefail
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$RELEASE_SHA" ]; then
+            echo "::error::release-src is at ${head}, expected ${RELEASE_SHA}"
+            exit 1
+          fi
           {
             echo "git_sha=$(git rev-parse --short HEAD)"
             echo "git_commit_date=$(git log -1 --format=%cI HEAD)"
@@ -352,6 +362,9 @@ jobs:
         with:
           context: release-src
           platforms: ${{ matrix.platform }}
+          # The commit built, as docker-publish labels its images.
+          labels: |
+            org.opencontainers.image.revision=${{ env.RELEASE_SHA }}
           build-args: |
             GIT_SHA=${{ steps.build_info.outputs.git_sha }}
             GIT_COMMIT_DATE=${{ steps.build_info.outputs.git_commit_date }}
@@ -399,6 +412,8 @@ jobs:
       semver_minor: ${{ steps.semver.outputs.minor }}
       semver_major: ${{ steps.semver.outputs.major }}
     env:
+      # gh release view/edit run before any checkout, so name the repo.
+      GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ needs.guard.outputs.release_tag }}
       RELEASE_SHA: ${{ needs.guard.outputs.release_sha }}
       NEW_DIGEST: ${{ needs.guard.outputs.new_digest }}
