@@ -275,8 +275,8 @@ jobs:
           ref: ${{ env.RELEASE_SHA }}
           path: release-src
           fetch-depth: 0
-          # The release's own tags, so git in release-src sees the tree as
-          # the release build did (fetch-depth alone fetches no tags here).
+          # Explicit, as in docker-publish's checkouts: release-src carries
+          # the release's tags, whatever checkout's defaults do for a SHA ref.
           fetch-tags: true
           persist-credentials: false
 
