@@ -973,7 +973,9 @@ recorded in the repository or in the lockfile:
   in a build stage; the runtime stage deletes the base image's npm, npx,
   corepack and yarn and installs none, so nothing more is fetched for it.
   See [No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
-- **Alpine packages** come from Alpine's signed repositories.
+- **Alpine packages** come from Alpine's signed repositories. The runtime
+  stage upgrades a named set of them again for every commit CI builds. See
+  [Stale apk upgrade layer and BusyBox findings](#stale-apk-upgrade-layer-and-busybox-findings-2026-12-31).
 
 ## Credential POST CSRF protection
 
@@ -2313,6 +2315,58 @@ still installs npm, so rebuilding it now fails the scan on the `tar` findings
 release tags from that release onward.
 
 ---
+
+## Stale apk upgrade layer and BusyBox findings (2026-12-31)
+
+Tracked in [#767](https://github.com/billchurch/webssh2/issues/767). On
+2026-12-31 the `docker-publish` run for
+[6435d4a](https://github.com/billchurch/webssh2/commit/6435d4a4c03081b2d8e393a37b460cf964dc9888)
+([run 53026276695](https://github.com/billchurch/webssh2/actions/runs/53026276695))
+failed its Trivy gate on both architectures, so no `main` image was pushed.
+
+| CVE | Package | Fixed in | WebSSH2 affected? | Resolution |
+| --- | --- | --- | --- | --- |
+| CVE-2026-38754 (HIGH, heap overflow in the `ash` shell's `ifsbreakup()`) | `busybox`, `busybox-binsh`, `ssl_client` | 1.37.0-r33 | **No**: present, not reachable through the server | **Fixed**: the runtime stage's `apk upgrade` runs again (1.37.0-r35) |
+| CVE-2026-124747 (HIGH, heap overflow in `wget` resuming an FTP download) | `busybox`, `busybox-binsh`, `ssl_client` | 1.37.0-r35 | **No**: present, never run | **Fixed**: same `apk upgrade` (1.37.0-r35) |
+
+**Why webssh2 is not affected.** The server (`app/`) starts no child
+processes, so nothing a browser or an SSH host sends reaches BusyBox. The
+image's only shell script is `docker/npm-shim.sh`, which an operator runs by
+hand and which quotes every expansion, so it splits no input into fields.
+Nothing in the image or its startup calls `wget`. An operator who opens a
+shell in the container and runs `wget` against an untrusted FTP server is the
+remaining exposure.
+
+**The published 6.4.3 image.** Its two architectures carry different BusyBox
+builds, because each was built on 2026-12-17 against the Alpine mirror of that
+moment:
+
+| Architecture | BusyBox packages | CVE-2026-38754 | CVE-2026-124747 |
+| --- | --- | --- | --- |
+| `linux/amd64` | 1.37.0-r34 | Fixed | Present |
+| `linux/arm64` | 1.37.0-r32 | Present | Present |
+
+Scanners will report these on 6.4.3. The assessment above applies to it: the
+code is present and webssh2 does not reach it. The next release carries the
+fixed packages.
+
+**Cause.** The runtime stage's `apk add` / `apk upgrade` step came from the
+publish workflow's build cache. BuildKit reuses a `RUN` layer while its
+instruction and its inputs are unchanged, and a new package on Alpine's mirror
+is neither.
+
+**Fix.** The runtime stage declares the `GIT_SHA` build argument before that
+step. CI already passes it, and a declared argument is part of the step's cache
+key, so each new commit runs the upgrade again. Both builds of a publish run
+(the one Trivy scans and the one that is pushed) pass the same value, so the
+scanned layer is still the layer pushed.
+
+**What remains cached, and why that is acceptable.** A second build of the same
+commit (a re-run, or a dispatch with no new commit) can still reuse that
+commit's layer. The Trivy gate scans it and fails closed, so a HIGH or CRITICAL
+finding with a fix is never published, and the next commit that changes the
+image clears it. A local `docker build` passes no `GIT_SHA`; add `--no-cache`
+to pick up Alpine's latest fixes.
 
 ## Withdrawn demo TLS key in the nginx example (2026-12-03)
 

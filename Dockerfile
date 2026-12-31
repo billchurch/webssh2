@@ -143,6 +143,15 @@ WORKDIR /srv/webssh2
 # keep collecting never reach the image (SECURITY.md → "No package manager in
 # the runtime image (2026-12-16)"). docker/npm-shim.sh takes npm's place and
 # runs only the documented host-key CLI, `npm run hostkeys:prod`.
+#
+# GIT_SHA is declared here to key this layer's cache on the commit: a declared
+# build arg is part of the RUN's cache key, so each commit CI builds runs the
+# upgrade again instead of reusing a layer that predates an Alpine fix. The
+# value is the same for the scan build and the push build of one run, so the
+# scanned layer is the one pushed. Without the arg, build with --no-cache to
+# refresh it (SECURITY.md → "Stale apk upgrade layer and BusyBox findings
+# (2026-12-31)").
+ARG GIT_SHA=""
 RUN apk add --no-cache tini \
   && apk upgrade --no-cache ca-certificates-bundle \
        busybox busybox-binsh ssl_client libcrypto3 libssl3 \
