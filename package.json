@@ -51,7 +51,7 @@
     "socket.io": "^4.8.1",
     "ssh2": "1.17",
     "validator": "^13.15.35",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
     "zod": "^4.6.6"
   },
   "scripts": {
@@ -140,7 +140,10 @@
     "engine.io": "6.6.13",
     "cross-spawn": "7.1.1",
     "tmp": "0.2.7",
-    "ws": "8.23.0",
+    "ws": "8.23.4",
+    "babel-plugin-jsx-dom-expressions": {
+      "parse5": "8.1.1"
+    },
     "minimatch": "11.0.10",
     "glob": "14.0.6"
   }
