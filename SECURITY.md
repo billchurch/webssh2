@@ -1689,6 +1689,114 @@ and no untrusted ignore patterns.
 
 ---
 
+## ws 8.23.4 and parse5 8.1.1 (2026-12-31)
+
+Assessed 2026-12-31. Four HIGH ws advisories (published 2026-12-30 and
+2026-12-31) and one HIGH parse5 advisory made `npm audit --audit-level=high`
+fail on `main`. Both fix versions are past the seven-day quarantine, so no
+exception was needed. After the change the audit and the client audit gate
+pass; the MODERATE minimatch and glob findings are
+[#762](https://github.com/billchurch/webssh2/issues/762).
+
+ws is webssh2's live WebSocket server (`socket.io` → `engine.io` and
+`socket.io-adapter`, and `app/socket/adapters/websocket-engine.ts`). What our
+configuration enables decides the exposure:
+
+- **`permessage-deflate` is off.** webssh2 does not set Socket.IO's
+  `perMessageDeflate`, and it is off by default in Engine.IO and in the `ws`
+  server. A client that offers it does not get it
+  (`tests/integration/websocket-engine.vitest.ts`).
+- **`allowSynchronousEvents` keeps its default, `true`.**
+- **`maxBufferedChunks` is 256 before login and 2,048 after**, since 6.4.0.
+- **`maxFragments` keeps the `ws` default, 16,384.**
+
+### GHSA-rx28-c24h-x234 / CVE-2026-162253 (ws memory exhaustion via retained backing buffers)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: each fragment of an unfinished message keeps the whole TCP read it arrived in alive, and only its own few bytes count toward `maxPayload` |
+| Affected versions | 8.0.0 - < 8.23.2 (HIGH, CVSS 7.5) |
+| Needs `permessage-deflate` | No |
+| Vulnerable | **Yes, in production, without a login.** 6.4.3 and earlier |
+| Status | **Remediated 2026-12-31**: `ws` dependency and `overrides` pinned to 8.23.4 |
+| First release without it | The first release after 6.4.3 |
+
+Reproduced on 8.23.0 with our pre-login limits: 3,000 one-byte fragments kept
+187 MiB alive; the default `maxFragments` allows about 1 GiB per connection.
+The message-size and `maxBufferedChunks` limits do not stop it, because each
+fragment is one byte and its read is already parsed. 8.23.4 no longer
+keeps the whole reads. Any client that can reach the Socket.IO endpoint
+could trigger it, so it is treated as direct exploit exposure (24-hour SLA).
+
+### GHSA-w7p6-25gg-jppr / CVE-2026-162252 (ws uncaught TypeError)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: data parsed after a frame error throws an uncaught `TypeError` that ends the process |
+| Affected versions | 8.0.0 - < 8.23.2 (HIGH, CVSS 7.5) |
+| Needs `permessage-deflate` | Yes, or (from 8.17.0) `allowSynchronousEvents: false`. The advisory only says that turning `permessage-deflate` off is not enough from 8.17.0; the second condition is our reading of the code |
+| Vulnerable | No: neither is enabled. Without one of them `ws` parses each read synchronously, so Node's stream stops at the error before the next read is parsed |
+| Status | **Remediated 2026-12-31** with ws 8.23.4 |
+
+Checked on 8.23.0: upstream's example, with its delays shortened, crashes a
+server with `permessage-deflate` on, and the same sequence does not crash one
+with our options. A receiver kept parsing after the error with `permessage-deflate` or
+`allowSynchronousEvents: false`, and stopped with our options.
+
+### GHSA-8862-65x6-997w / CVE-2026-162250 (ws decompression not aborted)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: inflating a compressed frame goes on after the payload limit is exceeded |
+| Affected versions | 8.0.0 - < 8.23.4 (HIGH, CVSS 7.5) |
+| Needs `permessage-deflate` | Yes |
+| Vulnerable | No: `permessage-deflate` is never negotiated |
+| Status | **Remediated 2026-12-31** with ws 8.23.4 |
+
+### GHSA-25qv-j4h4-x525 / CVE-2026-162251 (ws event loop blocking)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: joining a message that arrived in very many tiny reads takes quadratic time |
+| Affected versions | 8.0.0 - < 8.23.4 (HIGH, CVSS 7.5) |
+| Needs `permessage-deflate` | No |
+| Vulnerable | 6.4.0 to 6.4.3: no in practice, `maxBufferedChunks` closes the connection past 256 reads before login and 2,048 after. **6.3.0 and earlier: yes**, they do not set that limit and `ws` allows far more |
+| Status | **Remediated 2026-12-31** with ws 8.23.4 |
+
+Measured on 8.23.0: a message in 100,000 one-byte reads blocked the event loop
+for 558 ms with the `ws` default limit, and one in 2,000 reads for less than
+1 ms. Upstream calls the attack impractical over plain TCP, which is what
+webssh2 serves; whether a TLS reverse proxy passes tiny reads on depends on
+the proxy (unverified).
+
+### GHSA-wp8c-jm64-5g84 / CVE-2026-133245 (parse5 surrogate crash)
+
+| Aspect | Status |
+| --- | --- |
+| Vulnerability type | Denial of Service: two consecutive low surrogates in the input throw an uncaught `RangeError` |
+| Affected versions | 7.0.0 - < 8.1.1 (HIGH, CVSS 7.5) |
+| Our exposure | Dev toolchain only: the client build's `vite-plugin-solid` → `babel-preset-solid` → `babel-plugin-jsx-dom-expressions` → `parse5@7.3.0`. Not in the production install or the Docker image |
+| Vulnerable | No: at build time it parses only the templates in the client's own source |
+| Status | **Remediated 2026-12-31**: an `overrides` entry scoped to `babel-plugin-jsx-dom-expressions` pins `parse5@8.1.1`, the copy `jsdom` already used |
+
+There is no fixed 7.x, and the newest `babel-plugin-jsx-dom-expressions`
+(0.40.14) still asks for `^7.1.2`, so the override goes outside its range. The
+built client is byte-identical with 7.3.0 and 8.1.1. Drop the override once
+the plugin accepts 8.x.
+
+### Release checks
+
+- **ws 8.23.4** (published 2026-12-18) was published by `lpinca`, the
+  package's sole maintainer. Its `gitHead` (`ad13b491`) is the `8.23.4` tag of
+  `websockets/ws`, and the tarball's `index.js`, `wrapper.mjs`, `browser.js`,
+  `package.json` and `lib/` are identical to that tag. It adds no dependencies
+  and no lifecycle scripts. The diff from 8.23.0 is the four fixes, stricter
+  handshake and extension checks, and small fixes in the client.
+- **parse5 8.1.1** (published 2026-11-07) was published by `fb55`, a listed
+  maintainer who also published its GitHub release, which names this fix. It
+  was already in the lockfile, at the same integrity hash, and has no
+  lifecycle scripts.
+
 ## minimatch matcher-cache proto key (GHSA-3924-r96c-gp9w, 2026-12-10)
 
 | Aspect | Status |
@@ -2515,6 +2623,6 @@ integrity verification when `NPM_CONFIG_REGISTRY` is attacker-controlled.
 
 ---
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-31
 
 **Next review:** 2027-01-05
