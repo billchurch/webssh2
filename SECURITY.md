@@ -1724,8 +1724,8 @@ configuration enables decides the exposure:
 Reproduced on 8.23.0 with our pre-login limits: 3,000 one-byte fragments kept
 187 MiB alive; the default `maxFragments` allows about 1 GiB per connection.
 The message-size and `maxBufferedChunks` limits do not stop it, because each
-fragment is one byte and its read is already parsed. On 8.23.4 the same
-traffic keeps only the fragments' own bytes. Any client that can reach the Socket.IO endpoint
+fragment is one byte and its read is already parsed. 8.23.4 no longer
+keeps the whole reads. Any client that can reach the Socket.IO endpoint
 could trigger it, so it is treated as direct exploit exposure (24-hour SLA).
 
 ### GHSA-w7p6-25gg-jppr / CVE-2026-162252 (ws uncaught TypeError)
@@ -1738,9 +1738,9 @@ could trigger it, so it is treated as direct exploit exposure (24-hour SLA).
 | Vulnerable | No: neither is enabled. Without one of them `ws` parses each read synchronously, so Node's stream stops at the error before the next read is parsed |
 | Status | **Remediated 2026-12-31** with ws 8.23.4 |
 
-Checked on 8.23.0: upstream's example crashes a server with
-`permessage-deflate` on, and the same sequence does not crash one with our
-options. A receiver kept parsing after the error with `permessage-deflate` or
+Checked on 8.23.0: upstream's example, with its delays shortened, crashes a
+server with `permessage-deflate` on, and the same sequence does not crash one
+with our options. A receiver kept parsing after the error with `permessage-deflate` or
 `allowSynchronousEvents: false`, and stopped with our options.
 
 ### GHSA-8862-65x6-997w / CVE-2026-162250 (ws decompression not aborted)
