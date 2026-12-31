@@ -974,7 +974,7 @@ recorded in the repository or in the lockfile:
   corepack and yarn and installs none, so nothing more is fetched for it.
   See [No package manager in the runtime image](#no-package-manager-in-the-runtime-image-2026-12-16).
 - **Alpine packages** come from Alpine's signed repositories. The runtime
-  stage upgrades a named set of them again for every commit CI builds. See
+  stage upgrades a named set of them again for every commit `docker-publish` builds. See
   [Stale apk upgrade layer and BusyBox findings](#stale-apk-upgrade-layer-and-busybox-findings-2026-12-31).
 
 ## Credential POST CSRF protection
@@ -2331,15 +2331,18 @@ failed its Trivy gate on both architectures, so no `main` image was pushed.
 
 **Why webssh2 is not affected.** The server (`app/`) starts no child
 processes, so nothing a browser or an SSH host sends reaches BusyBox. The
-image's only shell script is `docker/npm-shim.sh`, which an operator runs by
-hand and which quotes every expansion, so it splits no input into fields.
-Nothing in the image or its startup calls `wget`. An operator who opens a
-shell in the container and runs `wget` against an untrusted FTP server is the
-remaining exposure.
+image starts `node` through `tini`, with no shell script in between. The one
+script webssh2 documents for operators, `docker/npm-shim.sh`, quotes every
+expansion, so it splits no input into fields. Neither the server nor its
+startup calls `wget`. The remaining exposure is an operator who opens a shell
+in the container and either feeds it crafted input or resumes a `wget`
+download over FTP, where a malicious server or anyone on the network path
+could exploit the flaw.
 
 **The published 6.4.3 image.** Its two architectures carry different BusyBox
-builds, because each was built on 2026-12-17 against the Alpine mirror of that
-moment:
+builds: on 2026-12-17 the two build jobs got different versions from Alpine's
+mirror
+([run 50035102260](https://github.com/billchurch/webssh2/actions/runs/50035102260)):
 
 | Architecture | BusyBox packages | CVE-2026-38754 | CVE-2026-124747 |
 | --- | --- | --- | --- |
@@ -2356,16 +2359,19 @@ instruction and its inputs are unchanged, and a new package on Alpine's mirror
 is neither.
 
 **Fix.** The runtime stage declares the `GIT_SHA` build argument before that
-step. CI already passes it, and a declared argument is part of the step's cache
+step. The publish workflow already passes it, and a declared argument is part of the step's cache
 key, so each new commit runs the upgrade again. Both builds of a publish run
 (the one Trivy scans and the one that is pushed) pass the same value, so the
-scanned layer is still the layer pushed.
+push build still reuses the scanned layer.
 
 **What remains cached, and why that is acceptable.** A second build of the same
 commit (a re-run, or a dispatch with no new commit) can still reuse that
-commit's layer. The Trivy gate scans it and fails closed, so a HIGH or CRITICAL
-finding with a fix is never published, and the next commit that changes the
-image clears it. A local `docker build` passes no `GIT_SHA`; add `--no-cache`
+commit's layer, and so can a `release_tag` dispatch, above all for a tag cut
+before this change. The Trivy gate scans every build and fails closed on a
+HIGH or CRITICAL finding that its database lists with a fix. A lower-severity
+fix, or one not listed yet, can be missing until the layer is rebuilt. On
+`main` the next commit that changes the image does that; a release tag gets it
+from the next release. A local `docker build` passes no `GIT_SHA`; add `--no-cache`
 to pick up Alpine's latest fixes.
 
 ## Withdrawn demo TLS key in the nginx example (2026-12-03)
