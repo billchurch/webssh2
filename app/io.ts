@@ -2,7 +2,7 @@ import type { Server as HttpServer } from 'node:http'
 import type { RequestHandler } from 'express'
 import { Server as SocketIOServer } from 'socket.io'
 import { createAppStructuredLogger, createNamespacedDebug } from './logger.js'
-import { CONNECTION_LIMITS, DEFAULTS, TELNET_DEFAULTS } from './constants/index.js'
+import { DEFAULTS, MESSAGE_PIECES, PRE_LOGIN_MESSAGE_PIECES, TELNET_DEFAULTS } from './constants/index.js'
 import type { Config } from './types/config.js'
 import type { StructuredLogger } from './logging/structured-logger.js'
 import {
@@ -67,15 +67,11 @@ function bufferSizeOption(deps: SocketIODeps): { maxHttpBufferSize?: number } {
 /**
  * Engine.IO's WebSocket server: closed WebSockets are destroyed after a
  * short wait, and one message may arrive in a bounded number of TCP reads
- * (the pre-login number until a login raises it)
+ * and fragments (the pre-login numbers until a login raises them)
  */
 function wsEngineOption(deps: SocketIODeps): { wsEngine: WebSocketEngine } {
   return {
-    wsEngine: createWebSocketEngine(
-      deps.preLogin === undefined
-        ? CONNECTION_LIMITS.MAX_MESSAGE_CHUNKS
-        : CONNECTION_LIMITS.PRE_LOGIN_MAX_MESSAGE_CHUNKS
-    )
+    wsEngine: createWebSocketEngine(deps.preLogin === undefined ? MESSAGE_PIECES : PRE_LOGIN_MESSAGE_PIECES)
   }
 }
 

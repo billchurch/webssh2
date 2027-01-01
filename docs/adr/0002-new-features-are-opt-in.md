@@ -72,7 +72,8 @@ Exceptions:
     default derived from the memory limit: 512 with 1 GiB; when full, the
     oldest of them is closed for a new one, and one silent for 45 s is
     closed), one message arrives in at most 256 TCP reads before login and
-    2,048 after, and a closed WebSocket whose peer does not answer is
+    2,048 after, and in at most 128 WebSocket fragments before login and
+    16,384 after, and a closed WebSocket whose peer does not answer is
     destroyed after 1 second;
   - logged-in sessions: at most `ssh.maxSessions` at once, by default 60 %
     of the memory limit divided by `ssh.sessionReserveBytes` (4 MiB): 76

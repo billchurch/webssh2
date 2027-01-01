@@ -9,7 +9,7 @@ import { connect as connectTcp, type Socket as NetSocket } from 'node:net'
 import { randomBytes } from 'node:crypto'
 import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client'
 import { SOCKET_EVENTS } from '../../app/constants/socket-events.js'
-import { DEFAULTS } from '../../app/constants/index.js'
+import { CONNECTION_LIMITS, DEFAULTS } from '../../app/constants/index.js'
 import {
   closeAll,
   connectClient,
@@ -188,6 +188,27 @@ describe('message size before login', () => {
       expect(closed).toBe(true)
     }, { timeout: 3000 })
     probe.destroy()
+  }, TEST_TIMEOUTS.network)
+
+  it('closes an upgrade probe that sends a message in too many fragments', async () => {
+    const gateway = await limited()
+    const sid = await pollingSession(gateway)
+    const probe = await openUpgradeProbe(gateway, sid)
+    let closed = false
+    probe.on('close', () => {
+      closed = true
+    })
+    probe.on('error', () => undefined)
+    // One-byte masked fragments (all-zero mask) of a message that never ends
+    const fragment = (opcode: number): Buffer => Buffer.from([opcode, 0x81, 0, 0, 0, 0, 0x20])
+    const allowed = CONNECTION_LIMITS.PRE_LOGIN_MAX_MESSAGE_FRAGMENTS
+    probe.write(Buffer.concat(Array.from({ length: allowed }, (_, i) => fragment(i === 0 ? 1 : 0))))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(closed).toBe(false)
+    probe.write(fragment(0))
+    await vi.waitFor(() => {
+      expect(closed).toBe(true)
+    }, { timeout: 3000 })
   }, TEST_TIMEOUTS.network)
 
   it('destroys a closed upgrade probe whose peer never answers the close frame', async () => {

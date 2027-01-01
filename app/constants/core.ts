@@ -261,6 +261,17 @@ export const CONNECTION_LIMITS = {
    */
   PRE_LOGIN_MAX_MESSAGE_CHUNKS: 256,
   /**
+   * WebSocket fragments one incoming message may arrive in, after login
+   * (ws's own default): each is held as its own Buffer (about 220 bytes
+   * besides its data) until the message is complete
+   */
+  MAX_MESSAGE_FRAGMENTS: 16 * 1024,
+  /**
+   * The same before login. Chromium sends a 128 KiB message in 2 fragments
+   * and a 1 MB one in 16
+   */
+  PRE_LOGIN_MAX_MESSAGE_FRAGMENTS: 128,
+  /**
    * A connection that has not logged in and has sent nothing (not even a
    * heartbeat answer) for the ping interval plus this long is closed
    */
@@ -282,6 +293,26 @@ export const CONNECTION_LIMITS = {
    */
   MAX_PRE_LOGIN_MESSAGE_BYTES: 128 * 1024,
 } as const
+
+/** How many pieces one incoming message may arrive in */
+export interface MessagePieceLimits {
+  /** TCP reads */
+  readonly chunks: number
+  /** WebSocket fragments */
+  readonly fragments: number
+}
+
+/** Before a login */
+export const PRE_LOGIN_MESSAGE_PIECES: MessagePieceLimits = {
+  chunks: CONNECTION_LIMITS.PRE_LOGIN_MAX_MESSAGE_CHUNKS,
+  fragments: CONNECTION_LIMITS.PRE_LOGIN_MAX_MESSAGE_FRAGMENTS,
+}
+
+/** After a login */
+export const MESSAGE_PIECES: MessagePieceLimits = {
+  chunks: CONNECTION_LIMITS.MAX_MESSAGE_CHUNKS,
+  fragments: CONNECTION_LIMITS.MAX_MESSAGE_FRAGMENTS,
+}
 
 export const STREAM_LIMITS = {
   MAX_EXEC_OUTPUT_BYTES: 10 * 1024 * 1024,      // 10MB

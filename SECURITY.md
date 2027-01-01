@@ -1710,7 +1710,12 @@ configuration enables decides the exposure:
   (`tests/integration/websocket-engine.vitest.ts`).
 - **`allowSynchronousEvents` keeps its default, `true`.**
 - **`maxBufferedChunks` is 256 before login and 2,048 after**, since 6.4.0.
-- **`maxFragments` keeps the `ws` default, 16,384.**
+- **`maxFragments` is 128 before login**, from the first release after
+  6.4.3, and the `ws` default, 16,384, after. 6.4.3 and earlier use the
+  default before login too. On 8.23.4, 16,384 one-byte fragments of an
+  unfinished message hold about 3.5 MiB, over the 512 KiB one connection that
+  has not logged in is budgeted; 128 fragments hold about 150 KiB with the
+  largest message allowed before login (128 KiB).
 
 ### GHSA-rx28-c24h-x234 / CVE-2026-162253 (ws memory exhaustion via retained backing buffers)
 
@@ -1724,7 +1729,8 @@ configuration enables decides the exposure:
 | First release without it | The first release after 6.4.3 |
 
 Reproduced on 8.23.0 with our pre-login limits: 3,000 one-byte fragments kept
-187 MiB alive; the default `maxFragments` allows about 1 GiB per connection.
+187 MiB alive; the default `maxFragments`, in force at the time, allows about
+1 GiB per connection.
 The message-size and `maxBufferedChunks` limits do not stop it, because each
 fragment is one byte and its read is already parsed. 8.23.4 no longer
 keeps the whole reads. Any client that can reach the Socket.IO endpoint

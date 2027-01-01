@@ -12,7 +12,9 @@
  * - WebSocket: the `ws` receiver's payload limit for this connection, which
  *   `ws` checks against each frame's declared length (and the running total
  *   of a fragmented message) before it buffers the payload. Past it `ws`
- *   closes the WebSocket (1009) and Engine.IO closes the connection.
+ *   closes the WebSocket (1009) and Engine.IO closes the connection. The
+ *   TCP reads and the fragments one message may arrive in are limited the
+ *   same way (1008).
  * - HTTP long-polling: the transport's maxHttpBufferSize (in its `opts`
  *   from Engine.IO 6.6.13), which Engine.IO checks while it reads a POST
  *   body; past it the request is answered 413 and its body dropped.
@@ -28,7 +30,12 @@
  */
 
 import type { Config } from '../types/config.js'
-import { CONNECTION_LIMITS } from '../constants/core.js'
+import {
+  CONNECTION_LIMITS,
+  MESSAGE_PIECES,
+  PRE_LOGIN_MESSAGE_PIECES,
+  type MessagePieceLimits
+} from '../constants/core.js'
 
 /** Socket.IO's default maxHttpBufferSize, when the server's cannot be read */
 const DEFAULT_MAX_HTTP_BUFFER_SIZE = 1e6
@@ -101,7 +108,7 @@ function setNumber(target: unknown, key: string, value: number): boolean {
  * the transport's own options object (`opts`, one per transport), earlier
  * versions from a `maxHttpBufferSize` field on the transport.
  */
-function limitPolling(transport: unknown, bytes: number, chunks?: number): boolean {
+function limitPolling(transport: unknown, bytes: number, pieces?: MessagePieceLimits): boolean {
   if (setNumber(transport, 'maxHttpBufferSize', bytes)) {
     return true
   }
@@ -109,25 +116,28 @@ function limitPolling(transport: unknown, bytes: number, chunks?: number): boole
     return false
   }
   const opts = readObject(transport, 'opts')
-  if (chunks !== undefined) {
+  if (pieces !== undefined) {
     // Request body reads Engine.IO buffers before it answers 413
-    setNumber(opts, 'maxBufferedChunks', chunks)
+    setNumber(opts, 'maxBufferedChunks', pieces.chunks)
   }
   return setNumber(opts, 'maxHttpBufferSize', bytes)
 }
 
 /**
  * Limit what one transport accepts: a polling transport's body size, or the
- * `ws` receiver's payload limit under a WebSocket transport.
+ * `ws` receiver's payload limit under a WebSocket transport; with `pieces`,
+ * also the pieces one message may arrive in.
  */
-export function limitTransport(transport: unknown, bytes: number, chunks?: number): boolean {
-  if (limitPolling(transport, bytes, chunks)) {
+export function limitTransport(transport: unknown, bytes: number, pieces?: MessagePieceLimits): boolean {
+  if (limitPolling(transport, bytes, pieces)) {
     return true
   }
   const receiver = readObject(readObject(transport, 'socket'), '_receiver')
-  if (chunks !== undefined) {
-    // TCP reads one incomplete message may be held in (ws `maxBufferedChunks`)
-    setNumber(receiver, '_maxBufferedChunks', chunks)
+  if (pieces !== undefined) {
+    // TCP reads and fragments one incomplete message may be held in
+    // (ws `maxBufferedChunks` and `maxFragments`)
+    setNumber(receiver, '_maxBufferedChunks', pieces.chunks)
+    setNumber(receiver, '_maxFragments', pieces.fragments)
   }
   return setNumber(receiver, '_maxPayload', bytes)
 }
@@ -321,7 +331,7 @@ export class PreLoginLimit {
     }
     state.lifted = true
     this.uncount(state)
-    limitTransport(readObject(connection, 'transport'), state.fullBytes, CONNECTION_LIMITS.MAX_MESSAGE_CHUNKS)
+    limitTransport(readObject(connection, 'transport'), state.fullBytes, MESSAGE_PIECES)
   }
 
   /** Whether the connection is still held to the pre-login limit */
@@ -389,11 +399,11 @@ export class PreLoginLimit {
       return
     }
     this.watchIdle(state)
-    const limits = (lifted: boolean): [number, number] => lifted
-      ? [fullBytes, CONNECTION_LIMITS.MAX_MESSAGE_CHUNKS]
-      : [this.maxBytes, CONNECTION_LIMITS.PRE_LOGIN_MAX_MESSAGE_CHUNKS]
+    const limits = (lifted: boolean): [number, MessagePieceLimits] => lifted
+      ? [fullBytes, MESSAGE_PIECES]
+      : [this.maxBytes, PRE_LOGIN_MESSAGE_PIECES]
     limitTransport(connection.transport, ...limits(false))
-    countPollingBodyReads(connection.transport, () => limits(state.lifted)[1])
+    countPollingBodyReads(connection.transport, () => limits(state.lifted)[1].chunks)
     connection.on('upgrading', (transport) => {
       limitTransport(transport, ...limits(state.lifted))
     })
