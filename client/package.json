@@ -43,7 +43,7 @@
     "eslint-plugin-prettier": "^5.5.6",
     "eslint-plugin-tailwindcss": "4.4.0",
     "globals": "^17.7.0",
-    "html-validate": "^10.17.0",
+    "html-validate": "^11.30.0",
     "jest-axe": "^10.0.0",
     "jsdom": "^28.1.0",
     "jsmasker": "^2.0.0",
