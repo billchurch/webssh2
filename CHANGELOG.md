@@ -1,5 +1,13 @@
 # Changelog
 
+## [6.4.4](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.4.3...webssh2-server-v6.4.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** bump ws to 8.23.4 and clear the HIGH parse5 audit finding ([#765](https://github.com/billchurch/webssh2/issues/765)) ([6435d4a](https://github.com/billchurch/webssh2/commit/6435d4a4c03081b2d8e393a37b460cf964dc9888))
+* limit WebSocket message fragments before login ([#770](https://github.com/billchurch/webssh2/issues/770)) ([d90f311](https://github.com/billchurch/webssh2/commit/d90f311190b69fd4dd454d732caebfecf6e6f238))
+
 ## [6.4.3](https://github.com/billchurch/webssh2/compare/webssh2-server-v6.4.2...webssh2-server-v6.4.3) (2026-12-17)
 
 
