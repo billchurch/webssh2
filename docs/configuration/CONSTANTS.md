@@ -64,6 +64,9 @@ Defaults for the output and per-socket limits (`app/constants/core.ts`):
 - `PRE_LOGIN_MAX_MESSAGE_CHUNKS` (256) and `MAX_MESSAGE_CHUNKS` (2,048): TCP
   reads one incoming message (WebSocket frame or polling request body) may
   arrive in, before and after login
+- `PRE_LOGIN_MAX_MESSAGE_FRAGMENTS` (128) and `MAX_MESSAGE_FRAGMENTS`
+  (16,384, the `ws` default): WebSocket fragments one incoming message may
+  arrive in, before and after login
 - `PRE_LOGIN_PING_TIMEOUT_MS` (20,000): a connection that has not logged in
   and sends nothing for the ping interval plus this long is closed
 

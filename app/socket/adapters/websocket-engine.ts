@@ -11,15 +11,17 @@
 //
 // `ws` keeps every TCP read of an incomplete message as its own Buffer, so a
 // message sent one byte per segment costs hundreds of bytes per byte; the
-// number of reads per message is bounded too.
+// number of reads per message is bounded too. So is the number of fragments:
+// each is kept as its own Buffer until the message's last one arrives.
 
 import { WebSocketServer, type ServerOptions } from 'ws'
-import { CONNECTION_LIMITS } from '../../constants/core.js'
+import { CONNECTION_LIMITS, type MessagePieceLimits } from '../../constants/core.js'
 
-/** `ws` options this version honours that @types/ws does not list (ws 8.19+) */
+/** `ws` options this version honours that @types/ws does not list (ws 8.21+ for all) */
 type ServerOptionsWithLimits = ServerOptions & {
   readonly closeTimeout: number
   readonly maxBufferedChunks: number
+  readonly maxFragments: number
 }
 
 /** A WebSocket server class as Engine.IO's `wsEngine` option takes it */
@@ -27,19 +29,20 @@ export type WebSocketEngine = new (options: ServerOptions, callback?: () => void
 
 /**
  * The WebSocket server class for Engine.IO: a short close timeout, and
- * `maxBufferedChunks`, the TCP reads one incomplete message may be held
- * in (each is its own Buffer until the message completes; `ws` closes the
- * connection with 1008 past it). Every WebSocket starts with
- * `chunksPerMessage`; a login raises it on that connection
- * (app/services/pre-login-limit.ts).
+ * `maxBufferedChunks` and `maxFragments`, the TCP reads and the fragments
+ * one incomplete message may be held in (each is its own Buffer until the
+ * message completes; `ws` closes the connection with 1008 past either).
+ * Every WebSocket starts with `perMessage`; a login raises them on that
+ * connection (app/services/pre-login-limit.ts).
  */
-export function createWebSocketEngine(chunksPerMessage: number): WebSocketEngine {
+export function createWebSocketEngine(perMessage: MessagePieceLimits): WebSocketEngine {
   return class ShortCloseWebSocketServer extends WebSocketServer {
     constructor(options: ServerOptions, callback?: () => void) {
       const withLimits: ServerOptionsWithLimits = {
         ...options,
         closeTimeout: CONNECTION_LIMITS.WS_CLOSE_TIMEOUT_MS,
-        maxBufferedChunks: chunksPerMessage
+        maxBufferedChunks: perMessage.chunks,
+        maxFragments: perMessage.fragments
       }
       super(withLimits, callback)
     }

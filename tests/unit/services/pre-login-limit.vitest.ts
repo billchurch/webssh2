@@ -62,7 +62,7 @@ describe('limitTransport', () => {
 describe('limitTransport on Engine.IO 6.6.13 transports', () => {
   it("sets a polling transport's own options: body size and buffered reads", () => {
     const polling = pollingWithOpts()
-    expect(limitTransport(polling, SMALL, 256)).toBe(true)
+    expect(limitTransport(polling, SMALL, { chunks: 256, fragments: 128 })).toBe(true)
     expect(polling.opts).toEqual({ maxHttpBufferSize: SMALL, maxBufferedChunks: 256 })
     expect(limitTransport(polling, FULL)).toBe(true)
     expect(polling.opts).toEqual({ maxHttpBufferSize: FULL, maxBufferedChunks: 256 })
@@ -247,10 +247,10 @@ describe('room for new connections and quiet ones', () => {
     }
   })
 
-  it("sets a WebSocket receiver's read limit with its size limit", () => {
-    const ws = { socket: { _receiver: { _maxPayload: FULL, _maxBufferedChunks: 262_144 } } }
-    expect(limitTransport(ws, SMALL, 256)).toBe(true)
-    expect(ws.socket._receiver._maxBufferedChunks).toBe(256)
+  it("sets a WebSocket receiver's read and fragment limits with its size limit", () => {
+    const ws = { socket: { _receiver: { _maxPayload: FULL, _maxBufferedChunks: 262_144, _maxFragments: 16_384 } } }
+    expect(limitTransport(ws, SMALL, { chunks: 256, fragments: 128 })).toBe(true)
+    expect(ws.socket._receiver).toEqual({ _maxPayload: SMALL, _maxBufferedChunks: 256, _maxFragments: 128 })
   })
 })
 
