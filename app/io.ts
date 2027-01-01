@@ -2,7 +2,12 @@ import type { Server as HttpServer } from 'node:http'
 import type { RequestHandler } from 'express'
 import { Server as SocketIOServer } from 'socket.io'
 import { createAppStructuredLogger, createNamespacedDebug } from './logger.js'
-import { DEFAULTS, MESSAGE_PIECES, PRE_LOGIN_MESSAGE_PIECES, TELNET_DEFAULTS } from './constants/index.js'
+import {
+  DEFAULTS,
+  MESSAGE_PIECES,
+  PRE_LOGIN_MESSAGE_PIECES,
+  TELNET_DEFAULTS
+} from './constants/index.js'
 import type { Config } from './types/config.js'
 import type { StructuredLogger } from './logging/structured-logger.js'
 import {
@@ -71,7 +76,9 @@ function bufferSizeOption(deps: SocketIODeps): { maxHttpBufferSize?: number } {
  */
 function wsEngineOption(deps: SocketIODeps): { wsEngine: WebSocketEngine } {
   return {
-    wsEngine: createWebSocketEngine(deps.preLogin === undefined ? MESSAGE_PIECES : PRE_LOGIN_MESSAGE_PIECES)
+    wsEngine: createWebSocketEngine(
+      deps.preLogin === undefined ? MESSAGE_PIECES : PRE_LOGIN_MESSAGE_PIECES
+    )
   }
 }
 

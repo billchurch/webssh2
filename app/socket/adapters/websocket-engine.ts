@@ -17,7 +17,7 @@
 import { WebSocketServer, type ServerOptions } from 'ws'
 import { CONNECTION_LIMITS, type MessagePieceLimits } from '../../constants/core.js'
 
-/** `ws` options this version honours that @types/ws does not list (ws 8.19+) */
+/** `ws` options this version honours that @types/ws does not list (ws 8.21+ for all) */
 type ServerOptionsWithLimits = ServerOptions & {
   readonly closeTimeout: number
   readonly maxBufferedChunks: number

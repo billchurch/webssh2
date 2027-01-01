@@ -1710,12 +1710,12 @@ configuration enables decides the exposure:
   (`tests/integration/websocket-engine.vitest.ts`).
 - **`allowSynchronousEvents` keeps its default, `true`.**
 - **`maxBufferedChunks` is 256 before login and 2,048 after**, since 6.4.0.
-- **`maxFragments` is 128 before login**, from the first release after
-  6.4.3, and the `ws` default, 16,384, after. 6.4.3 and earlier use the
-  default before login too. On 8.23.4, 16,384 one-byte fragments of an
-  unfinished message hold about 3.5 MiB, over the 512 KiB one connection that
-  has not logged in is budgeted; 128 fragments hold about 150 KiB with the
-  largest message allowed before login (128 KiB).
+- **`maxFragments` is 128 before login**, from the first release after 6.4.3,
+  and the `ws` default, 16,384, after. 5.1.0 to 6.4.3 use the default before
+  login too; 5.0.1 and earlier ship a `ws` without the option. On 8.23.4,
+  16,384 one-byte fragments of an unfinished message hold about 3.5 MiB, over
+  the 512 KiB one connection that has not logged in is budgeted; 128 fragments
+  hold about 150 KiB with the largest message allowed before login (128 KiB).
 
 ### GHSA-rx28-c24h-x234 / CVE-2026-162253 (ws memory exhaustion via retained backing buffers)
 

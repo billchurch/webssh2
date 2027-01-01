@@ -267,8 +267,8 @@ export const CONNECTION_LIMITS = {
    */
   MAX_MESSAGE_FRAGMENTS: 16 * 1024,
   /**
-   * The same before login. Chromium sends a 128 KiB message in 2 fragments
-   * and a 1 MB one in 16
+   * The same before login. Chromium sends a 128 KiB message in 2 or 3
+   * fragments and a 1 MB one in about 16
    */
   PRE_LOGIN_MAX_MESSAGE_FRAGMENTS: 128,
   /**

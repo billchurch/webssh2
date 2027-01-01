@@ -171,7 +171,7 @@ describe('the WebSocket server before login', () => {
     const gateway = await startGateway()
     const { socket } = await openRawWebSocket(gateway)
     const code = closeCode(socket)
-    // Before: all 16,384 (the ws default) were held, about 3.5 MiB
+    // The ws default holds all 16,384, about 3.5 MiB
     socket.write(inFragments(Buffer.alloc(16_384, 'a'), 1, true))
     expect(await code).toBe(POLICY_VIOLATION)
     await vi.waitFor(() => {

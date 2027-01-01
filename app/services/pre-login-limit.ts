@@ -128,7 +128,11 @@ function limitPolling(transport: unknown, bytes: number, pieces?: MessagePieceLi
  * `ws` receiver's payload limit under a WebSocket transport; with `pieces`,
  * also the pieces one message may arrive in.
  */
-export function limitTransport(transport: unknown, bytes: number, pieces?: MessagePieceLimits): boolean {
+export function limitTransport(
+  transport: unknown,
+  bytes: number,
+  pieces?: MessagePieceLimits
+): boolean {
   if (limitPolling(transport, bytes, pieces)) {
     return true
   }
