@@ -1691,6 +1691,89 @@ and no untrusted ignore patterns.
 
 ---
 
+## minimatch 11.0.26 and html-validate 11.30.0 (minimatch and glob advisories, 2027-01-01)
+
+Assessed 2026-12-30 to 2027-01-01. Seven Dependabot alerts
+([#120](https://github.com/billchurch/webssh2/security/dependabot/120) to
+[#125](https://github.com/billchurch/webssh2/security/dependabot/125) and
+[#129](https://github.com/billchurch/webssh2/security/dependabot/129)), all
+MODERATE or LOW, were open on `main` for minimatch 11.0.10 and glob 14.0.6.
+
+**webssh2 is not vulnerable to any of them.** Both packages are development
+dependencies only: minimatch through `eslint`, `@eslint/config-array`,
+`@typescript-eslint/typescript-estree` and `eslint-plugin-sonarjs`, and glob
+through the client workspace's `html-validate`. Neither is in the production
+install or the Docker image, and no first-party code imports them. The patterns,
+options and paths they get are the repo's own lint configuration and files,
+not untrusted input.
+
+| Advisory | Alert | Vulnerability | Affected versions | Cleared by |
+| --- | --- | --- | --- | --- |
+| GHSA-p9q2-3w37-w9wr / CVE-2026-162207 (MODERATE) | [#120](https://github.com/billchurch/webssh2/security/dependabot/120) | CPU denial of service when compiling a crafted pattern (`mergeRows`) | minimatch 11.0.0 - < 11.0.25 | minimatch 11.0.26 |
+| GHSA-2mvf-44v5-7m6v / CVE-2026-162249 (LOW) | [#123](https://github.com/billchurch/webssh2/security/dependabot/123) | Matcher-cache poisoning: the cache key omits options inherited through `defaults()` | minimatch 11.0.6 - 11.0.10 | minimatch 11.0.26 |
+| GHSA-49wm-jrhm-7jr8 / CVE-2026-162211 (LOW) | [#124](https://github.com/billchurch/webssh2/security/dependabot/124) | Matcher-cache poisoning: `null`, `NaN` and `Infinity` limits share a cache key | minimatch 11.0.3 - 11.0.11 | minimatch 11.0.26 |
+| GHSA-hp5p-9wvv-f553 / CVE-2026-162277 (MODERATE) | [#121](https://github.com/billchurch/webssh2/security/dependabot/121) | The bundled build drops an absolute `ignore` when the root has braces and `windowsPathsNoEscape` is set | glob 14.0.6 - < 14.0.8 | glob removed |
+| GHSA-c2rc-mfgr-7g6v / CVE-2026-162274 (MODERATE) | [#122](https://github.com/billchurch/webssh2/security/dependabot/122) | An absolute `ignore` is bypassed when `root` contains a backslash on POSIX | glob 14.0.0 - < 14.0.9 | glob removed |
+| GHSA-ph72-6qx5-m2gq / CVE-2026-162270 (MODERATE) | [#125](https://github.com/billchurch/webssh2/security/dependabot/125) | `includeChildMatches: false` builds an ignore pattern from an unescaped directory name | glob 10.4.0 - 15.0.4 | glob removed |
+| GHSA-w4g8-mp59-hhc3 / CVE-2026-162268 (LOW) | [#129](https://github.com/billchurch/webssh2/security/dependabot/129) | `childrenIgnored()` is bypassed for literal path prefixes | glob 9.2.0 - < 15.0.14 | glob removed |
+
+`npm audit` also listed GHSA-69rp-mmxg-f33g (minimatch up to 11.0.22 and
+`@isaacs/nonrecursive-glob-match` up to 1.1.10) and GHSA-x3pc-7mcg-p4r2
+(minimatch before 11.0.14), both MODERATE memory-retention flaws with no
+Dependabot alert here. The same versions clear them.
+
+### Remediation (2027-01-01)
+
+- **minimatch:** the `overrides` pin moves from 11.0.10 to 11.0.26, the newest
+  release past the seven-day quarantine. It stays because its parents ask for
+  `^10`, which has no fix for the earlier GHSA-c859-jr93-m5j4 and
+  GHSA-g3hv-75wg-m249 (see
+  [December 2026](#december-2026-dependabot-moderates-qs-vitest-minimatch-glob)).
+- **glob:** no 14.x release fixes [#125](https://github.com/billchurch/webssh2/security/dependabot/125) or
+  [#129](https://github.com/billchurch/webssh2/security/dependabot/129).
+  `html-validate` goes from `^10.17.0` to `^11.30.0`, which uses Node's own glob function, and the
+  `glob` override is removed. That also removes `path-scurry`, `minipass` and
+  the top-level `kleur` 4 (`prompts` keeps its own `kleur` 3).
+  Keeping html-validate 10 would have needed glob 15.0.14, two majors outside its range (`^13`), with a newer `path-scurry` major.
+- **Lockfile:** refreshed with `npm install --before=2026-12-25T22:15:00Z`.
+  Only these versions changed, none under seven days old and none with an
+  install script:
+
+| Package | From | To | Published (UTC) |
+| --- | --- | --- | --- |
+| `minimatch` | 11.0.10 | 11.0.26 | 2026-12-25 21:36 |
+| `@isaacs/nonrecursive-glob-match` | 1.1.0 | 1.1.13 | 2026-12-25 17:58 |
+| `brace-expansion` | 5.0.12 | 5.1.6 | 2026-12-17 09:29 |
+| `html-validate` | 10.17.0 | 11.30.0 | 2026-12-20 21:59 |
+| `@html-validate/stylish` | 5.2.0 | 6.2.0 | 2026-12-10 19:25 |
+| `@sidvind/better-ajv-errors` | 5.0.0 | 7.0.0 | 2026-05-14 09:53 |
+
+### Release checks
+
+- **minimatch, `@isaacs/nonrecursive-glob-match` and `brace-expansion`** were
+  published by GitHub Actions trusted publishing, approved by `isaacs` (the
+  first two) and `juliangruber`, the maintainers of the earlier releases, with
+  SLSA provenance. minimatch's names the `v11.0.26` tag (`4b83cf06`). The
+  source diffs are the fixes above, work and size limits, matching fixes
+  (`..` and `.` portions, literal brackets, empty extglobs, brace sequences,
+  Windows paths) and new build tooling. minimatch now loads a
+  minified bundle that includes its matcher; the readable source is in the package.
+- **html-validate and `@html-validate/stylish`** were published by GitLab CI
+  trusted publishing, and `@sidvind/better-ajv-errors` by GitHub Actions; all
+  three have the same sole maintainer, `ext`, as before. The html-validate
+  changelog's breaking changes cover its API, custom metadata, unwrapped
+  regular expressions in the pattern rules, and older Node.js, Jest and Vitest
+  versions. None affects us: we use only its command line, with none of those
+  rules, and our `engines` range is inside its own.
+  Its built code adds no network, process-spawning or `eval` use over 10.17.0.
+- `npm audit signatures` verifies every installed package.
+- `npm audit` reports 0 vulnerabilities. The `lint` and `lint:sonar` output is
+  identical to `main`, and `html-validate` still finds
+  `client/client/src/index.html` and reports the same three errors as 10.17.0
+  on a deliberately broken probe page.
+
+---
+
 ## ws 8.23.4 and parse5 8.1.1 (2026-12-31)
 
 Assessed 2026-12-31. Four HIGH ws advisories (published 2026-12-30 and
@@ -2689,6 +2772,6 @@ integrity verification when `NPM_CONFIG_REGISTRY` is attacker-controlled.
 
 ---
 
-**Last updated:** 2026-12-31
+**Last updated:** 2027-01-01
 
 **Next review:** 2027-01-05
